@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Escritório IA</title>
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🏢</text></svg>" />
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <div id="scene"></div>
+
+    <header class="topbar">
+      <div class="brand">🏢 <b>Escritório IA</b> <span id="mode-badge" class="badge"></span></div>
+      <nav>
+        <button data-action="new-dept">＋ Departamento</button>
+        <button data-action="new-agent">＋ Funcionário</button>
+        <button data-action="tasks">📋 Tarefas <span id="task-count" class="count"></span></button>
+        <button data-action="entregas">📄 Entregas</button>
+        <button data-action="settings" title="Configurações">⚙️</button>
+      </nav>
+    </header>
+
+    <aside id="sidebar" class="panel hidden"></aside>
+    <section id="board" class="panel hidden"></section>
+    <div id="floors"></div>
+    <div id="crosshair"></div>
+    <div id="modal-root"></div>
+    <div id="toasts"></div>
+    <div class="hint">Arraste para girar · botão direito move · roda dá zoom · escolha um andar para ver por dentro</div>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
