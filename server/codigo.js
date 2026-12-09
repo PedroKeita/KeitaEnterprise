@@ -60,7 +60,8 @@ function rodar(cmd, args, { cwd = RAIZ_APP, timeoutMs = 60000, input } = {}) {
   return new Promise((resolve) => {
     let out = '';
     let ch;
-    try { ch = spawn(cmd, args, { cwd, shell: process.platform === 'win32', windowsHide: true }); } catch (e) { return resolve({ code: -1, out: e.message }); }
+    // só o npx precisa de shell no Windows; com shell, argumentos com espaço quebram (ex.: mensagem de commit)
+    try { ch = spawn(cmd, args, { cwd, shell: process.platform === 'win32' && cmd === 'npx', windowsHide: true }); } catch (e) { return resolve({ code: -1, out: e.message }); }
     const t = setTimeout(() => { ch.kill(); resolve({ code: -2, out: out + '\n[tempo esgotado]' }); }, timeoutMs);
     ch.stdout.on('data', (d) => (out += d));
     ch.stderr.on('data', (d) => (out += d));
@@ -89,8 +90,13 @@ async function commitar(raiz, rel, agent, motivo) {
   const msg = `agente: ${agent.name} · ${String(motivo || rel).replace(/\s+/g, ' ').slice(0, 90)}`;
   const add = await rodar('git', ['-C', raiz, 'add', '--', rel], { cwd: raiz, timeoutMs: 20000 });
   if (add.code !== 0) return 'git add falhou';
-  const c = await rodar('git', ['-C', raiz, 'commit', '-q', '-m', msg, '--only', '--', rel], { cwd: raiz, timeoutMs: 20000 });
-  return c.code === 0 ? 'commitado' : 'nada para commitar';
+  const args = ['-C', raiz, 'commit', '-q', '-m', msg, '--only', '--', rel];
+  let c = await rodar('git', args, { cwd: raiz, timeoutMs: 20000 });
+  if (c.code !== 0 && /identity|user\.name|user\.email|tell me who you are/i.test(c.out)) {
+    // sem identidade no git do PC: usa uma identidade só para o commit (não altera a configuração)
+    c = await rodar('git', ['-c', 'user.name=Agentes Keita', '-c', 'user.email=agentes@keita.local', ...args], { cwd: raiz, timeoutMs: 20000 });
+  }
+  return c.code === 0 ? 'commitado' : `não commitou: ${c.out.trim().replace(/\s+/g, ' ').slice(0, 160) || 'sem mudanças'}`;
 }
 
 async function gravar(agent, caminho, novo, motivo) {
