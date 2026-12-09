@@ -468,7 +468,8 @@ function runCli(provider, model, input, timeoutMs = 10 * 60 * 1000) {
     fs.mkdirSync(CLAUDE_DIR, { recursive: true });
     const usaModelo = model && model !== 'default';
     const args = provider === 'copilot'
-      ? ['-s', '--no-ask-user', ...(usaModelo ? [`--model=${model}`] : [])]
+      // sem nenhuma ferramenta nativa do Copilot (ele só usa o protocolo acao do escritório), sem MCPs nem instruções de projeto
+      ? ['-s', '--no-ask-user', '--available-tools=nenhuma', '--disable-builtin-mcps', '--no-custom-instructions', ...(usaModelo ? [`--model=${model}`] : [])]
       : ['--input-format', 'stream-json', '--output-format', 'stream-json', ...(usaModelo ? [`--model=${model}`] : [])];
     const env = { ...process.env };
     delete env.GITHUB_TOKEN; delete env.GH_TOKEN; delete env.GEMINI_API_KEY; // usar o login da assinatura, não chaves soltas
