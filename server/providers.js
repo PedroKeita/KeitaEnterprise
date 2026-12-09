@@ -361,14 +361,15 @@ async function claudeLoop({ agent, model, system, messages, tools, onTool, effor
       const t0 = Date.now();
       console.log(`[ia] ${agent.name} → claude:${model} (passo ${turn + 1})`);
       const prompt = transcript.join('\n\n') + `\n\n[Responda agora como ${agent.name}.]`;
+      const limite = web || effort === 'high' ? 12 * 60 * 1000 : 5 * 60 * 1000; // raciocínio alto e prompts grandes demoram mais
       const call = () => (web
         ? runClaude(claudeArgs(model, sysFile, effort, true), prompt, 12 * 60 * 1000) // com busca na web: processo próprio (o aquecido não tem ferramentas)
         : warmBroken || !fastFlags
-        ? runClaude(claudeArgs(model, sysFile, effort), prompt)
-        : runClaudeWarm(model, effort, system + protocolo(tools), prompt).catch((e) => {
+        ? runClaude(claudeArgs(model, sysFile, effort), prompt, limite)
+        : runClaudeWarm(model, effort, system + protocolo(tools), prompt, limite).catch((e) => {
           console.log(`[ia] processo aquecido falhou (${e.message}); usando o modo normal`);
           if (/unknown option|error: option|input-format/i.test(e.message)) warmBroken = true;
-          return runClaude(claudeArgs(model, sysFile, effort), prompt);
+          return runClaude(claudeArgs(model, sysFile, effort), prompt, limite);
         })
       ).catch((e) => {
         if (e.code === 'ENOENT') throw new Error('Claude Code não está instalado (rode instalar-claude.bat)');
