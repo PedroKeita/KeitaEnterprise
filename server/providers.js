@@ -26,6 +26,13 @@ const MAX_TURNS = 10;
 const CLAUDE_CMD = process.env.CLAUDE_CMD || 'claude';
 const CLAUDE_DIR = path.resolve('data', 'claude-workspace'); // pasta vazia: o Claude Code não lê nada do projeto
 
+const CLI = {
+  copilot: { cmd: process.env.COPILOT_CMD || 'copilot', nome: 'GitHub Copilot' },
+  agy: { cmd: process.env.AGY_CMD || 'agy', nome: 'Antigravity' },
+};
+const semAnsi = (t) => String(t ?? '').replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '');
+
+
 export const providers = {
   ollama: { online: false, models: [] },
   gemini: { configured: !!GEMINI_KEY, models: [] },
@@ -431,12 +438,6 @@ async function claudeLoop({ agent, model, system, messages, tools, onTool, effor
 // Mesmo esquema do Claude: o prompt vai pelo stdin, a CLI não recebe permissão para mexer em nada
 // (cwd é uma pasta vazia e pedidos de permissão sem resposta são negados) e as ferramentas do escritório
 // viram o protocolo ```acao```.
-const CLI = {
-  copilot: { cmd: process.env.COPILOT_CMD || 'copilot', nome: 'GitHub Copilot' },
-  agy: { cmd: process.env.AGY_CMD || 'agy', nome: 'Antigravity' },
-};
-const semAnsi = (t) => String(t ?? '').replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '');
-
 function runCli(provider, model, input, timeoutMs = 10 * 60 * 1000) {
   return new Promise((resolve, reject) => {
     fs.mkdirSync(CLAUDE_DIR, { recursive: true });
