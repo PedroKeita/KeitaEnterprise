@@ -2,9 +2,10 @@
 import express from 'express';
 import path from 'node:path';
 import fs from 'node:fs';
+import { spawn } from 'node:child_process';
 import { state, changed, bus, publicState, id, findAgent, findDept, findRoom, RANKS } from './store.js';
-import { chat, createTask, runTask, listDeliverables, readDeliverable } from './agents.js';
-import { providers, refreshProviders, modelOptions, resolveModel } from './providers.js';
+import { chat, createTask, runTask, listDeliverables, readDeliverable, iniciarReuniao, encerrarReuniao, falarNaReuniao, atualizarRadar, radarInfo, iniciarRotinas } from './agents.js';
+import { providers, refreshProviders, modelOptions, resolveModel, transcribe, pesquisarWeb } from './providers.js';
 
 const PORT = Number(process.env.PORT) || 5173;
 const PROD = process.argv.includes('--prod');
@@ -126,13 +127,38 @@ api.delete('/agents/:id', wrap((req, res) => {
   res.json({ ok: true });
 }));
 
+// Reunião geral com o CEO
+api.post('/reuniao/iniciar', (req, res) => { iniciarReuniao(); res.json({ ok: true }); });
+api.post('/reuniao/encerrar', (req, res) => { encerrarReuniao(); res.json({ ok: true }); });
+api.post('/reuniao/falar', wrap(async (req, res) => {
+  const texto = String(req.body.texto ?? '').trim();
+  if (!texto) return res.status(400).json({ error: 'Mensagem vazia' });
+  res.json(falarNaReuniao(texto, { falado: !!req.body.falado, modo: req.body.modo }));
+}));
+
 // Conversa
 api.get('/agents/:id/chat', (req, res) => res.json(state.chats[req.params.id] ?? []));
 api.post('/agents/:id/chat', wrap(async (req, res) => {
-  const reply = await chat(req.params.id, String(req.body.message ?? '').trim());
+  const reply = await chat(req.params.id, String(req.body.message ?? '').trim(), { falado: !!req.body.falado });
   res.json({ reply });
 }));
+// Microfone: recebe o áudio (WAV) e devolve o texto transcrito pelo Gemini
+api.post('/transcrever', express.raw({ type: ['audio/*', 'application/octet-stream'], limit: '25mb' }), wrap(async (req, res) => {
+  res.json({ texto: await transcribe(req.body, req.get('content-type') || 'audio/wav') });
+}));
 api.delete('/agents/:id/chat', (req, res) => { delete state.chats[req.params.id]; changed(); res.json({ ok: true }); });
+
+// Reinicia o servidor (usado depois de atualizar os arquivos). Só no Windows, pelo mesmo lançador da inicialização.
+api.post('/admin/reiniciar', (req, res) => {
+  const vbs = path.resolve('scripts', 'iniciar-escondido.vbs');
+  if (process.platform !== 'win32' || !fs.existsSync(vbs)) return res.status(400).json({ error: 'Reinício automático só funciona no Windows' });
+  res.json({ ok: true });
+  // ping espera ~3 s (timeout não funciona sem janela); argumentos literais para o cmd entender as aspas
+  const child = spawn('cmd.exe', ['/d', '/s', '/c', `"ping -n 4 127.0.0.1 >nul & wscript.exe "${vbs}" /semnavegador"`],
+    { detached: true, stdio: 'ignore', windowsHide: true, windowsVerbatimArguments: true });
+  child.unref();
+  setTimeout(() => process.exit(0), 500);
+});
 
 // Tarefas
 api.get('/tasks/:id', wrap((req, res) => {
@@ -170,6 +196,12 @@ api.post('/tasks/clear-done', (req, res) => {
 api.get('/entregas', (req, res) => res.json(listDeliverables()));
 api.get('/entregas/arquivo', wrap((req, res) => res.type('text/plain').send(readDeliverable(String(req.query.path)))));
 
+// Radar de IA e tecnologia (departamento de Pesquisa)
+// Teste rápido da busca na web: /api/pesquisar?q=...
+api.get('/pesquisar', wrap(async (req, res) => res.type('text/plain').send(await pesquisarWeb(String(req.query.q ?? '').slice(0, 300)))));
+api.get('/radar', (req, res) => res.json(radarInfo()));
+api.post('/radar/atualizar', wrap((req, res) => res.json(atualizarRadar(String(req.body?.foco ?? '').slice(0, 200)))));
+
 app.use('/api', api);
 
 // Interface 3D
@@ -184,6 +216,7 @@ if (PROD && fs.existsSync('dist')) {
 
 app.listen(PORT, '127.0.0.1', () => {
   console.log(`\n🏢 Escritório IA rodando em http://localhost:${PORT}`);
+  iniciarRotinas();
   refreshProviders().then((p) => {
     console.log(p.ollama.online ? `💻 Ollama: ${p.ollama.models.map((m) => m.id).join(', ') || 'nenhum modelo baixado'}` : '💻 Ollama: não encontrado');
     console.log(p.gemini.configured ? '✨ Gemini: configurado' : '✨ Gemini: sem GEMINI_API_KEY no .env');

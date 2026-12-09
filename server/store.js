@@ -35,7 +35,8 @@ function defaultStructure() {
       d('estudos', 'Estudos', '#ec4899', 'Aprendizado contínuo: idiomas e programação.'),
       d('projetos', 'Projetos Pessoais', '#f59e0b', 'Projetos pessoais do dono, cada projeto em sua própria sala.'),
       d('empresa', 'Empresa X', '#3b82f6', 'Trabalho na Empresa X, organizado por componentes e gestão de arquivos (file management).'),
-      d('docs', 'Documentação', '#64748b', 'Guarda e organiza a documentação do dono no cofre do Obsidian: busca, resume e cria notas.'),
+      d('docs', 'Documentação', '#64748b', 'Guarda e organiza a documentação do dono no cofre do Obsidian: busca, resume e cria notas. Também mantém as skills (procedimentos) que os agentes usam.'),
+      d('pesquisa', 'Pesquisa', '#06b6d4', 'Pesquisa na internet as novidades de IA e tecnologia (gerais e específicas) para manter o dono e os outros agentes atualizados.'),
     ],
     rooms: [
       r('faltas', 'faculdade', 'Controle de Faltas', 'Acompanha presença e faltas por matéria e alerta sobre limites.'),
@@ -48,6 +49,10 @@ function defaultStructure() {
       r('componentes', 'empresa', 'Componentes', 'Componentes do sistema da Empresa X: documentação, demandas e manutenção.'),
       r('files', 'empresa', 'File Management', 'Gestão de arquivos da Empresa X: organização, versões e entregas.'),
       r('biblioteca', 'docs', 'Biblioteca Obsidian', 'Busca, leitura e organização das notas do cofre do Obsidian.'),
+      r('skills', 'docs', 'Skills', 'Procedimentos prontos (skills) que os agentes consultam para organizar tarefas e rotina do dono.'),
+      r('radar_ia', 'pesquisa', 'Radar de IA', 'Novidades de IA: modelos, ferramentas, agentes, pesquisas e lançamentos.'),
+      r('radar_tech', 'pesquisa', 'Radar de Tecnologia', 'Tecnologia em geral: linguagens, frameworks, mercado de software e segurança.'),
+      r('radar_foco', 'pesquisa', 'Pesquisa Específica', 'Pesquisas sob demanda sobre um tema pedido pelo dono ou por outro departamento.'),
     ],
     agents: [
       a('ada', 'Isadora', 'Diretora geral', 'diretoria', 'diretora',
@@ -72,13 +77,19 @@ function defaultStructure() {
       a('arthur', 'Arthur', 'Chefe de Documentação', 'docs', 'chefe', 'Sistemático. Gosta de notas bem ligadas e fáceis de achar.'),
       a('livia', 'Lívia', 'Braço direito de Documentação', 'docs', 'braco', 'Atenta a detalhes, resume e revisa notas.'),
       a('otto', 'Otto', 'Bibliotecário', 'docs', 'agente', 'Rápido para achar qualquer nota e citar a fonte.', 'biblioteca'),
+      a('sara', 'Sara', 'Curadora de skills', 'docs', 'agente', 'Metódica. Transforma bons jeitos de fazer as coisas em passo a passo curto e reutilizável.', 'skills'),
+      a('vera', 'Vera', 'Chefe de Pesquisa', 'pesquisa', 'chefe', 'Curiosa e cética. Só aceita o que tem fonte e data, e separa o que é hype do que importa.'),
+      a('iago', 'Iago', 'Braço direito de Pesquisa', 'pesquisa', 'braco', 'Rigoroso. Confere fontes, corta repetição e entrega um resumo que dá para ler em 2 minutos.'),
+      a('ines', 'Inês', 'Pesquisadora de IA', 'pesquisa', 'agente', 'Acompanha modelos, agentes e ferramentas de IA. Direta, sem exagero.', 'radar_ia'),
+      a('tomas', 'Tomás', 'Pesquisador de tecnologia', 'pesquisa', 'agente', 'Acompanha linguagens, frameworks e mercado. Prático, diz o que muda para quem programa.', 'radar_tech'),
+      a('bruna', 'Bruna', 'Pesquisadora sob demanda', 'pesquisa', 'agente', 'Mergulha fundo em um tema específico e volta com comparativo e fontes.', 'radar_foco'),
     ],
   };
 }
 
 function defaultState() {
   return {
-    version: 2,
+    version: 3,
     settings: {
       ownerName: 'Chefe',
       context:
@@ -109,6 +120,16 @@ function load() {
       console.log('📦 Escritório atualizado para a estrutura com salas e níveis');
     }
     s.rooms ??= [];
+    // adiciona departamentos, salas e funcionários novos da estrutura padrão (sem mexer no que já existe)
+    if ((s.version ?? 1) < 3) {
+    s.version = 3;
+    const padrao = defaultStructure();
+    for (const k of ['departments', 'rooms', 'agents']) {
+      const tem = new Set(s[k].map((x) => x.id));
+      const novos = padrao[k].filter((x) => !tem.has(x.id));
+      if (novos.length) { s[k].push(...novos); console.log(`📦 Novidades em ${k}: ${novos.map((x) => x.name).join(', ')}`); }
+    }
+    }
     return s;
   } catch {
     return defaultState();
@@ -145,6 +166,7 @@ export function publicState() {
     rooms: state.rooms,
     agents: state.agents,
     tasks: state.tasks.map(({ log, ...t }) => ({ ...t, logCount: log?.length ?? 0 })),
+    reuniao: state.reuniao ?? { ativa: false, mensagens: [] },
   };
 }
 

@@ -11,7 +11,8 @@ import path from 'node:path';
 import {
   state, changed, emit, id, findAgent, findDept, findRoom, slug, ENTREGAS_DIR, RANKS,
 } from './store.js';
-import { resolveModel, llmLoop } from './providers.js';
+import { resolveModel, llmLoop, pesquisarWeb } from './providers.js';
+import { seedSkills, readSkill, writeSkill, skillsResumo } from './skills.js';
 
 const MAX_DEPTH = 4; // diretora → chefe → braço → agente
 
@@ -81,6 +82,7 @@ function systemPrompt(agent, mode) {
   const linha = (a) => `- ${a.id} | ${a.name}: ${a.role} (${RANKS[rankOf(a)]?.label}, ${findDept(a.departmentId)?.name} / ${roomName(a)})`;
   const salas = state.rooms.filter((r) => r.departmentId === agent.departmentId).map((r) => `- ${r.name}: ${r.description}`).join('\n');
   const isDocs = agent.departmentId === 'dep_docs';
+  const isPesquisa = agent.departmentId === 'dep_pesquisa';
   return `Você é ${agent.name}, ${agent.role} na "empresa" pessoal de ${state.settings.ownerName}.
 Essa "empresa" organiza a vida dele em departamentos e salas, e os funcionários são agentes de IA como você.
 
@@ -93,6 +95,9 @@ Hoje é ${hoje}.
 ${chefe ? `Você responde a: ${chefe.name} (${chefe.role}).` : ''}
 
 ${ROLE_RULES[rankOf(agent)]}
+${ataReuniao()}
+${skillsResumo()}
+${radarTexto()}
 
 ${subs.length ? `Quem você pode acionar (use o id):\n${subs.map(linha).join('\n')}` : 'Você não delega: execute você mesmo.'}
 
@@ -100,7 +105,8 @@ Regras gerais:
 - Responda sempre em português do Brasil (a não ser que a tarefa peça outro idioma), de forma objetiva.
 - Entregue resultados concretos (planos, listas, textos prontos), não promessas.
 - Documentos que valem guardar: use salvar_entrega.
-- Você pode consultar a documentação do dono no Obsidian com buscar_docs e ler_doc.${isDocs ? '\n- Você é do departamento de Documentação: pode criar notas novas no Obsidian com criar_doc (ficam na pasta "Escritório IA" do cofre).' : ''}
+- Você pode consultar a documentação do dono no Obsidian com buscar_docs e ler_doc.
+- Antes de fazer algo que parece com uma skill da lista, leia a skill com ler_skill e siga os passos.${isPesquisa ? '\n- Você é do departamento de Pesquisa: use pesquisar_web para buscar informação atual (no máximo 4 pesquisas por tarefa, depois escreva a resposta). Sempre informe data e fonte, e separe fato confirmado de boato. Nunca invente.' : ''}${isDocs ? '\n- Você é do departamento de Documentação: pode criar notas novas no Obsidian com criar_doc (ficam na pasta "Escritório IA" do cofre) e novas skills com criar_skill (procedimentos curtos em passos numerados).' : ''}
 ${mode === 'chat'
     ? `- Você está conversando com o dono. Se ele pedir um trabalho de verdade, use criar_tarefa (para você${subs.length ? ' ou alguém da sua equipe' : ''}) e avise que a tarefa foi criada.`
     : '- Você está executando uma tarefa. Sua resposta final (sem ferramentas) é o resultado entregue a quem pediu.'}`;
@@ -183,9 +189,30 @@ const TOOL_CRIAR_DOC = {
   },
 };
 
+const TOOL_LER_SKILL = {
+  name: 'ler_skill',
+  description: 'Lê uma skill (procedimento passo a passo) pelo nome, como aparece na lista de skills disponíveis.',
+  input_schema: { type: 'object', properties: { nome: { type: 'string' } }, required: ['nome'] },
+};
+const TOOL_CRIAR_SKILL = {
+  name: 'criar_skill',
+  description: 'Cria ou atualiza uma skill. Conteúdo em Markdown, começando com o bloco "---\nname: ...\ndescription: ...\n---" e depois passos curtos e numerados.',
+  input_schema: {
+    type: 'object',
+    properties: { nome: { type: 'string', description: 'Nome curto, ex.: revisar-codigo' }, conteudo: { type: 'string' } },
+    required: ['nome', 'conteudo'],
+  },
+};
+const TOOL_PESQUISAR = {
+  name: 'pesquisar_web',
+  description: 'Pesquisa na internet (Google) e devolve um resumo atual com fontes. Use perguntas curtas e específicas, uma por vez.',
+  input_schema: { type: 'object', properties: { consulta: { type: 'string' } }, required: ['consulta'] },
+};
+
 function toolsFor(agent, mode) {
-  const t = [TOOL_SALVAR, TOOL_LISTAR, TOOL_LER, TOOL_BUSCAR_DOCS, TOOL_LER_DOC];
-  if (agent.departmentId === 'dep_docs') t.push(TOOL_CRIAR_DOC);
+  const t = [TOOL_SALVAR, TOOL_LISTAR, TOOL_LER, TOOL_BUSCAR_DOCS, TOOL_LER_DOC, TOOL_LER_SKILL];
+  if (agent.departmentId === 'dep_docs') t.push(TOOL_CRIAR_DOC, TOOL_CRIAR_SKILL);
+  if (agent.departmentId === 'dep_pesquisa') t.push(TOOL_PESQUISAR);
   if (subordinates(agent).length) t.push(mode === 'chat' ? TOOL_CRIAR : TOOL_DELEGAR);
   else if (mode === 'chat') t.push(TOOL_CRIAR);
   return t;
@@ -362,6 +389,9 @@ async function delegateBatch(task, agent, depth, tarefas = []) {
   }
 }
 
+const MAX_BUSCAS = 4;
+const buscasPorTarefa = new Map(); // taskId -> pesquisas já feitas
+
 async function commonTool(agent, name, input, task) {
   if (name === 'salvar_entrega') {
     const rel = saveDeliverable(agent, input.nome_arquivo, input.conteudo);
@@ -375,6 +405,25 @@ async function commonTool(agent, name, input, task) {
   if (name === 'ler_entrega') return readDeliverable(input.caminho);
   if (name === 'buscar_docs') return searchDocs(String(input.consulta ?? ''));
   if (name === 'ler_doc') return readDoc(String(input.caminho ?? ''));
+  if (name === 'ler_skill') return readSkill(String(input.nome ?? ''));
+  if (name === 'criar_skill') {
+    if (agent.departmentId !== 'dep_docs') return 'Só o departamento de Documentação cria skills.';
+    return writeSkill(String(input.nome ?? 'skill'), String(input.conteudo ?? ''));
+  }
+  if (name === 'pesquisar_web') {
+    if (agent.departmentId !== 'dep_pesquisa') return 'Só o departamento de Pesquisa pode pesquisar na web. Peça a pesquisa para a equipe de Pesquisa.';
+    try {
+      const q = String(input.consulta ?? '').slice(0, 300);
+      if (task) {
+        // modelos pequenos tendem a pesquisar sem parar: limite por tarefa
+        const n = (buscasPorTarefa.get(task.id) ?? 0) + 1;
+        buscasPorTarefa.set(task.id, n);
+        if (n > MAX_BUSCAS) return `Limite de ${MAX_BUSCAS} pesquisas desta tarefa atingido. NÃO pesquise mais: escreva agora a resposta final com o que já encontrou.`;
+        log(task, `Pesquisou: ${q}`);
+      }
+      return await pesquisarWeb(q);
+    } catch (e) { return `Erro na pesquisa: ${e.message}`; }
+  }
   if (name === 'criar_doc') {
     if (agent.departmentId !== 'dep_docs') return 'Só o departamento de Documentação pode escrever no Obsidian.';
     return writeDoc(agent, String(input.caminho ?? 'nota.md'), String(input.conteudo ?? ''));
@@ -388,6 +437,7 @@ async function realTask(task, agent, depth) {
   return llmLoop({
     agent,
     system: systemPrompt(agent, 'task'),
+    effort: ['diretora', 'chefe'].includes(rankOf(agent)) ? 'medium' : 'low',
     messages,
     tools: toolsFor(agent, 'task'),
     onTool: async (name, input) => {
@@ -398,11 +448,11 @@ async function realTask(task, agent, depth) {
 }
 
 // ---------- conversa ----------
-export async function chat(agentId, text) {
+export async function chat(agentId, text, { falado = false } = {}) {
   const agent = findAgent(agentId);
   if (!agent) throw new Error('Funcionário não encontrado');
   const history = (state.chats[agentId] ??= []);
-  history.push({ role: 'user', content: text, at: Date.now() });
+  history.push({ role: 'user', content: text, at: Date.now(), ...(falado && { falado: true }) });
   changed();
   bump(agentId, 'chat', +1);
   try {
@@ -412,9 +462,14 @@ export async function chat(agentId, text) {
     } else {
       const messages = history.filter((m) => !m.error).slice(-30).map(({ role, content }) => ({ role, content }));
       if (messages[0]?.role === 'assistant') messages.shift();
+      if (falado && messages.at(-1)?.role === 'user') {
+        // veio do microfone e a resposta vai ser lida em voz alta: fala curta e natural
+        messages[messages.length - 1] = { role: 'user', content: `${messages.at(-1).content}\n\n(Mensagem falada pelo microfone; sua resposta será lida em voz alta. Responda curto, em 1 a 3 frases naturais, sem listas, tabelas, emojis nem markdown.)` };
+      }
       reply = await llmLoop({
         agent,
         system: systemPrompt(agent, 'chat'),
+        effort: 'low', // conversa: resposta rápida
         messages,
         tools: toolsFor(agent, 'chat'),
         onTool: async (name, input) => {
@@ -470,4 +525,164 @@ async function mockTask(task, agent, depth) {
 async function mockChat(agent, text) {
   await sleep(1000 + Math.random() * 1200);
   return `Oi, aqui é ${agent.name} (${agent.role}). Estou em modo simulação, sem IA conectada. Escolha meu cérebro em ✏️ para eu responder de verdade sobre "${text.slice(0, 60)}".`;
+}
+
+// ---------- reunião geral com o CEO ----------
+const CEO = () => `${state.settings.ownerName || 'CEO'} (CEO)`;
+const reuniao = () => (state.reuniao ??= { ativa: false, mensagens: [] });
+const nomeDe = (m) => (m.from === 'ceo' ? CEO() : findAgent(m.from)?.name ?? 'Alguém');
+
+/** Resumo do que foi dito na última reunião geral: entra no prompt de todos para lembrarem. */
+function ataReuniao() {
+  const r = state.reuniao;
+  if (!r?.mensagens?.length) return '';
+  const linhas = r.mensagens.slice(-16).map((m) => `${nomeDe(m)}: ${m.text.slice(0, 300)}`);
+  const quando = new Date(r.inicio ?? r.mensagens[0].at).toLocaleString('pt-BR');
+  return `\n${r.ativa ? 'Reunião geral com o CEO acontecendo agora' : `Última reunião geral com o CEO (${quando})`}. Leve em conta o que foi combinado:\n${linhas.join('\n')}\n`;
+}
+
+export function iniciarReuniao() {
+  state.reuniao = { ativa: true, inicio: Date.now(), mensagens: [] };
+  changed();
+  emit({ type: 'reuniao', acao: 'inicio' });
+}
+
+export function encerrarReuniao() {
+  const r = reuniao();
+  r.ativa = false;
+  r.fim = Date.now();
+  changed();
+  emit({ type: 'reuniao', acao: 'fim' });
+}
+
+const semAcento = (t) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+
+/** Quem responde: quem foi chamado pelo nome; senão diretoria e chefes (ou todos / ninguém). */
+function quemResponde(texto, modo) {
+  const t = semAcento(texto);
+  const ordem = { diretora: 0, chefe: 1, braco: 2, agente: 3 };
+  const porRank = [...state.agents].sort((a, b) => (ordem[rankOf(a)] ?? 3) - (ordem[rankOf(b)] ?? 3));
+  if (modo === 'ninguem') return [];
+  const citados = porRank.filter((a) => new RegExp(`\\b${semAcento(a.name.split(/\s+/)[0])}\\b`).test(t));
+  if (citados.length) return citados;
+  if (modo === 'todos') return porRank;
+  return porRank.filter((a) => ['diretora', 'chefe'].includes(rankOf(a))).slice(0, 6);
+}
+
+let filaReuniao = Promise.resolve();
+
+/** O CEO fala na reunião; os escolhidos respondem um de cada vez (cada um ouve o que os outros disseram). */
+export function falarNaReuniao(texto, { falado = false, modo = 'lideres' } = {}) {
+  const r = reuniao();
+  if (!r.ativa) throw new Error('Nenhuma reunião acontecendo. Clique em 📣 Reunião geral.');
+  const msg = { from: 'ceo', text: texto, at: Date.now(), falado };
+  r.mensagens.push(msg);
+  changed();
+  emit({ type: 'reuniao', acao: 'fala', msg });
+  const responder = quemResponde(texto, modo);
+  filaReuniao = filaReuniao.then(async () => {
+    for (const agent of responder) {
+      if (!state.reuniao?.ativa) break;
+      emit({ type: 'reuniao', acao: 'pensando', agentId: agent.id });
+      let text;
+      try {
+        text = await respostaNaReuniao(agent);
+      } catch (e) {
+        text = `(não consegui responder: ${e.message})`;
+      }
+      text = String(text || '').trim();
+      if (!text) continue;
+      const m = { from: agent.id, text, at: Date.now() };
+      r.mensagens.push(m);
+      changed();
+      emit({ type: 'reuniao', acao: 'fala', msg: m });
+    }
+    emit({ type: 'reuniao', acao: 'pronto' });
+  }).catch(() => {});
+  return { responder: responder.map((a) => a.id) };
+}
+
+async function respostaNaReuniao(agent) {
+  if ((await resolveModel(agent)).mock) {
+    await sleep(600);
+    return `Entendido! Aqui é ${agent.name}, ${agent.role}. (Estou sem cérebro de IA conectado.)`;
+  }
+  const r = reuniao();
+  const conversa = r.mensagens.slice(-20).map((m) => `${nomeDe(m)}: ${m.text}`).join('\n');
+  const presentes = state.agents.map((a) => `${a.name} (${a.role})`).join(', ');
+  const pedido = `Você está numa REUNIÃO GERAL presencial, em pé na sala de reunião, com o CEO ${CEO()} e todos os funcionários: ${presentes}.
+
+Conversa até agora:
+${conversa}
+
+Agora é a sua vez de falar, como ${agent.name}. Responda ao que o CEO disse do ponto de vista da sua função, sem repetir o que os colegas já falaram. Fale curto (1 a 3 frases), natural, como numa conversa em voz alta: sem listas, sem markdown, sem emojis, sem começar com o seu nome.`;
+  return llmLoop({
+    agent,
+    system: systemPrompt(agent, 'chat'),
+    effort: 'low',
+    messages: [{ role: 'user', content: pedido }],
+    tools: [],
+    onTool: async () => 'Na reunião não dá para usar ferramentas.',
+  });
+}
+
+// ---------- RADAR: novidades de IA e tecnologia, atualizadas pelo departamento de Pesquisa ----------
+const RADAR_FILE = path.join(path.dirname(ENTREGAS_DIR), 'radar.md');
+const RADAR_HORAS = 24;
+let radarRodando = false;
+
+function radarLer() {
+  try { return { texto: fs.readFileSync(RADAR_FILE, 'utf8'), em: fs.statSync(RADAR_FILE).mtimeMs }; } catch { return null; }
+}
+
+/** Resumo curto das últimas novidades, que entra no prompt de todos para eles se manterem atualizados. */
+function radarTexto() {
+  const r = radarLer();
+  if (!r) return '';
+  const data = new Date(r.em).toLocaleDateString('pt-BR');
+  return `Radar de IA e tecnologia (atualizado em ${data} pelo departamento de Pesquisa; use como contexto atual):\n${r.texto.slice(0, 1500)}`;
+}
+
+export function radarInfo() {
+  const r = radarLer();
+  return { rodando: radarRodando, atualizadoEm: r?.em ?? null, texto: r?.texto ?? '' };
+}
+
+/** Pede à chefe de Pesquisa um novo radar. Retorna logo; o trabalho roda em segundo plano. */
+export function atualizarRadar(foco = '') {
+  if (radarRodando) return { ok: false, motivo: 'O radar já está sendo atualizado.' };
+  const chefe = state.agents.find((a) => a.departmentId === 'dep_pesquisa' && rankOf(a) === 'chefe');
+  if (!chefe) return { ok: false, motivo: 'Não há chefe no departamento de Pesquisa.' };
+  radarRodando = true;
+  const t = createTask({
+    agentId: chefe.id,
+    title: 'Atualizar o radar de IA e tecnologia',
+    description: `Monte o radar das últimas novidades. Delegue em UM lote: Inês pesquisa IA (modelos, agentes, ferramentas, pesquisas), Tomás pesquisa tecnologia geral (linguagens, frameworks, mercado, segurança)${foco ? `, Bruna pesquisa em profundidade: ${foco}` : ''}. Peça a cada um: de 3 a 5 itens dos últimos 30 dias, cada um com data, fonte e uma frase sobre o que muda na prática para um estudante de engenharia de software que trabalha com sistemas. Depois consolide num radar de no máximo 15 linhas, em tópicos curtos com data e fonte. Se a pesquisa falhar e você não tiver itens verificados, responda SOMENTE 'FALHOU: ' e o motivo, sem montar radar. O interesse do dono: ${state.settings.context}`,
+    createdBy: 'dono',
+  });
+  setTimeout(async () => {
+    try {
+      const r = await runTask(t.id);
+      if (r && !/^(Erro|FALHOU)/i.test(String(r).trim())) {
+        fs.mkdirSync(path.dirname(RADAR_FILE), { recursive: true });
+        fs.writeFileSync(RADAR_FILE, String(r));
+        emit({ type: 'toast', kind: 'ok', text: '🔎 Radar de IA e tecnologia atualizado' });
+      }
+    } finally { radarRodando = false; changed(); }
+  }, 300);
+  return { ok: true, tarefa: t.id };
+}
+
+/** Na partida: prepara as skills e, se o radar tiver mais de 24 h, pede um novo. */
+export async function iniciarRotinas() {
+  try { seedSkills(); } catch (e) { console.error('Skills:', e.message); }
+  if (process.env.RADAR_AUTO === '0') return;
+  const verificar = async () => {
+    const r = radarLer();
+    if (r && Date.now() - r.em < RADAR_HORAS * 3600e3) return;
+    const chefe = state.agents.find((a) => a.departmentId === 'dep_pesquisa' && rankOf(a) === 'chefe');
+    if (chefe && !(await resolveModel(chefe)).mock) { console.log('🔎 Atualizando o radar...'); atualizarRadar(); }
+  };
+  setTimeout(verificar, 90e3); // espera os cérebros subirem
+  setInterval(verificar, 3600e3);
 }
