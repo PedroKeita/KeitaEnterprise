@@ -36,6 +36,8 @@ function defaultStructure() {
       d('projetos', 'Projetos Pessoais', '#f59e0b', 'Projetos pessoais do dono, cada projeto em sua própria sala.'),
       d('empresa', 'Empresa X', '#3b82f6', 'Trabalho na Empresa X, organizado por componentes e gestão de arquivos (file management).'),
       d('docs', 'Documentação', '#64748b', 'Guarda e organiza a documentação do dono no cofre do Obsidian: busca, resume e cria notas. Também mantém as skills (procedimentos) que os agentes usam.'),
+      d('ux', 'UX / Design', '#a855f7', 'Melhora a experiência de uso do Escritório IA e dos projetos do dono: fluxos, textos, acessibilidade e visual. Lê o código e propõe melhorias.'),
+      d('qa', 'QA / Qualidade', '#ef4444', 'Procura bugs, casos de borda, riscos e falta de testes no Escritório IA e nos projetos do dono. Lê o código e propõe correções.'),
       d('pesquisa', 'Pesquisa', '#06b6d4', 'Pesquisa na internet as novidades de IA e tecnologia (gerais e específicas) para manter o dono e os outros agentes atualizados.'),
     ],
     rooms: [
@@ -50,6 +52,10 @@ function defaultStructure() {
       r('files', 'empresa', 'File Management', 'Gestão de arquivos da Empresa X: organização, versões e entregas.'),
       r('biblioteca', 'docs', 'Biblioteca Obsidian', 'Busca, leitura e organização das notas do cofre do Obsidian.'),
       r('skills', 'docs', 'Skills', 'Procedimentos prontos (skills) que os agentes consultam para organizar tarefas e rotina do dono.'),
+      r('ux_software', 'ux', 'UX do Escritório IA', 'Revisa a interface e o uso do próprio Escritório IA.'),
+      r('ux_projetos', 'ux', 'UX dos Projetos', 'Revisa a experiência dos projetos do dono.'),
+      r('qa_software', 'qa', 'QA do Escritório IA', 'Procura bugs e riscos no código do próprio Escritório IA.'),
+      r('qa_projetos', 'qa', 'QA dos Projetos', 'Procura bugs e monta planos de teste dos projetos do dono.'),
       r('radar_ia', 'pesquisa', 'Radar de IA', 'Novidades de IA: modelos, ferramentas, agentes, pesquisas e lançamentos.'),
       r('radar_tech', 'pesquisa', 'Radar de Tecnologia', 'Tecnologia em geral: linguagens, frameworks, mercado de software e segurança.'),
       r('radar_foco', 'pesquisa', 'Pesquisa Específica', 'Pesquisas sob demanda sobre um tema pedido pelo dono ou por outro departamento.'),
@@ -78,6 +84,14 @@ function defaultStructure() {
       a('livia', 'Lívia', 'Braço direito de Documentação', 'docs', 'braco', 'Atenta a detalhes, resume e revisa notas.'),
       a('otto', 'Otto', 'Bibliotecário', 'docs', 'agente', 'Rápido para achar qualquer nota e citar a fonte.', 'biblioteca'),
       a('sara', 'Sara', 'Curadora de skills', 'docs', 'agente', 'Metódica. Transforma bons jeitos de fazer as coisas em passo a passo curto e reutilizável.', 'skills'),
+      a('camila', 'Camila', 'Chefe de UX / Design', 'ux', 'chefe', 'Sensível ao usuário e prática. Prioriza o que tira atrito do dia a dia antes do que é só bonito.'),
+      a('pietro', 'Pietro', 'Braço direito de UX', 'ux', 'braco', 'Detalhista. Cobra exemplos concretos e arquivo de origem em cada achado.'),
+      a('yara', 'Yara', 'Designer de UX do Escritório IA', 'ux', 'agente', 'Olhar crítico para telas, textos e fluxos. Sugere mudanças pequenas e claras.', 'ux_software'),
+      a('nico', 'Nico', 'Designer de UX dos projetos', 'ux', 'agente', 'Pensa na pessoa que vai usar. Aponta o que confunde e o que falta de feedback.', 'ux_projetos'),
+      a('bento', 'Bento', 'Chefe de QA', 'qa', 'chefe', 'Cético por ofício. Só aceita bug com prova no código e prioriza pelo estrago que causa.'),
+      a('alice', 'Alice', 'Braço direito de QA', 'qa', 'braco', 'Rigorosa. Derruba achado sem evidência e exige passo a passo para reproduzir.'),
+      a('dudu', 'Dudu', 'QA do Escritório IA', 'qa', 'agente', 'Caça erro sem tratamento, casos de borda e risco de segurança no código.', 'qa_software'),
+      a('maya', 'Maya', 'QA dos projetos', 'qa', 'agente', 'Monta cenários de teste e procura onde o projeto quebra primeiro.', 'qa_projetos'),
       a('vera', 'Vera', 'Chefe de Pesquisa', 'pesquisa', 'chefe', 'Curiosa e cética. Só aceita o que tem fonte e data, e separa o que é hype do que importa.'),
       a('iago', 'Iago', 'Braço direito de Pesquisa', 'pesquisa', 'braco', 'Rigoroso. Confere fontes, corta repetição e entrega um resumo que dá para ler em 2 minutos.'),
       a('ines', 'Inês', 'Pesquisadora de IA', 'pesquisa', 'agente', 'Acompanha modelos, agentes e ferramentas de IA. Direta, sem exagero.', 'radar_ia'),
@@ -89,12 +103,13 @@ function defaultStructure() {
 
 function defaultState() {
   return {
-    version: 3,
+    version: 4,
     settings: {
       ownerName: 'Chefe',
       context:
         'Eu trabalho na Empresa X, faço faculdade na Universidade X, tenho projetos pessoais e estudo idiomas e programação. ' +
         'Esta "empresa" existe para me ajudar a organizar e executar tudo isso.',
+      projetosPermitidos: [], // pastas de projetos que UX e QA podem ler (somente leitura), além do próprio Escritório IA
       obsidianVault: process.env.OBSIDIAN_VAULT || path.join(process.env.USERPROFILE || process.env.HOME || '', 'Documents', 'obsidian'),
     },
     ...defaultStructure(),
@@ -121,8 +136,8 @@ function load() {
     }
     s.rooms ??= [];
     // adiciona departamentos, salas e funcionários novos da estrutura padrão (sem mexer no que já existe)
-    if ((s.version ?? 1) < 3) {
-    s.version = 3;
+    if ((s.version ?? 1) < 4) {
+    s.version = 4;
     const padrao = defaultStructure();
     for (const k of ['departments', 'rooms', 'agents']) {
       const tem = new Set(s[k].map((x) => x.id));

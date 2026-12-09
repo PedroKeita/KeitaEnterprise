@@ -11,8 +11,9 @@ import path from 'node:path';
 import {
   state, changed, emit, id, findAgent, findDept, findRoom, slug, ENTREGAS_DIR, RANKS,
 } from './store.js';
-import { resolveModel, llmLoop, pesquisarWeb } from './providers.js';
+import { resolveModel, llmLoop } from './providers.js';
 import { seedSkills, readSkill, writeSkill, skillsResumo } from './skills.js';
+import { listarProjeto, lerProjeto, raizesProjetos } from './projetos.js';
 
 const MAX_DEPTH = 4; // diretora → chefe → braço → agente
 
@@ -72,6 +73,9 @@ const ROLE_RULES = {
 - Se faltar informação, faça a melhor suposição razoável e diga qual foi.`,
 };
 
+const UX_REGRAS = `Você é do departamento de UX / Design: melhora a experiência de uso do próprio Escritório IA e dos projetos do dono. Leia o código de verdade com listar_projeto e ler_projeto (você NÃO altera arquivos). Avalie fluxos, clareza de textos, acessibilidade, consistência visual, feedback ao usuário e estados de erro/carregamento. Para cada achado entregue: o problema, onde está (arquivo), por que importa, a sugestão concreta, esforço (P/M/G) e prioridade (alta/média/baixa). Não afirme nada de um arquivo que você não leu.`;
+const QA_REGRAS = `Você é do departamento de QA / Qualidade: encontra falhas no próprio Escritório IA e nos projetos do dono. Leia o código de verdade com listar_projeto e ler_projeto (você NÃO altera arquivos). Procure bugs prováveis, casos de borda, tratamento de erro ausente, condições de corrida, riscos de segurança básicos e falta de testes. Para cada achado entregue: onde (arquivo e trecho), como reproduzir, severidade (crítica/alta/média/baixa), correção sugerida e um teste que o pegaria. Não afirme nada de um arquivo que você não leu e diga quando algo for só suspeita.`;
+
 // ---------- prompt de sistema ----------
 function systemPrompt(agent, mode) {
   const dept = findDept(agent.departmentId);
@@ -83,6 +87,8 @@ function systemPrompt(agent, mode) {
   const salas = state.rooms.filter((r) => r.departmentId === agent.departmentId).map((r) => `- ${r.name}: ${r.description}`).join('\n');
   const isDocs = agent.departmentId === 'dep_docs';
   const isPesquisa = agent.departmentId === 'dep_pesquisa';
+  const isUx = agent.departmentId === 'dep_ux';
+  const isQa = agent.departmentId === 'dep_qa';
   return `Você é ${agent.name}, ${agent.role} na "empresa" pessoal de ${state.settings.ownerName}.
 Essa "empresa" organiza a vida dele em departamentos e salas, e os funcionários são agentes de IA como você.
 
@@ -106,7 +112,7 @@ Regras gerais:
 - Entregue resultados concretos (planos, listas, textos prontos), não promessas.
 - Documentos que valem guardar: use salvar_entrega.
 - Você pode consultar a documentação do dono no Obsidian com buscar_docs e ler_doc.
-- Antes de fazer algo que parece com uma skill da lista, leia a skill com ler_skill e siga os passos.${isPesquisa ? '\n- Você é do departamento de Pesquisa: use pesquisar_web para buscar informação atual (no máximo 4 pesquisas por tarefa, depois escreva a resposta). Sempre informe data e fonte, e separe fato confirmado de boato. Nunca invente.' : ''}${isDocs ? '\n- Você é do departamento de Documentação: pode criar notas novas no Obsidian com criar_doc (ficam na pasta "Escritório IA" do cofre) e novas skills com criar_skill (procedimentos curtos em passos numerados).' : ''}
+- Antes de fazer algo que parece com uma skill da lista, leia a skill com ler_skill e siga os passos.${isPesquisa ? '\n- Você é do departamento de Pesquisa e pode pesquisar na internet (WebSearch/WebFetch). Cubra o geral e o específico, sempre com data e fonte, separe fato confirmado de boato e NUNCA invente. Ao final, diga o que isso significa na prática para o dono e o que você INDICA que ele faça (estudar, testar, adotar ou ignorar).' : ''}${isUx ? '\n- ' + UX_REGRAS : ''}${isQa ? '\n- ' + QA_REGRAS : ''}${isDocs ? '\n- Você é do departamento de Documentação: pode criar notas novas no Obsidian com criar_doc (ficam na pasta "Escritório IA" do cofre) e novas skills com criar_skill (procedimentos curtos em passos numerados).' : ''}
 ${mode === 'chat'
     ? `- Você está conversando com o dono. Se ele pedir um trabalho de verdade, use criar_tarefa (para você${subs.length ? ' ou alguém da sua equipe' : ''}) e avise que a tarefa foi criada.`
     : '- Você está executando uma tarefa. Sua resposta final (sem ferramentas) é o resultado entregue a quem pediu.'}`;
@@ -203,16 +209,21 @@ const TOOL_CRIAR_SKILL = {
     required: ['nome', 'conteudo'],
   },
 };
-const TOOL_PESQUISAR = {
-  name: 'pesquisar_web',
-  description: 'Pesquisa na internet (Google) e devolve um resumo atual com fontes. Use perguntas curtas e específicas, uma por vez.',
-  input_schema: { type: 'object', properties: { consulta: { type: 'string' } }, required: ['consulta'] },
+const TOOL_LISTAR_PROJETO = {
+  name: 'listar_projeto',
+  description: 'Lista arquivos e pastas de um projeto liberado (o próprio Escritório IA ou projetos do dono). Sem caminho, mostra as raízes liberadas.',
+  input_schema: { type: 'object', properties: { caminho: { type: 'string', description: 'Pasta, ex.: src ou server (relativo à raiz do Escritório IA) ou caminho completo' } } },
+};
+const TOOL_LER_PROJETO = {
+  name: 'ler_projeto',
+  description: 'Lê um arquivo de código ou texto de um projeto liberado (somente leitura; segredos como .env ficam bloqueados).',
+  input_schema: { type: 'object', properties: { caminho: { type: 'string' } }, required: ['caminho'] },
 };
 
 function toolsFor(agent, mode) {
   const t = [TOOL_SALVAR, TOOL_LISTAR, TOOL_LER, TOOL_BUSCAR_DOCS, TOOL_LER_DOC, TOOL_LER_SKILL];
   if (agent.departmentId === 'dep_docs') t.push(TOOL_CRIAR_DOC, TOOL_CRIAR_SKILL);
-  if (agent.departmentId === 'dep_pesquisa') t.push(TOOL_PESQUISAR);
+  if (['dep_ux', 'dep_qa'].includes(agent.departmentId)) t.push(TOOL_LISTAR_PROJETO, TOOL_LER_PROJETO);
   if (subordinates(agent).length) t.push(mode === 'chat' ? TOOL_CRIAR : TOOL_DELEGAR);
   else if (mode === 'chat') t.push(TOOL_CRIAR);
   return t;
@@ -389,9 +400,6 @@ async function delegateBatch(task, agent, depth, tarefas = []) {
   }
 }
 
-const MAX_BUSCAS = 4;
-const buscasPorTarefa = new Map(); // taskId -> pesquisas já feitas
-
 async function commonTool(agent, name, input, task) {
   if (name === 'salvar_entrega') {
     const rel = saveDeliverable(agent, input.nome_arquivo, input.conteudo);
@@ -410,19 +418,9 @@ async function commonTool(agent, name, input, task) {
     if (agent.departmentId !== 'dep_docs') return 'Só o departamento de Documentação cria skills.';
     return writeSkill(String(input.nome ?? 'skill'), String(input.conteudo ?? ''));
   }
-  if (name === 'pesquisar_web') {
-    if (agent.departmentId !== 'dep_pesquisa') return 'Só o departamento de Pesquisa pode pesquisar na web. Peça a pesquisa para a equipe de Pesquisa.';
-    try {
-      const q = String(input.consulta ?? '').slice(0, 300);
-      if (task) {
-        // modelos pequenos tendem a pesquisar sem parar: limite por tarefa
-        const n = (buscasPorTarefa.get(task.id) ?? 0) + 1;
-        buscasPorTarefa.set(task.id, n);
-        if (n > MAX_BUSCAS) return `Limite de ${MAX_BUSCAS} pesquisas desta tarefa atingido. NÃO pesquise mais: escreva agora a resposta final com o que já encontrou.`;
-        log(task, `Pesquisou: ${q}`);
-      }
-      return await pesquisarWeb(q);
-    } catch (e) { return `Erro na pesquisa: ${e.message}`; }
+  if (name === 'listar_projeto' || name === 'ler_projeto') {
+    if (!['dep_ux', 'dep_qa'].includes(agent.departmentId)) return 'Só os departamentos de UX e QA leem o código dos projetos.';
+    return name === 'listar_projeto' ? listarProjeto(String(input.caminho ?? '')) : lerProjeto(String(input.caminho ?? ''));
   }
   if (name === 'criar_doc') {
     if (agent.departmentId !== 'dep_docs') return 'Só o departamento de Documentação pode escrever no Obsidian.';
@@ -438,6 +436,7 @@ async function realTask(task, agent, depth) {
     agent,
     system: systemPrompt(agent, 'task'),
     effort: ['diretora', 'chefe'].includes(rankOf(agent)) ? 'medium' : 'low',
+    web: agent.departmentId === 'dep_pesquisa',
     messages,
     tools: toolsFor(agent, 'task'),
     onTool: async (name, input) => {
@@ -470,6 +469,7 @@ export async function chat(agentId, text, { falado = false } = {}) {
         agent,
         system: systemPrompt(agent, 'chat'),
         effort: 'low', // conversa: resposta rápida
+        web: agent.departmentId === 'dep_pesquisa',
         messages,
         tools: toolsFor(agent, 'chat'),
         onTool: async (name, input) => {
@@ -626,10 +626,20 @@ Agora é a sua vez de falar, como ${agent.name}. Responda ao que o CEO disse do 
   });
 }
 
-// ---------- RADAR: novidades de IA e tecnologia, atualizadas pelo departamento de Pesquisa ----------
+// ---------- ROTINAS: radar (Pesquisa) e revisões de UX e QA ----------
+// Rodam sozinhas de tempos em tempos e também pelos botões. Cada uma pede o trabalho ao chefe do departamento
+// (que delega à equipe), guarda o resultado em Entregas e no Obsidian e avisa o dono.
 const RADAR_FILE = path.join(path.dirname(ENTREGAS_DIR), 'radar.md');
-const RADAR_HORAS = 24;
-let radarRodando = false;
+const ROTINAS_FILE = path.join(path.dirname(ENTREGAS_DIR), 'rotinas.json');
+const emAndamento = new Set();
+
+const lerRotinas = () => { try { return JSON.parse(fs.readFileSync(ROTINAS_FILE, 'utf8')); } catch { return {}; } };
+const marcarRotina = (chave) => {
+  const r = lerRotinas();
+  r[chave] = Date.now();
+  fs.mkdirSync(path.dirname(ROTINAS_FILE), { recursive: true });
+  fs.writeFileSync(ROTINAS_FILE, JSON.stringify(r));
+};
 
 function radarLer() {
   try { return { texto: fs.readFileSync(RADAR_FILE, 'utf8'), em: fs.statSync(RADAR_FILE).mtimeMs }; } catch { return null; }
@@ -645,43 +655,95 @@ function radarTexto() {
 
 export function radarInfo() {
   const r = radarLer();
-  return { rodando: radarRodando, atualizadoEm: r?.em ?? null, texto: r?.texto ?? '' };
+  return { rodando: emAndamento.has('radar'), atualizadoEm: r?.em ?? null, texto: r?.texto ?? '' };
 }
 
-/** Pede à chefe de Pesquisa um novo radar. Retorna logo; o trabalho roda em segundo plano. */
-export function atualizarRadar(foco = '') {
-  if (radarRodando) return { ok: false, motivo: 'O radar já está sendo atualizado.' };
-  const chefe = state.agents.find((a) => a.departmentId === 'dep_pesquisa' && rankOf(a) === 'chefe');
-  if (!chefe) return { ok: false, motivo: 'Não há chefe no departamento de Pesquisa.' };
-  radarRodando = true;
-  const t = createTask({
-    agentId: chefe.id,
-    title: 'Atualizar o radar de IA e tecnologia',
-    description: `Monte o radar das últimas novidades. Delegue em UM lote: Inês pesquisa IA (modelos, agentes, ferramentas, pesquisas), Tomás pesquisa tecnologia geral (linguagens, frameworks, mercado, segurança)${foco ? `, Bruna pesquisa em profundidade: ${foco}` : ''}. Peça a cada um: de 3 a 5 itens dos últimos 30 dias, cada um com data, fonte e uma frase sobre o que muda na prática para um estudante de engenharia de software que trabalha com sistemas. Depois consolide num radar de no máximo 15 linhas, em tópicos curtos com data e fonte. Se a pesquisa falhar e você não tiver itens verificados, responda SOMENTE 'FALHOU: ' e o motivo, sem montar radar. O interesse do dono: ${state.settings.context}`,
-    createdBy: 'dono',
-  });
+const hoje = () => new Date().toISOString().slice(0, 10);
+
+/** Salva o relatório em Entregas e, se houver cofre, também no Obsidian (pasta "Escritório IA/<pasta>"). */
+function guardarRelatorio(chefe, pasta, titulo, texto) {
+  const arq = `${slug(titulo)}-${hoje()}.md`;
+  const corpo = `# ${titulo} (${hoje()})\n\n${texto}\n`;
+  const rel = saveDeliverable(chefe, arq, corpo);
+  try {
+    const v = vault();
+    if (v && fs.existsSync(v)) {
+      const full = path.join(v, OBS_FOLDER, pasta, `${titulo} ${hoje()}.md`);
+      fs.mkdirSync(path.dirname(full), { recursive: true });
+      fs.writeFileSync(full, corpo, 'utf8');
+    }
+  } catch (e) { console.error('Obsidian:', e.message); }
+  return rel;
+}
+
+const ROTINAS = {
+  radar: {
+    horas: 24, dep: 'dep_pesquisa', pasta: 'Pesquisa', titulo: 'Radar de IA e tecnologia',
+    tarefa: (foco) => `Monte o radar das últimas novidades e diga o que eu INDICO para o dono. Use a busca na web (WebSearch/WebFetch).
+Delegue em UM lote: Inês pesquisa IA (modelos, agentes, ferramentas, pesquisas, lançamentos) e Tomás pesquisa tecnologia em geral (linguagens, frameworks, mercado de software, segurança)${foco ? `; Bruna pesquisa a fundo: ${foco}` : ''}.
+Peça a cada um de 3 a 5 itens dos últimos 30 dias, cada um com data, fonte (veículo e link) e uma frase sobre o que muda na prática. Rejeite item sem data ou sem fonte.
+Entregue em Markdown, nesta ordem:
+1. "## Radar de IA" e "## Radar de tecnologia": tópicos curtos com data e fonte.
+2. "## Específico para você": o que se relaciona com Empresa X, Universidade X, estudos (idiomas, programação) e os projetos do dono.
+3. "## O que eu indico": de 3 a 5 recomendações CONCRETAS, cada uma com: o que fazer (estudar, testar, adotar ou ignorar), por quê e quanto tempo leva.
+Se a pesquisa falhar e não houver itens verificados, responda SOMENTE "FALHOU: " e o motivo. Contexto do dono: ${state.settings.context}`,
+    salvarRadar: true,
+  },
+  ux: {
+    horas: 24 * 7, dep: 'dep_ux', pasta: 'UX', titulo: 'Revisão de UX',
+    tarefa: (foco) => `Faça a revisão de UX. Delegue em UM lote: Yara revisa a interface do próprio Escritório IA (index.html, src/main.js, src/style.css e src/office.js) e Nico revisa a experiência dos projetos do dono liberados (listar_projeto sem caminho mostra as raízes; se só houver o Escritório IA, revise também o fluxo de uso de ponta a ponta: conversa, reunião, tarefas, entregas)${foco ? `. Foco pedido: ${foco}` : ''}.
+Peça achados reais, vindos do código lido. Consolide em Markdown: "## Resumo" (3 linhas), "## Melhorias priorizadas" (tabela: prioridade, problema, arquivo, sugestão, esforço) e "## Fazer primeiro" (as 3 melhores). Máximo de 12 achados.`,
+  },
+  qa: {
+    horas: 24 * 7, dep: 'dep_qa', pasta: 'QA', titulo: 'Revisão de QA',
+    tarefa: (foco) => `Faça a revisão de QA. Delegue em UM lote: Dudu revisa o código do próprio Escritório IA (server/*.js e src/*.js) atrás de bugs, casos de borda, erros sem tratamento e riscos de segurança; Maya faz o mesmo nos projetos liberados (listar_projeto sem caminho mostra as raízes) ou monta o plano de testes do Escritório IA se não houver outros${foco ? `. Foco pedido: ${foco}` : ''}.
+Peça achados reais, vindos do código lido, com arquivo, como reproduzir e correção. Consolide em Markdown: "## Resumo" (3 linhas), "## Achados priorizados" (tabela: severidade, problema, arquivo, como reproduzir, correção) e "## Fazer primeiro" (os 3 mais graves). Máximo de 12 achados e descarte o que for só suspeita sem base no código.`,
+  },
+};
+
+/** Pede a rotina ao chefe do departamento. Retorna logo; o trabalho roda em segundo plano. */
+export function rodarRotina(chave, foco = '') {
+  const rot = ROTINAS[chave];
+  if (!rot) return { ok: false, motivo: 'Rotina desconhecida.' };
+  if (emAndamento.has(chave)) return { ok: false, motivo: `${rot.titulo}: já está rodando.` };
+  const chefe = state.agents.find((a) => a.departmentId === rot.dep && rankOf(a) === 'chefe');
+  if (!chefe) return { ok: false, motivo: 'Esse departamento ainda não tem chefe.' };
+  emAndamento.add(chave);
+  const t = createTask({ agentId: chefe.id, title: rot.titulo, description: rot.tarefa(foco), createdBy: 'dono' });
   setTimeout(async () => {
     try {
-      const r = await runTask(t.id);
-      if (r && !/^(Erro|FALHOU)/i.test(String(r).trim())) {
-        fs.mkdirSync(path.dirname(RADAR_FILE), { recursive: true });
-        fs.writeFileSync(RADAR_FILE, String(r));
-        emit({ type: 'toast', kind: 'ok', text: '🔎 Radar de IA e tecnologia atualizado' });
+      const r = String(await runTask(t.id) ?? '').trim();
+      if (r && !/^(Erro|FALHOU)/i.test(r)) {
+        marcarRotina(chave);
+        if (rot.salvarRadar) { fs.mkdirSync(path.dirname(RADAR_FILE), { recursive: true }); fs.writeFileSync(RADAR_FILE, r); }
+        const rel = guardarRelatorio(chefe, rot.pasta, rot.titulo, r);
+        emit({ type: 'toast', kind: 'ok', text: `✅ ${rot.titulo} pronto: veja em 📄 Entregas (${rel})` });
+      } else {
+        emit({ type: 'toast', kind: 'erro', text: `⚠️ ${rot.titulo} não ficou pronto: ${r.slice(0, 140)}` });
       }
-    } finally { radarRodando = false; changed(); }
+    } finally { emAndamento.delete(chave); changed(); }
   }, 300);
   return { ok: true, tarefa: t.id };
 }
+export const atualizarRadar = (foco) => rodarRotina('radar', foco);
 
-/** Na partida: prepara as skills e, se o radar tiver mais de 24 h, pede um novo. */
+export function rotinasInfo() {
+  const feitas = lerRotinas();
+  return Object.entries(ROTINAS).map(([chave, r]) => ({ chave, titulo: r.titulo, rodando: emAndamento.has(chave), ultima: feitas[chave] ?? null, a_cada_horas: r.horas }));
+}
+
+/** Na partida: prepara as skills e agenda as rotinas (só rodam se estiverem atrasadas). */
 export async function iniciarRotinas() {
   try { seedSkills(); } catch (e) { console.error('Skills:', e.message); }
-  if (process.env.RADAR_AUTO === '0') return;
+  if (process.env.ROTINAS_AUTO === '0' || process.env.RADAR_AUTO === '0') return;
   const verificar = async () => {
-    const r = radarLer();
-    if (r && Date.now() - r.em < RADAR_HORAS * 3600e3) return;
-    const chefe = state.agents.find((a) => a.departmentId === 'dep_pesquisa' && rankOf(a) === 'chefe');
-    if (chefe && !(await resolveModel(chefe)).mock) { console.log('🔎 Atualizando o radar...'); atualizarRadar(); }
+    for (const [chave, rot] of Object.entries(ROTINAS)) {
+      const horas = Number(process.env[`ROTINA_${chave.toUpperCase()}_HORAS`]) || rot.horas;
+      const ultima = lerRotinas()[chave] ?? 0;
+      if (Date.now() - ultima < horas * 3600e3 || emAndamento.size) continue; // uma rotina por vez
+      const chefe = state.agents.find((a) => a.departmentId === rot.dep && rankOf(a) === 'chefe');
+      if (chefe && !(await resolveModel(chefe)).mock) { console.log(`🔁 Rotina: ${rot.titulo}`); rodarRotina(chave); }
+    }
   };
   setTimeout(verificar, 90e3); // espera os cérebros subirem
   setInterval(verificar, 3600e3);

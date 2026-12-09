@@ -112,15 +112,20 @@ export async function resolveModel(agent) {
     const local = providers.ollama.models.length ? `ollama:${process.env.OLLAMA_MODEL || providers.ollama.models[0].id}` : null;
     const claude = providers.claude.available ? 'claude:sonnet' : null;
     const gem = (m) => (GEMINI_KEY ? `gemini:${m}` : null);
+    if (agent.departmentId === 'dep_pesquisa') { spec = claude ?? 'simulacao'; return resolveSpec(spec); } // pesquisa: só o Claude (busca web nativa dele)
     const ordem = {
       diretora: [claude, gem(GEMINI_DEFAULT), local],
       chefe: [claude, gem(GEMINI_DEFAULT), local],
       braco: [gem(GEMINI_BRACO), local],
-      // pesquisadores: buscar e resumir a web rende muito mais com Gemini do que com o modelo local pequeno
-      agente: agent.departmentId === 'dep_pesquisa' ? [gem(GEMINI_BRACO), local] : [local, gem(GEMINI_BRACO)],
+      // UX e QA leem código: o Gemini faz isso bem melhor que o modelo local pequeno
+      agente: ['dep_ux', 'dep_qa'].includes(agent.departmentId) ? [gem(GEMINI_BRACO), local] : [local, gem(GEMINI_BRACO)],
     }[rank] ?? [local, gem(GEMINI_BRACO)];
     spec = ordem.find(Boolean) ?? 'simulacao';
   }
+  return resolveSpec(spec);
+}
+
+function resolveSpec(spec) {
   if (spec === 'simulacao') return { mock: true, spec, label: 'simulação' };
   const i = spec.indexOf(':');
   const provider = spec.slice(0, i), model = spec.slice(i + 1);
@@ -136,9 +141,9 @@ const toolDefs = (tools) => tools.map((t) => ({
 const clean = (txt) => String(txt ?? '').replace(/<think>[\s\S]*?<\/think>/g, '').trim();
 
 /** Loop de conversa com ferramentas: o modelo pede ferramentas até dar a resposta final. */
-export async function llmLoop({ agent, system, messages, tools, onTool, effort }) {
+export async function llmLoop({ agent, system, messages, tools, onTool, effort, web = false }) {
   const r = await resolveModel(agent);
-  if (r.provider === 'claude') return claudeLoop({ agent, model: r.model, system, messages, tools, onTool, effort });
+  if (r.provider === 'claude') return claudeLoop({ agent, model: r.model, system, messages, tools, onTool, effort, web });
   let url, headers = { 'Content-Type': 'application/json' };
   if (r.provider === 'ollama') {
     url = `${OLLAMA_URL}/v1/chat/completions`;
@@ -228,14 +233,15 @@ ${tools.map((t) => `- ${t.name}: ${t.description}\n  args: ${JSON.stringify(t.in
 
 // Opções para o Claude Code abrir rápido: sem MCP, skills, hooks, ferramentas nativas e sem salvar sessão.
 let fastFlags = true;
-function claudeArgs(model, sysFile, effort) {
+function claudeArgs(model, sysFile, effort, web = false) {
   const base = ['-p', '--output-format', 'json', '--model', model, '--system-prompt-file', `"${sysFile}"`];
-  if (!fastFlags) return [...base, '--disallowedTools', '"*"'];
+  const nativas = web ? ['--tools', '"WebSearch,WebFetch"', '--allowedTools', '"WebSearch,WebFetch"'] : ['--tools', '""'];
+  if (!fastFlags) return [...base, ...(web ? nativas.slice(2) : ['--disallowedTools', '"*"'])];
   const mcp = path.join(CLAUDE_DIR, 'mcp-vazio.json');
   const settings = path.join(CLAUDE_DIR, 'config-rapida.json');
   if (!fs.existsSync(mcp)) fs.writeFileSync(mcp, '{"mcpServers":{}}');
   if (!fs.existsSync(settings)) fs.writeFileSync(settings, '{"disableAllHooks":true}');
-  return [...base, '--tools', '""', '--strict-mcp-config', '--mcp-config', `"${mcp}"`, '--settings', `"${settings}"`,
+  return [...base, ...nativas, '--strict-mcp-config', '--mcp-config', `"${mcp}"`, '--settings', `"${settings}"`,
     '--disable-slash-commands', '--no-session-persistence', ...(effort ? ['--effort', effort] : [])];
 }
 
@@ -339,7 +345,8 @@ export function prewarmClaude() {
   }
 }
 
-async function claudeLoop({ agent, model, system, messages, tools, onTool, effort }) {
+async function claudeLoop({ agent, model, system, messages, tools, onTool, effort, web = false }) {
+  if (web) system += '\n\nVocê PODE pesquisar na internet com as ferramentas nativas WebSearch e WebFetch. Use-as para achar informação atual; confira a data e a fonte de cada fato.';
   const sysFile = path.join(CLAUDE_DIR, `sistema-${agent.id}-${Date.now()}.txt`);
   fs.mkdirSync(CLAUDE_DIR, { recursive: true });
   fs.writeFileSync(sysFile, system + protocolo(tools), 'utf8');
@@ -349,7 +356,9 @@ async function claudeLoop({ agent, model, system, messages, tools, onTool, effor
       const t0 = Date.now();
       console.log(`[ia] ${agent.name} → claude:${model} (passo ${turn + 1})`);
       const prompt = transcript.join('\n\n') + `\n\n[Responda agora como ${agent.name}.]`;
-      const call = () => (warmBroken || !fastFlags
+      const call = () => (web
+        ? runClaude(claudeArgs(model, sysFile, effort, true), prompt, 12 * 60 * 1000) // com busca na web: processo próprio (o aquecido não tem ferramentas)
+        : warmBroken || !fastFlags
         ? runClaude(claudeArgs(model, sysFile, effort), prompt)
         : runClaudeWarm(model, effort, system + protocolo(tools), prompt).catch((e) => {
           console.log(`[ia] processo aquecido falhou (${e.message}); usando o modo normal`);
@@ -447,87 +456,4 @@ export async function transcribe(buf, mime = 'audio/wav') {
   console.log(`[transcrição] ${Math.round(buf.length / 1024)} KB em ${Date.now() - t0} ms: ${texto.slice(0, 60)}`);
   const limpo = texto.replace(/<[^>]*>|\[[^\]]*\]/g, ' ').replace(/\s+/g, ' ').trim();
   return /^[\d:\s.]*$/.test(limpo) ? '' : limpo;
-}
-
-/** Busca reserva sem chave (DuckDuckGo): usada quando a cota do Gemini acaba. */
-function decodeHtml(t) {
-  return String(t).replace(/<[^>]*>/g, '').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#x27;|&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/\s+/g, ' ').trim();
-}
-export function parseDuckDuckGo(html) {
-  const out = [];
-  const partes = String(html).split('class="result__a"').slice(1);
-  for (const p of partes) {
-    if (out.length >= 8) break;
-    const href = p.match(/href="([^"]+)"/)?.[1];
-    const titulo = p.match(/>([\s\S]*?)<\/a>/)?.[1];
-    if (!href || !titulo) continue;
-    const trecho = p.match(/class="result__snippet"[^>]*>([\s\S]*?)<\/a>/)?.[1] ?? '';
-    let url = href;
-    const u = href.match(/uddg=([^&]+)/);
-    if (u) url = decodeURIComponent(u[1]);
-    else if (href.startsWith('//')) url = 'https:' + href;
-    out.push({ titulo: decodeHtml(titulo), url, trecho: decodeHtml(trecho) });
-  }
-  return out;
-}
-function getHttps(url, timeout = 20000) {
-  return new Promise((resolve, reject) => {
-    const req = https.get(url, { family: 4, timeout, headers: { 'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124 Safari/537.36', 'accept-language': 'pt-BR,pt;q=0.9' } }, (res) => {
-      if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) { res.resume(); return resolve(getHttps(new URL(res.headers.location, url).href, timeout)); }
-      const ch = [];
-      res.on('data', (c) => ch.push(c));
-      res.on('end', () => resolve(Buffer.concat(ch).toString('utf8')));
-    });
-    req.on('timeout', () => req.destroy(new Error('sem resposta')));
-    req.on('error', reject);
-  });
-}
-
-/** Notícias recentes via Google News (RSS, sem chave): título, veículo, data e link. */
-export function parseNewsRss(xml) {
-  const out = [];
-  for (const m of String(xml).matchAll(/<item>([\s\S]*?)<\/item>/g)) {
-    if (out.length >= 10) break;
-    const it = m[1];
-    const pega = (tag) => it.match(new RegExp(`<${tag}[^>]*>([\\s\\S]*?)</${tag}>`))?.[1]?.replace(/<!\[CDATA\[|\]\]>/g, '');
-    const titulo = decodeHtml(pega('title') ?? '');
-    if (!titulo) continue;
-    out.push({ titulo, url: (pega('link') ?? '').trim(), fonte: decodeHtml(pega('source') ?? ''), data: pega('pubDate') ? new Date(pega('pubDate')).toLocaleDateString('pt-BR') : '' });
-  }
-  return out;
-}
-async function buscaReserva(consulta) {
-  const limpa = consulta.replace(/\b(20\d\d)\b/g, ' ').replace(/\s+/g, ' ').trim();
-  const xml = await getHttps(`https://news.google.com/rss/search?q=${encodeURIComponent(limpa + ' when:30d')}&hl=pt-BR&gl=BR&ceid=BR:pt-419`);
-  const n = parseNewsRss(xml);
-  if (n.length) {
-    return 'Notícias recentes (busca reserva, só títulos; confira a fonte antes de afirmar detalhes):\n' +
-      n.map((x, i) => `${i + 1}. [${x.data}] ${x.titulo}${x.fonte ? ` (${x.fonte})` : ''}`).join('\n');
-  }
-  throw new Error('a busca reserva não retornou resultados');
-}
-
-/** Pesquisa na internet (Google Search via Gemini). Qualquer agente pode usar, mesmo os de modelo local. */
-export async function pesquisarWeb(consulta) {
-  if (!GEMINI_KEY) return buscaReserva(consulta);
-  try { return await pesquisarGemini(consulta); } catch (e) {
-    console.log(`[pesquisa] Gemini falhou (${e.message.slice(0, 80)}); usando a busca reserva`);
-    return buscaReserva(consulta);
-  }
-}
-
-async function pesquisarGemini(consulta) {
-  const model = process.env.GEMINI_PESQUISA_MODEL || GEMINI_DEFAULT;
-  const hoje = new Date().toLocaleDateString('pt-BR');
-  const r = await postJson(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, { 'x-goog-api-key': GEMINI_KEY }, {
-    contents: [{ parts: [{ text: `Hoje é ${hoje}. Pesquise na web e responda em português do Brasil, de forma objetiva, com fatos e datas. Priorize fontes recentes e oficiais.\n\nPergunta: ${consulta}` }] }],
-    tools: [{ google_search: {} }],
-    generationConfig: { temperature: 0.2 },
-  }, { timeout: 90000, tentativas: 2 });
-  if (!r.ok) throw new Error(`Gemini (pesquisa): ${r.json.error?.message ?? r.status}`);
-  const c = r.json.candidates?.[0];
-  const texto = (c?.content?.parts ?? []).filter((p) => !p.thought).map((p) => p.text ?? '').join('').trim();
-  const fontes = [...new Map((c?.groundingMetadata?.groundingChunks ?? [])
-    .filter((g) => g.web?.uri).map((g) => [g.web.uri, g.web.title || g.web.uri])).entries()].slice(0, 6);
-  return (texto || 'A pesquisa não retornou resultados.') + (fontes.length ? `\n\nFontes:\n${fontes.map(([u, t]) => `- ${t}: ${u}`).join('\n')}` : '');
 }

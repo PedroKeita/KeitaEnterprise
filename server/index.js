@@ -4,8 +4,8 @@ import path from 'node:path';
 import fs from 'node:fs';
 import { spawn } from 'node:child_process';
 import { state, changed, bus, publicState, id, findAgent, findDept, findRoom, RANKS } from './store.js';
-import { chat, createTask, runTask, listDeliverables, readDeliverable, iniciarReuniao, encerrarReuniao, falarNaReuniao, atualizarRadar, radarInfo, iniciarRotinas } from './agents.js';
-import { providers, refreshProviders, modelOptions, resolveModel, transcribe, pesquisarWeb } from './providers.js';
+import { chat, createTask, runTask, listDeliverables, readDeliverable, iniciarReuniao, encerrarReuniao, falarNaReuniao, atualizarRadar, radarInfo, rodarRotina, rotinasInfo, iniciarRotinas } from './agents.js';
+import { providers, refreshProviders, modelOptions, resolveModel, transcribe } from './providers.js';
 
 const PORT = Number(process.env.PORT) || 5173;
 const PROD = process.argv.includes('--prod');
@@ -154,7 +154,7 @@ api.post('/admin/reiniciar', (req, res) => {
   if (process.platform !== 'win32' || !fs.existsSync(vbs)) return res.status(400).json({ error: 'Reinício automático só funciona no Windows' });
   res.json({ ok: true });
   // ping espera ~3 s (timeout não funciona sem janela); argumentos literais para o cmd entender as aspas
-  const child = spawn('cmd.exe', ['/d', '/s', '/c', `"ping -n 4 127.0.0.1 >nul & wscript.exe "${vbs}" /semnavegador"`],
+  const child = spawn('cmd.exe', ['/d', '/s', '/c', `"ping -n 4 127.0.0.1 >nul & wscript.exe "${vbs}" /semnavegador & echo reinicio %date% %time% >> "${path.resolve('logs', 'reinicio.log')}""`],
     { detached: true, stdio: 'ignore', windowsHide: true, windowsVerbatimArguments: true });
   child.unref();
   setTimeout(() => process.exit(0), 500);
@@ -197,9 +197,9 @@ api.get('/entregas', (req, res) => res.json(listDeliverables()));
 api.get('/entregas/arquivo', wrap((req, res) => res.type('text/plain').send(readDeliverable(String(req.query.path)))));
 
 // Radar de IA e tecnologia (departamento de Pesquisa)
-// Teste rápido da busca na web: /api/pesquisar?q=...
-api.get('/pesquisar', wrap(async (req, res) => res.type('text/plain').send(await pesquisarWeb(String(req.query.q ?? '').slice(0, 300)))));
 api.get('/radar', (req, res) => res.json(radarInfo()));
+api.get('/rotinas', (req, res) => res.json(rotinasInfo()));
+api.post('/rotinas/:chave', wrap((req, res) => res.json(rodarRotina(req.params.chave, String(req.body?.foco ?? '').slice(0, 200)))));
 api.post('/radar/atualizar', wrap((req, res) => res.json(atualizarRadar(String(req.body?.foco ?? '').slice(0, 200)))));
 
 app.use('/api', api);

@@ -134,8 +134,13 @@ document.querySelector('.topbar nav').addEventListener('click', (e) => {
   const a = e.target.closest('button')?.dataset.action;
   if (a === 'reuniao') abrirReuniao();
   if (a === 'radar') {
-    api('/radar/atualizar', { method: 'POST', body: {} })
+    api('/rotinas/radar', { method: 'POST', body: {} })
       .then((r) => toast(r.ok ? '🔎 Pesquisa começou: acompanhe em Tarefas' : r.motivo, r.ok ? 'ok' : 'erro'))
+      .catch((err) => toast(err.message, 'erro'));
+  }
+  if (a === 'melhorias') {
+    Promise.all(['ux', 'qa'].map((c) => api(`/rotinas/${c}`, { method: 'POST', body: {} })))
+      .then((rs) => toast(rs.some((r) => r.ok) ? '🧪 Revisão de UX e QA começou: acompanhe em Tarefas' : rs[0].motivo, rs.some((r) => r.ok) ? 'ok' : 'erro'))
       .catch((err) => toast(err.message, 'erro'));
   }
   if (a === 'new-dept') deptModal();
