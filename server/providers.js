@@ -469,33 +469,43 @@ function textoCli(provider, out) {
   return (ultimo || out).trim();
 }
 
+/** Roda um comando curto (--version, models) e devolve a saída. */
+function runCurto(cmd, args) {
+  return new Promise((resolve, reject) => {
+    const ch = spawn(cmd, args, { shell: true, windowsHide: true });
+    let out = '';
+    const t = setTimeout(() => { ch.kill(); reject(new Error('timeout')); }, 20000);
+    ch.stdout.on('data', (d) => (out += d));
+    ch.on('error', (e) => { clearTimeout(t); reject(e); });
+    ch.on('close', (code) => { clearTimeout(t); resolve({ code, out: semAnsi(out) }); });
+  });
+}
+
+// O app pode ter sido aberto antes da CLI ser instalada (o Windows só atualiza o PATH ao reabrir o Explorer):
+// por isso também procuramos nas pastas onde cada CLI costuma ficar.
+function candidatos(provider) {
+  const local = process.env.LOCALAPPDATA || '', roaming = process.env.APPDATA || '', home = process.env.USERPROFILE || '';
+  const nomes = provider === 'agy' ? ['agy.exe', 'agy.cmd'] : ['copilot.cmd', 'copilot.exe'];
+  const pastas = provider === 'agy'
+    ? [path.join(local, 'agy', 'bin'), path.join(local, 'Microsoft', 'WinGet', 'Links'), path.join(home, '.local', 'bin')]
+    : [path.join(roaming, 'npm'), path.join(local, 'Microsoft', 'WinGet', 'Links'), path.join(local, 'Programs', 'GitHub Copilot')];
+  return pastas.flatMap((d) => nomes.map((n) => path.join(d, n))).filter((f) => f && fs.existsSync(f)).map((f) => `"${f}"`);
+}
+
 async function checkCli(provider) {
   const c = providers[provider];
-  if (c.available || Date.now() - c.checkedAt < 5 * 60 * 1000) return;
+  if (c.available || Date.now() - c.checkedAt < 2 * 60 * 1000) return;
   c.checkedAt = Date.now();
-  try {
-    const child = await new Promise((resolve, reject) => {
-      const ch = spawn(CLI[provider].cmd, ['--version'], { shell: true, windowsHide: true });
-      let out = '';
-      const t = setTimeout(() => { ch.kill(); reject(new Error('timeout')); }, 20000);
-      ch.stdout.on('data', (d) => (out += d));
-      ch.on('error', (e) => { clearTimeout(t); reject(e); });
-      ch.on('close', (code) => { clearTimeout(t); resolve({ code, out }); });
-    });
-    c.available = child.code === 0 && /\d/.test(child.out);
-    c.version = semAnsi(child.out).trim().split('\n')[0];
-  } catch { c.available = false; }
+  for (const cmd of [CLI[provider].cmd, ...candidatos(provider)]) {
+    try {
+      const r = await runCurto(cmd, ['--version']);
+      if (r.code === 0 && /\d/.test(r.out)) { CLI[provider].cmd = cmd; c.available = true; c.version = r.out.trim().split('\n')[0]; break; }
+    } catch { /* tenta o próximo */ }
+  }
   if (c.available && provider === 'agy' && !c.models.length) {
     try {
-      const r = await new Promise((resolve, reject) => {
-        const ch = spawn(CLI.agy.cmd, ['models'], { shell: true, windowsHide: true });
-        let out = '';
-        const t = setTimeout(() => { ch.kill(); reject(new Error('timeout')); }, 20000);
-        ch.stdout.on('data', (d) => (out += d));
-        ch.on('error', (e) => { clearTimeout(t); reject(e); });
-        ch.on('close', () => { clearTimeout(t); resolve(out); });
-      });
-      c.models = semAnsi(r).split('\n').map((l) => l.trim().split(/\s+/)[0]).filter((m) => /^[a-z0-9][a-z0-9._-]{2,60}$/i.test(m) && /gemini/i.test(m)).slice(0, 12);
+      const r = await runCurto(CLI.agy.cmd, ['models']);
+      c.models = r.out.split('\n').map((l) => l.trim().split(/\s+/)[0]).filter((m) => /^[a-z0-9][a-z0-9._-]{2,60}$/i.test(m) && /gemini/i.test(m)).slice(0, 12);
     } catch { /* usa só o padrão */ }
   }
 }
