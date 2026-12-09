@@ -17,10 +17,10 @@ const BLOQUEAR_ARQUIVOS = /(^\.env)|(\.(pem|key|pfx|p12|crt|bat|cmd|vbs|ps1|sh|e
 const GUARDAS = new Set(['server/projetos.js', 'server/codigo.js']);
 const EXTENSOES = new Set(['.js', '.mjs', '.cjs', '.css', '.html', '.md', '.json', '.txt']);
 
-/** Departamentos que podem escrever código (settings.escritoresCodigo; padrão: Projetos Pessoais). */
+/** Departamentos que podem escrever código (settings.escritoresCodigo; padrão: Projetos Pessoais e Arquitetura). */
 export function escritoresCodigo() {
   const l = state.settings.escritoresCodigo;
-  return Array.isArray(l) ? l : ['dep_projetos'];
+  return Array.isArray(l) ? l : ['dep_projetos', 'dep_arquitetura'];
 }
 export const podeEscrever = (agent) => escritoresCodigo().includes(agent.departmentId);
 

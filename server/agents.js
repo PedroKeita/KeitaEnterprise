@@ -83,7 +83,7 @@ const ROLE_RULES = {
 
 const LEITORES = ['dep_ux', 'dep_qa', 'dep_arquitetura']; // quem pode ler o código dos projetos (somente leitura)
 
-const ARQ_REGRAS = `Você é do departamento de Arquitetura: planeja ANTES de qualquer obra. Leia o código e as especificações de verdade com listar_projeto e ler_projeto (você NÃO altera arquivos) e planeje em cima do que existe, citando arquivos, funções e constantes reais. Não invente funções. Divida o trabalho em etapas pequenas, cada uma com critério de aceite que dê para testar, aponte riscos e diga o que ainda precisa ser decidido pelo dono. Desconfie do seu primeiro rascunho: revise antes de entregar.`;
+const ARQ_REGRAS = `Você é do departamento de Arquitetura: planeja ANTES de qualquer obra. Leia o código e as especificações de verdade com listar_projeto e ler_projeto (para planejar você só lê; quando a tarefa pedir para IMPLEMENTAR e você tiver as ferramentas de código, aí escreve) e planeje em cima do que existe, citando arquivos, funções e constantes reais. Não invente funções. Divida o trabalho em etapas pequenas, cada uma com critério de aceite que dê para testar, aponte riscos e diga o que ainda precisa ser decidido pelo dono. Desconfie do seu primeiro rascunho: revise antes de entregar.`;
 const ESC_REGRAS = `Você PODE escrever código (escrever_arquivo, editar_arquivo) e verificá-lo (verificar_projeto). Como trabalhar:
 - Antes de mexer, leia o arquivo de verdade (ler_projeto; em arquivo grande use de/ate) e ache o ponto exato com buscar_projeto. Nunca invente nomes de funções ou arquivos.
 - Faça mudanças pequenas e focadas, uma etapa por vez. Prefira editar_arquivo (troca um trecho) a reescrever o arquivo inteiro. Mantenha o estilo do código vizinho.
@@ -528,7 +528,7 @@ async function realTask(task, agent, depth) {
 const MAX_REFLEXOES = 2;
 async function refletir({ agent, task, pedido, resultado, t0, minMs }) {
   let atual = resultado;
-  const tools = toolsFor(agent, 'task').filter((t) => t.name !== 'delegar_tarefas');
+  const tools = toolsFor(agent, 'task').filter((t) => !['delegar_tarefas', 'escrever_arquivo', 'editar_arquivo'].includes(t.name)); // a revisão não reescreve código
   const onTool = async (name, input) => (await commonTool(agent, name, input, task)) ?? 'Ferramenta desconhecida';
   for (let i = 1; i <= MAX_REFLEXOES && Date.now() - t0 < minMs; i++) {
     log(task, `Reflexão ${i}: ${agent.name} está revisando o próprio rascunho`);
