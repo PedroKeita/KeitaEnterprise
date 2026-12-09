@@ -256,6 +256,19 @@ function extrairAcao(texto) {
   const candidatos = cercado ? [[cercado[1], cercado[0]]] : [];
   const solto = t.trim();
   if (/^\{[\s\S]*\}$/.test(solto)) candidatos.push([solto, solto]);
+  // JSON de pedido no meio de um texto: acha o '{' antes de "ferramenta" e fecha as chaves
+  const k = t.indexOf('"ferramenta"');
+  if (k >= 0 && !cercado) {
+    for (let ini = t.lastIndexOf('{', k); ini >= 0 && ini > k - 400; ini = t.lastIndexOf('{', ini - 1)) {
+      let nivel = 0, fim = -1, str = false;
+      for (let i = ini; i < t.length; i++) {
+        const c = t[i];
+        if (str) { if (c === '\\') i++; else if (c === '"') str = false; continue; }
+        if (c === '"') str = true; else if (c === '{') nivel++; else if (c === '}' && --nivel === 0) { fim = i; break; }
+      }
+      if (fim > 0) { candidatos.push([t.slice(ini, fim + 1), t.slice(ini, fim + 1)]); break; }
+    }
+  }
   for (const [json, bloco] of candidatos) {
     try { const a = JSON.parse(json); if (a?.ferramenta) return { acao: a, bloco }; } catch { /* não é um pedido */ }
   }
@@ -545,7 +558,7 @@ async function cliLoop({ agent, provider, model, system, messages, tools, onTool
     }
     const ex = extrairAcao(texto);
     const acao = ex?.acao;
-    if (!acao?.ferramenta) return texto.replace(/```acao[\s\S]*?```/g, '').trim() || '(sem resposta)';
+    if (!acao?.ferramenta) { if (/ferramenta/i.test(texto)) console.log(`[ia] ${agent.name}: resposta final menciona ferramenta: ${texto.slice(0, 240).replace(/\s+/g, ' ')}`); return texto.replace(/```acao[\s\S]*?```/g, '').trim() || '(sem resposta)'; }
     console.log(`[ia] ${agent.name} usou: ${acao.ferramenta}`);
     let out;
     try { out = await onTool(acao.ferramenta, acao.args ?? {}); } catch (e) { out = `Erro: ${e.message}`; }
