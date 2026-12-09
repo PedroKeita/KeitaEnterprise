@@ -130,6 +130,15 @@ if (!app.requestSingleInstanceLock()) {
     if (!(await servidorNoAr())) ligarServidor();
     if (await esperarServidor()) win.loadURL(URL);
     else win.webContents.executeJavaScript(`document.getElementById('m').textContent='Não consegui ligar o servidor. Veja logs\\\\servidor.log na pasta do projeto.'`);
+    // vigia: se o servidor cair (ex.: reinício que falhou), liga de novo sozinho
+    let falhas = 0;
+    setInterval(async () => {
+      if (await servidorNoAr()) { falhas = 0; return; }
+      if (++falhas < 2) return;
+      falhas = -3; // dá tempo para ele subir antes de tentar outra vez
+      ligarServidor();
+      if (await esperarServidor()) win?.loadURL(URL);
+    }, 15000);
   });
   app.on('before-quit', () => { saindo = true; });
   app.on('window-all-closed', () => {});
