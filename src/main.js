@@ -1,5 +1,6 @@
 // Interface: liga o escritório 3D ao servidor dos agentes
 import { Office, escape } from './office.js';
+import { Gravador, voz } from './voz.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const COLORS = ['#3b82f6', '#10b981', '#f59e0b', '#ec4899', '#8b7cf6', '#ef4444', '#14b8a6', '#f97316', '#84cc16', '#06b6d4'];
@@ -43,6 +44,8 @@ const office = new Office($('#scene'), {
   onSelectRoom: (id) => roomModal(room(id)),
   onLayout: (floors) => renderFloors(floors),
 });
+office.onSelectMeeting = () => abrirReuniao();
+window.__office = office;
 office.onFloorChange = (current, fp, locked) => {
   document.querySelectorAll('#floors [data-floor]').forEach((b) => b.classList.toggle('on', b.dataset.floor === String(current ?? 'all')));
   $('#floors [data-fp]').classList.toggle('on', fp);
@@ -81,6 +84,7 @@ function connect() {
     if (ev.type === 'speech') office.speech(ev.agentId, ev.text);
     if (ev.type === 'visit') office.visit(ev.from, ev.to, ev.text);
     if (ev.type === 'toast') toast(ev.text, ev.kind);
+    if (ev.type === 'reuniao') eventoReuniao(ev);
   };
   es.onerror = () => { es.close(); setTimeout(connect, 2000); };
 }
@@ -122,11 +126,18 @@ function render() {
     else renderSidebar(true);
   }
   if (!$('#board').classList.contains('hidden')) renderBoard();
+  sincronizarReuniao();
 }
 
 // ---------- barra superior ----------
 document.querySelector('.topbar nav').addEventListener('click', (e) => {
   const a = e.target.closest('button')?.dataset.action;
+  if (a === 'reuniao') abrirReuniao();
+  if (a === 'radar') {
+    api('/radar/atualizar', { method: 'POST', body: {} })
+      .then((r) => toast(r.ok ? '🔎 Pesquisa começou: acompanhe em Tarefas' : r.motivo, r.ok ? 'ok' : 'erro'))
+      .catch((err) => toast(err.message, 'erro'));
+  }
   if (a === 'new-dept') deptModal();
   if (a === 'new-agent') agentModal();
   if (a === 'tasks') toggleBoard();
@@ -136,6 +147,8 @@ document.querySelector('.topbar nav').addEventListener('click', (e) => {
 
 // ---------- painel do funcionário ----------
 async function openAgent(id) {
+  if (selectedAgent !== id) { voz.parar(); pararMicrofone(true); }
+  fecharPainelReuniao();
   selectedAgent = id;
   office.select(id);
   office.focus(id);
@@ -144,6 +157,9 @@ async function openAgent(id) {
   renderSidebar();
 }
 function closeSidebar() {
+  voz.parar();
+  pararMicrofone(true);
+  if (selectedAgent) office.setSpeaking(selectedAgent, false);
   selectedAgent = null;
   office.select(null);
   $('#sidebar').classList.add('hidden');
@@ -188,33 +204,27 @@ function renderSidebar(soft = false) {
       <div class="panel-body"><div class="msgs"></div></div>
       <div class="panel-foot">
         <form class="chat-form">
-          <textarea placeholder="Fale com ${escape(a.name)}… (Enter envia, Shift+Enter quebra linha)"></textarea>
+          <textarea placeholder="Fale com ${escape(a.name)}… (Enter envia · Ctrl+M microfone)"></textarea>
+          <button type="button" class="mic${mic.on ? ' rec' : ''}" data-act="mic" title="Falar pelo microfone (Ctrl+M)">🎤</button>
           <button class="primary">Enviar</button>
         </form>
-        <div style="text-align:right;margin-top:6px"><button class="ghost sub" data-act="clear-chat" style="font-size:12px">Limpar conversa</button></div>
+        <div class="chat-tools">
+          <button type="button" class="ghost sub" data-act="voz" title="Ler as respostas em voz alta">${voz.ligada ? '🔊 Voz ligada' : '🔇 Voz desligada'}</button>
+          <span class="mic-status sub"></span>
+          <button class="ghost sub" data-act="clear-chat">Limpar conversa</button>
+        </div>
       </div>`;
     renderMsgs();
     const form = $('.chat-form', sb), ta = $('textarea', form);
     ta.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); form.requestSubmit(); } });
-    form.addEventListener('submit', async (e) => {
+    form.addEventListener('submit', (e) => {
       e.preventDefault();
       const text = ta.value.trim();
       if (!text) return;
       ta.value = '';
-      const id = a.id;
-      chatCache[id].push({ role: 'user', content: text });
-      pendingChat.add(id);
-      renderMsgs();
-      try {
-        await api(`/agents/${id}/chat`, { method: 'POST', body: { message: text } });
-      } catch (err) {
-        toast(err.message, 'erro');
-      }
-      pendingChat.delete(id);
-      chatCache[id] = await api(`/agents/${id}/chat`);
-      if (selectedAgent === id) renderMsgs();
+      enviarMensagem(a.id, text, false);
     });
-    ta.focus();
+    if (!office.fp.on) ta.focus();
   } else {
     sb.innerHTML = head + `
       <div class="panel-body">
@@ -239,10 +249,244 @@ function renderSidebar(soft = false) {
   }
 }
 
+async function enviarMensagem(id, text, falado) {
+  chatCache[id].push({ role: 'user', content: text, falado });
+  pendingChat.add(id);
+  renderMsgs();
+  let reply = null;
+  try {
+    reply = (await api(`/agents/${id}/chat`, { method: 'POST', body: { message: text, falado } })).reply;
+  } catch (err) {
+    toast(err.message, 'erro');
+  }
+  pendingChat.delete(id);
+  chatCache[id] = await api(`/agents/${id}/chat`);
+  if (selectedAgent === id) renderMsgs();
+  // lê a resposta em voz alta, com a boca mexendo
+  if (reply && selectedAgent === id && voz.ligada) {
+    voz.falar(agent(id), reply, {
+      onStart: () => office.setSpeaking(id, true),
+      onEnd: () => office.setSpeaking(id, false),
+      onWord: () => office.pulseMouth(id),
+    });
+  }
+}
+
+// ---------- microfone ----------
+const mic = { on: false, busy: false, rec: null };
+function micUI(status = '') {
+  document.querySelectorAll('[data-act="mic"]').forEach((b) => { b.classList.toggle('rec', mic.on); b.classList.toggle('busy', mic.busy); });
+  document.querySelectorAll('.mic-status').forEach((st) => { st.textContent = status; });
+}
+async function iniciarMicrofone() {
+  if (mic.on || mic.busy || (!selectedAgent && !reuniaoAberta)) return;
+  voz.parar();
+  if (selectedAgent) office.setSpeaking(selectedAgent, false);
+  mic.rec = new Gravador();
+  try {
+    await mic.rec.start({ onSilence: () => pararMicrofone() });
+  } catch (err) {
+    mic.rec = null;
+    return toast(`Não consegui usar o microfone: ${err.message}`, 'erro');
+  }
+  mic.on = true;
+  micUI('🔴 Ouvindo… fale e faça uma pausa para enviar');
+}
+async function pararMicrofone(descartar = false) {
+  if (!mic.on) return;
+  mic.on = false;
+  const id = reuniaoAberta ? 'reuniao' : selectedAgent;
+  const audio = await mic.rec.stop();
+  mic.rec = null;
+  if (descartar || !audio || !id) return micUI('');
+  mic.busy = true;
+  micUI('✍️ Transcrevendo…');
+  try {
+    const r = await fetch('/api/transcrever', { method: 'POST', headers: { 'Content-Type': 'audio/wav' }, body: audio });
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.error || r.statusText);
+    const texto = (j.texto || '').trim();
+    mic.busy = false;
+    micUI(texto ? '' : 'Não entendi nada, tente de novo.');
+    if (texto && id === 'reuniao' && reuniaoAberta) falarNaReuniao(texto, true);
+    else if (texto && selectedAgent === id) enviarMensagem(id, texto, true);
+  } catch (err) {
+    mic.busy = false;
+    micUI('');
+    toast(err.message, 'erro');
+  }
+}
+addEventListener('keydown', (e) => {
+  if (e.ctrlKey && e.key.toLowerCase() === 'm' && (selectedAgent || reuniaoAberta)) {
+    e.preventDefault();
+    mic.on ? pararMicrofone() : iniciarMicrofone();
+  } else if (e.key === 'Escape' && voz.atual) {
+    voz.parar();
+  }
+});
+
+// ---------- reunião geral ----------
+let reuniaoAberta = false, reuniaoEmCurso = false, pensandoId = null, filaVoz = Promise.resolve();
+const ORDEM_RANK = { diretora: 0, chefe: 1, braco: 2, agente: 3 };
+const reuniaoModo = () => { try { return localStorage.getItem('reuniaoModo') || 'lideres'; } catch { return 'lideres'; } };
+
+/** O 3D acompanha o estado do servidor: reunião ativa = todo mundo na sala. */
+function sincronizarReuniao() {
+  const ativa = !!state.reuniao?.ativa;
+  if (ativa && !reuniaoEmCurso) {
+    reuniaoEmCurso = true;
+    const ids = [...state.agents].sort((a, b) => (ORDEM_RANK[a.rank] ?? 3) - (ORDEM_RANK[b.rank] ?? 3)).map((a) => a.id);
+    office.startMeeting(ids);
+  } else if (!ativa && reuniaoEmCurso) {
+    reuniaoEmCurso = false;
+    office.endMeeting();
+    voz.parar();
+    filaVoz = Promise.resolve();
+  }
+  $('.btn-reuniao')?.classList.toggle('ativa', ativa);
+  if (reuniaoAberta) renderReuniao(true);
+}
+
+async function abrirReuniao() {
+  if (!state.reuniao?.ativa) {
+    await api('/reuniao/iniciar', { method: 'POST' });
+    toast('📣 Todo mundo foi chamado para a sala de reunião');
+  }
+  closeSidebar();
+  $('#board').classList.add('hidden');
+  reuniaoAberta = true;
+  if (!office.fp.on) office.goToMeeting(false);
+  renderReuniao();
+}
+
+function fecharPainelReuniao() {
+  if (!reuniaoAberta) return;
+  reuniaoAberta = false;
+  pararMicrofone(true);
+  $('#meeting').classList.add('hidden');
+}
+
+function eventoReuniao(ev) {
+  if (ev.acao === 'pensando') { pensandoId = ev.agentId; office.setThinking(ev.agentId, true); }
+  if (ev.acao === 'pronto') { pensandoId = null; office.setThinking(null, false); }
+  if (ev.acao === 'fala' && ev.msg.from !== 'ceo') {
+    pensandoId = null;
+    office.setThinking(null, false);
+    const id = ev.msg.from;
+    office.speech(id, ev.msg.text.length > 90 ? ev.msg.text.slice(0, 90) + '…' : ev.msg.text, 8);
+    if (voz.ligada) {
+      filaVoz = filaVoz.then(() => (state.reuniao?.ativa ? voz.falar(agent(id) ?? { id, name: '' }, ev.msg.text, {
+        onStart: () => office.setSpeaking(id, true),
+        onEnd: () => office.setSpeaking(id, false),
+        onWord: () => office.pulseMouth(id),
+      }) : null));
+    }
+  }
+  if (ev.acao === 'fim') fecharPainelReuniao();
+  if (reuniaoAberta) renderReuniao(true);
+}
+
+async function falarNaReuniao(texto, falado = false) {
+  try {
+    await api('/reuniao/falar', { method: 'POST', body: { texto, falado, modo: reuniaoModo() } });
+  } catch (err) {
+    toast(err.message, 'erro');
+  }
+}
+
+function renderReuniao(soft = false) {
+  const el = $('#meeting');
+  el.classList.remove('hidden');
+  const r = state.reuniao ?? { mensagens: [] };
+  const dono = state.settings.ownerName || 'CEO';
+  const msgs = r.mensagens.map((m) => {
+    if (m.from === 'ceo') return `<div class="msg user">${m.falado ? '🎤 ' : ''}${escape(m.text)}</div>`;
+    const a = agent(m.from), d = a && dept(a.departmentId);
+    return `<div class="msg assistant"><div class="quem" style="color:${d?.color ?? '#475569'}">${escape(a?.name ?? 'Alguém')} <span>${escape(a?.role ?? '')}</span></div>${escape(m.text)}</div>`;
+  }).join('') + (pensandoId ? `<div class="msg assistant typing">${escape(agent(pensandoId)?.name ?? '')} está pensando…</div>` : '');
+  const vazia = `<div class="sub" style="padding:6px 2px">Você é o CEO, ${escape(dono)}. Fale com a empresa toda: dê avisos, peça opiniões ou chame alguém pelo nome. Quem responde depende da opção lá embaixo.</div>`;
+  if (soft && el.dataset.built) {
+    const box = $('.msgs', el);
+    const fim = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
+    box.innerHTML = msgs || vazia;
+    if (fim) box.scrollTop = box.scrollHeight;
+    $('.presentes', el).textContent = `${state.agents.length} presentes`;
+    return;
+  }
+  el.dataset.built = '1';
+  const modo = reuniaoModo();
+  el.innerHTML = `
+    <div class="panel-head">
+      <div class="row"><h2>📣 Reunião geral</h2><button class="ghost" data-mt="fechar" title="Esconder o painel (a reunião continua)">✕</button></div>
+      <div class="sub"><span class="presentes">${state.agents.length} presentes</span> · você fala como CEO</div>
+      <div class="row" style="margin-top:8px;gap:6px">
+        <button data-mt="ver">🎥 Ver a sala</button>
+        <button data-mt="palco">🚶 Subir no palco (1ª pessoa)</button>
+      </div>
+    </div>
+    <div class="panel-body"><div class="msgs">${msgs || vazia}</div></div>
+    <div class="panel-foot">
+      <form class="chat-form">
+        <textarea placeholder="Fale com a empresa… (Enter envia · Ctrl+M microfone)"></textarea>
+        <button type="button" class="mic${mic.on ? ' rec' : ''}" data-act="mic" title="Falar pelo microfone (Ctrl+M)">🎤</button>
+        <button class="primary">Falar</button>
+      </form>
+      <div class="chat-tools">
+        <select data-mt="modo" title="Quem responde">
+          <option value="lideres"${modo === 'lideres' ? ' selected' : ''}>Respondem: diretoria e chefes</option>
+          <option value="todos"${modo === 'todos' ? ' selected' : ''}>Respondem: todos</option>
+          <option value="ninguem"${modo === 'ninguem' ? ' selected' : ''}>Só comunicar (ninguém responde)</option>
+        </select>
+        <button type="button" class="ghost sub" data-act="voz">${voz.ligada ? '🔊' : '🔇'}</button>
+        <span class="mic-status sub"></span>
+        <button type="button" class="danger" data-mt="encerrar">Encerrar</button>
+      </div>
+      <div class="sub" style="font-size:11px;margin-top:4px">Dica: diga o nome de alguém (ex.: "Marina, o que acha?") para só essa pessoa responder.</div>
+    </div>`;
+  const box = $('.msgs', el);
+  box.scrollTop = box.scrollHeight;
+  const ta = $('textarea', el), form = $('form', el);
+  ta.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); form.requestSubmit(); } });
+  form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const texto = ta.value.trim();
+    if (!texto) return;
+    ta.value = '';
+    falarNaReuniao(texto, false);
+  });
+  if (!office.fp.on) ta.focus();
+}
+
+$('#meeting').addEventListener('change', (e) => {
+  if (e.target.dataset.mt === 'modo') try { localStorage.setItem('reuniaoModo', e.target.value); } catch {}
+});
+$('#meeting').addEventListener('click', async (e) => {
+  const mt = e.target.closest('[data-mt]')?.dataset.mt;
+  const act = e.target.closest('[data-act]')?.dataset.act;
+  if (act === 'mic') return mic.on ? pararMicrofone() : iniciarMicrofone();
+  if (act === 'voz') { voz.ligada = !voz.ligada; e.target.closest('[data-act]').textContent = voz.ligada ? '🔊' : '🔇'; return; }
+  if (mt === 'fechar') fecharPainelReuniao();
+  if (mt === 'ver') office.goToMeeting(false);
+  if (mt === 'palco') office.goToMeeting(true);
+  if (mt === 'encerrar') {
+    if (!confirm('Encerrar a reunião? Todo mundo volta para a sua mesa (o que foi dito fica guardado como ata).')) return;
+    await api('/reuniao/encerrar', { method: 'POST' });
+    fecharPainelReuniao();
+    toast('Reunião encerrada. Todos voltando ao trabalho.');
+  }
+});
+
 $('#sidebar').addEventListener('click', async (e) => {
   const tab = e.target.closest('.tabs [data-tab]')?.dataset.tab;
   if (tab) { sidebarTab = tab; renderSidebar(); return; }
   const act = e.target.closest('[data-act]')?.dataset.act;
+  if (act === 'mic') return mic.on ? pararMicrofone() : iniciarMicrofone();
+  if (act === 'voz') {
+    voz.ligada = !voz.ligada;
+    if (!voz.ligada && selectedAgent) office.setSpeaking(selectedAgent, false);
+    e.target.closest('[data-act]').textContent = voz.ligada ? '🔊 Voz ligada' : '🔇 Voz desligada';
+    return;
+  }
   if (act === 'close') closeSidebar();
   if (act === 'edit') agentModal(agent(selectedAgent));
   if (act === 'clear-chat' && confirm('Apagar o histórico desta conversa?')) {
@@ -260,7 +504,7 @@ function renderMsgs() {
   const a = agent(selectedAgent);
   const msgs = chatCache[selectedAgent] ?? [];
   box.innerHTML = (msgs.length ? '' : `<div class="sub">Diga oi para ${escape(a.name)}! Peça ajuda, ideias, ou que ele(a) crie tarefas para a equipe.</div>`) +
-    msgs.map((m) => `<div class="msg ${m.role}${m.error ? ' erro' : ''}">${m.role === 'assistant' ? md(m.content) : escape(m.content)}</div>`).join('') +
+    msgs.map((m) => `<div class="msg ${m.role}${m.error ? ' erro' : ''}">${m.falado ? '🎤 ' : ''}${m.role === 'assistant' ? md(m.content) : escape(m.content)}</div>`).join('') +
     (pendingChat.has(selectedAgent) ? `<div class="msg assistant typing">${escape(a.name)} está pensando…</div>` : '');
   box.parentElement.scrollTop = 1e9;
 }

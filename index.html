@@ -13,6 +13,8 @@
     <header class="topbar">
       <div class="brand">🏢 <b>Escritório IA</b> <span id="mode-badge" class="badge"></span></div>
       <nav>
+        <button data-action="reuniao" class="btn-reuniao" title="Chamar todo mundo para a sala de reunião">📣 Reunião geral</button>
+        <button data-action="radar" title="A equipe de Pesquisa busca as novidades de IA e tecnologia agora">🔎 Atualizar radar</button>
         <button data-action="new-dept">＋ Departamento</button>
         <button data-action="new-agent">＋ Funcionário</button>
         <button data-action="tasks">📋 Tarefas <span id="task-count" class="count"></span></button>
@@ -22,6 +24,7 @@
     </header>
 
     <aside id="sidebar" class="panel hidden"></aside>
+    <aside id="meeting" class="panel hidden"></aside>
     <section id="board" class="panel hidden"></section>
     <div id="floors"></div>
     <div id="crosshair"></div>
