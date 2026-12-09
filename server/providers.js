@@ -540,6 +540,7 @@ async function checkCli(provider) {
 async function cliLoop({ agent, provider, model, system, messages, tools, onTool, maxTurns = MAX_TURNS }) {
   const instr = `${system}${protocolo(tools)}\n\nVocê NÃO deve usar ferramentas próprias (arquivos, terminal, web): use somente o bloco acao do escritório, se houver, ou responda em texto.`;
   const transcript = messages.map((m) => `[${m.role === 'user' ? 'MENSAGEM PARA VOCÊ' : 'VOCÊ'}]\n${m.content}`);
+  let nudges = 0;
   for (let turn = 0; turn < maxTurns; turn++) {
     const t0 = Date.now();
     console.log(`[ia] ${agent.name} → ${provider}:${model} (passo ${turn + 1})`);
@@ -559,6 +560,13 @@ async function cliLoop({ agent, provider, model, system, messages, tools, onTool
     }
     const ex = extrairAcao(texto);
     const acao = ex?.acao;
+    if (!acao?.ferramenta && tools?.length && nudges < 3 && texto.length < 900 && /(^|\n)\s*(vou|vamos|irei|primeiro|agora|a seguir|em seguida)\b/i.test(texto.slice(0, 300))) {
+      // o modelo só narrou a intenção em vez de chamar a ferramenta: cutuca para agir (ou entregar o resultado)
+      nudges++;
+      console.log(`[ia] ${agent.name}: só descreveu a intenção, pedindo para agir (${nudges}/3)`);
+      transcript.push(`[VOCÊ]\n${texto.slice(0, 400)}`, '[SISTEMA]\nVocê só descreveu o que pretende fazer, sem chamar nada. Responda agora SOMENTE com o bloco acao da próxima ferramenta. Se já terminou, entregue o resultado final completo, sem prometer próximos passos.');
+      continue;
+    }
     if (!acao?.ferramenta) { if (/ferramenta/i.test(texto)) console.log(`[ia] ${agent.name}: resposta final menciona ferramenta: ${texto.slice(0, 240).replace(/\s+/g, ' ')}`); return texto.replace(/```acao[\s\S]*?```/g, '').trim() || '(sem resposta)'; }
     console.log(`[ia] ${agent.name} usou: ${acao.ferramenta}`);
     let out;
