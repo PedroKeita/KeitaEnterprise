@@ -80,6 +80,23 @@ const UX_REGRAS = `Você é do departamento de UX / Design: melhora a experiênc
 const QA_REGRAS = `Você é do departamento de QA / Qualidade: encontra falhas no próprio Keita Enterprise e nos projetos do dono. Leia o código de verdade com listar_projeto e ler_projeto (você NÃO altera arquivos). Procure bugs prováveis, casos de borda, tratamento de erro ausente, condições de corrida, riscos de segurança básicos e falta de testes. Para cada achado entregue: onde (arquivo e trecho), como reproduzir, severidade (crítica/alta/média/baixa), correção sugerida e um teste que o pegaria. Não afirme nada de um arquivo que você não leu e diga quando algo for só suspeita.`;
 
 // ---------- prompt de sistema ----------
+/** Tarefas recentes do agente (as dele e as que ele pediu), para a conversa lembrar o que foi entregue e perguntado. */
+function tarefasRecentes(agent) {
+  const lista = state.tasks
+    .filter((t) => (t.agentId === agent.id || t.createdBy === agent.id) && Date.now() - (t.updatedAt ?? t.createdAt) < 3 * 24 * 3600 * 1000)
+    .sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0))
+    .slice(0, 5);
+  if (!lista.length) return '';
+  const blocos = lista.map((t, i) => {
+    const quem = t.createdBy === 'dono' ? state.settings.ownerName : findAgent(t.createdBy)?.name ?? 'alguém';
+    const resp = findAgent(t.agentId)?.name ?? '?';
+    const lim = i < 2 ? 3000 : 500;
+    const res = t.result ? String(t.result).slice(0, lim) + (String(t.result).length > lim ? '\n[…resultado cortado]' : '') : '(sem resultado ainda)';
+    return `### ${t.title}\nStatus: ${t.status} · feita por ${resp} · pedida por ${quem}\nResultado:\n${res}`;
+  });
+  return `\n# Suas tarefas recentes (é o que você sabe do trabalho em andamento)\n${blocos.join('\n\n')}\n`;
+}
+
 function systemPrompt(agent, mode) {
   const dept = findDept(agent.departmentId);
   const room = findRoom(agent.roomId);
@@ -108,6 +125,7 @@ ${ROLE_RULES[subs.length ? rankOf(agent) : 'agente']}
 ${ataReuniao()}
 ${skillsResumo()}
 ${radarTexto()}
+${mode === 'chat' ? tarefasRecentes(agent) : ''}
 
 ${subs.length ? `Quem você pode acionar (use o id):\n${subs.map(linha).join('\n')}` : 'Você não delega: execute você mesmo.'}
 
@@ -118,7 +136,7 @@ Regras gerais:
 - Você pode consultar a documentação do dono no Obsidian com buscar_docs e ler_doc.
 - Antes de fazer algo que parece com uma skill da lista, leia a skill com ler_skill e siga os passos.${isPesquisa ? '\n- Você é do departamento de Pesquisa e pode pesquisar na internet (WebSearch/WebFetch). Cubra o geral e o específico, sempre com data e fonte, separe fato confirmado de boato e NUNCA invente. Ao final, diga o que isso significa na prática para o dono e o que você INDICA que ele faça (estudar, testar, adotar ou ignorar).' : ''}${isUx ? '\n- ' + UX_REGRAS : ''}${isQa ? '\n- ' + QA_REGRAS : ''}${isArq ? '\n- ' + ARQ_REGRAS : ''}${isDocs ? '\n- Você é do departamento de Documentação: pode criar notas novas no Obsidian com criar_doc (ficam na pasta "Escritório IA" do cofre) e novas skills com criar_skill (procedimentos curtos em passos numerados).' : ''}
 ${mode === 'chat'
-    ? `- Você está conversando com o dono. Se ele pedir um trabalho de verdade, use criar_tarefa (para você${subs.length ? ' ou alguém da sua equipe' : ''}) e avise que a tarefa foi criada.`
+    ? `- Você está conversando com o dono. Se ele pedir um trabalho de verdade, use criar_tarefa (para você${subs.length ? ' ou alguém da sua equipe' : ''}) e avise que a tarefa foi criada. Se a mensagem do dono parecer responder a perguntas ou pedidos que estão no resultado das suas tarefas recentes (ex.: 'Rafa, 30%, sim'), trate como a resposta a elas e continue o trabalho (delegue ou crie a tarefa), sem pedir contexto de novo.`
     : '- Você está executando uma tarefa. Sua resposta final (sem ferramentas) é o resultado entregue a quem pediu.'}`;
 }
 
