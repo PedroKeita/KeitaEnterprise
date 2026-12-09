@@ -112,13 +112,13 @@ export async function resolveModel(agent) {
     const local = providers.ollama.models.length ? `ollama:${process.env.OLLAMA_MODEL || providers.ollama.models[0].id}` : null;
     const claude = providers.claude.available ? 'claude:sonnet' : null;
     const gem = (m) => (GEMINI_KEY ? `gemini:${m}` : null);
+    if (['dep_ux', 'dep_qa'].includes(agent.departmentId)) { spec = claude ?? gem(GEMINI_DEFAULT) ?? local ?? 'simulacao'; return resolveSpec(spec); } // UX e QA leem código: Claude
     if (agent.departmentId === 'dep_pesquisa') { spec = claude ?? 'simulacao'; return resolveSpec(spec); } // pesquisa: só o Claude (busca web nativa dele)
     const ordem = {
       diretora: [claude, gem(GEMINI_DEFAULT), local],
       chefe: [claude, gem(GEMINI_DEFAULT), local],
       braco: [gem(GEMINI_BRACO), local],
-      // UX e QA leem código: o Gemini faz isso bem melhor que o modelo local pequeno
-      agente: ['dep_ux', 'dep_qa'].includes(agent.departmentId) ? [gem(GEMINI_BRACO), local] : [local, gem(GEMINI_BRACO)],
+      agente: [local, gem(GEMINI_BRACO)],
     }[rank] ?? [local, gem(GEMINI_BRACO)];
     spec = ordem.find(Boolean) ?? 'simulacao';
   }
@@ -188,6 +188,11 @@ export async function llmLoop({ agent, system, messages, tools, onTool, effort, 
     const body = await res.text();
     console.log(`[ia] ${agent.name} ← ${res.status} em ${((Date.now() - t0) / 1000).toFixed(1)}s`);
     if (!res.ok) {
+      if (res.status === 429 && r.provider === 'gemini' && providers.ollama.models.length && !agent.fallbackLocal) {
+        // cota do Gemini esgotada: refaz esta chamada com o modelo local em vez de falhar a tarefa
+        console.log(`[ia] ${agent.name}: cota do Gemini esgotada, usando o modelo local`);
+        return llmLoop({ agent: { ...agent, model: `ollama:${process.env.OLLAMA_MODEL || providers.ollama.models[0].id}`, fallbackLocal: true }, system, messages, tools, onTool, effort, web });
+      }
       if (res.status === 429) throw new Error('Gemini: limite gratuito atingido, tente de novo em alguns minutos');
       if (res.status === 404 && r.provider === 'ollama') throw new Error(`Modelo ${r.model} não está baixado no Ollama`);
       throw new Error(`${r.provider} ${res.status}: ${body.slice(0, 300)}`);
