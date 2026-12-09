@@ -3,3 +3,4 @@ dist/
 data/
 .env
 logs/
+_to_delete/
