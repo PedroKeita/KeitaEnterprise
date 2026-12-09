@@ -777,7 +777,7 @@ function settingsModal() {
       ${state.departments.map((d) => `<div class="deptrow"><span class="sw" style="background:${d.color}"></span><b>${escape(d.name)}</b>
         <span class="sub">${state.rooms.filter((r) => r.departmentId === d.id).length} salas · ${state.agents.filter((a) => a.departmentId === d.id).length} func.</span>
         <button type="button" data-dep="${d.id}">Editar</button></div>`).join('')}
-      <p class="sub">IA local (Ollama): ${models.providers.ollama.online ? 'ligada' : 'desligada'} · Gemini: ${models.providers.gemini.configured ? 'configurado' : 'sem chave (GEMINI_API_KEY no .env)'} · Claude Pro: ${models.providers.claude?.available ? 'instalado' : 'não instalado (rode instalar-claude.bat)'}</p>`,
+      <p class="sub">IA local (Ollama): ${models.providers.ollama.online ? 'ligada' : 'desligada'} · Gemini: ${models.providers.gemini.configured ? 'configurado' : 'sem chave (GEMINI_API_KEY no .env)'} · Claude Pro: ${models.providers.claude?.available ? 'instalado' : 'não instalado (rode instalar-claude.bat)'} · Copilot: ${models.providers.copilot?.available ? 'instalado' : 'não instalado'} · Gemini (agy): ${models.providers.agy?.available ? 'instalado' : 'não instalado'}</p>`,
     foot: '<button class="primary">Salvar</button>',
     onSubmit: async (f) => { await api('/settings', { method: 'PATCH', body: Object.fromEntries(f) }); await loadModels(); },
     onOpen: (form) => form.addEventListener('click', (e) => {
@@ -796,7 +796,7 @@ function toast(text, kind = '') {
   setTimeout(() => el.remove(), 5000);
 }
 
-/** Markdown simples (títulos, listas, negrito, código). */
+/** Markdown simples (títulos, listas, tabelas, negrito, código). */
 function md(src = '') {
   const blocks = [];
   let s = escape(src).replace(/```[\w-]*\n?([\s\S]*?)```/g, (_, code) => `\u0000${blocks.push(code) - 1}\u0000`);
@@ -806,7 +806,35 @@ function md(src = '') {
     .replace(/(^|[^*])\*([^*\n]+)\*/g, '$1<i>$2</i>');
   const out = [];
   let list = null;
-  for (const line of s.split('\n')) {
+  // divide a linha da tabela em células, sem quebrar o que está entre crases
+  const cells = (l) => {
+    const t = l.trim().replace(/^\|/, '').replace(/\|$/, '');
+    const r = []; let cur = '', cod = false;
+    for (let i = 0; i < t.length; i++) {
+      const c = t[i];
+      if (c === '`') cod = !cod;
+      if (c === '\\' && t[i + 1] === '|') { cur += '|'; i++; continue; }
+      if (c === '|' && !cod) { r.push(cur.trim()); cur = ''; } else cur += c;
+    }
+    r.push(cur.trim());
+    return r;
+  };
+  const lines = s.split('\n');
+  for (let n = 0; n < lines.length; n++) {
+    const line = lines[n];
+    if (/^\s*\|/.test(line)) {
+      if (list) { out.push(`</${list}>`); list = null; }
+      const rows = [line];
+      // junta as linhas da tabela, mesmo com linhas em branco entre elas
+      for (let k = n + 1; k < lines.length; k++) {
+        if (/^\s*\|/.test(lines[k])) { rows.push(lines[k]); n = k; } else if (!lines[k].trim()) continue; else break;
+      }
+      const sep = rows.length > 1 && /^[\s|:-]+$/.test(rows[1]) && rows[1].includes('-');
+      const head = sep ? cells(rows[0]) : null;
+      const body = rows.slice(sep ? 2 : 0).map(cells);
+      out.push(`<div class="tabela"><table>${head ? `<thead><tr>${head.map((c) => `<th>${inline(c)}</th>`).join('')}</tr></thead>` : ''}<tbody>${body.map((r) => `<tr>${r.map((c) => `<td>${inline(c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`);
+      continue;
+    }
     const h = line.match(/^(#{1,3})\s+(.*)/);
     const li = line.match(/^\s*(?:[-*]|\d+\.)\s+(.*)/);
     const ordered = /^\s*\d+\./.test(line);

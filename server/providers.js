@@ -3,6 +3,8 @@ import https from 'node:https';
 //   ollama:<modelo>  → IA local rodando no seu PC (grátis, sem internet)
 //   gemini:<modelo>  → Google Gemini (precisa de GEMINI_API_KEY no .env)
 //   claude:<modelo>  → Claude do seu plano Pro, via Claude Code (precisa do "claude" instalado e logado)
+//   copilot:<modelo> → GitHub Copilot do seu plano, via Copilot CLI (precisa do "copilot" instalado e logado)
+//   agy:<modelo>     → Gemini do seu plano Google, via Antigravity CLI ("agy", precisa estar logado)
 //   simulacao        → respostas de exemplo, sem IA
 // Os dois usam o formato de chat da OpenAI, então um único loop atende ambos.
 import dns from 'node:dns';
@@ -28,6 +30,8 @@ export const providers = {
   ollama: { online: false, models: [] },
   gemini: { configured: !!GEMINI_KEY, models: [] },
   claude: { available: false, version: '', checkedAt: 0 },
+  copilot: { available: false, version: '', checkedAt: 0 },
+  agy: { available: false, version: '', checkedAt: 0, models: [] },
 };
 
 /** Roda o Claude Code (claude -p) e devolve a saída. O texto vai pelo stdin para evitar problemas de aspas. */
@@ -62,6 +66,8 @@ async function checkClaude() {
 /** Descobre quais modelos estão disponíveis (roda no início e a cada 30s). */
 export async function refreshProviders() {
   checkClaude();
+  checkCli('copilot');
+  checkCli('agy');
   try {
     const r = await fetch(`${OLLAMA_URL}/api/tags`, { signal: AbortSignal.timeout(3000) });
     const j = await r.json();
@@ -96,6 +102,11 @@ export function modelOptions() {
       opts.push({ id: `claude:${m}`, label: `🟠 Claude Pro · ${m} (${desc})`, group: 'Claude (seu plano Pro)' });
     }
   }
+  if (providers.copilot.available) opts.push({ id: 'copilot:default', label: '🐙 GitHub Copilot · modelo padrão', group: 'GitHub Copilot (seu plano)' });
+  if (providers.agy.available) {
+    opts.push({ id: 'agy:default', label: '🔷 Gemini (Antigravity) · padrão', group: 'Gemini pelo plano Google (agy)' });
+    for (const m of providers.agy.models) opts.push({ id: `agy:${m}`, label: `🔷 Gemini (Antigravity) · ${m}`, group: 'Gemini pelo plano Google (agy)' });
+  }
   opts.push({ id: 'simulacao', label: '🎭 Simulação (sem IA)' });
   return opts;
 }
@@ -111,14 +122,16 @@ export async function resolveModel(agent) {
     const rank = agent.rank ?? 'agente';
     const local = providers.ollama.models.length ? `ollama:${process.env.OLLAMA_MODEL || providers.ollama.models[0].id}` : null;
     const claude = providers.claude.available ? 'claude:sonnet' : null;
+    const copilot = providers.copilot.available ? 'copilot:default' : null;
+    const agy = providers.agy.available ? 'agy:default' : null;
     const gem = (m) => (GEMINI_KEY ? `gemini:${m}` : null);
     if (['dep_ux', 'dep_qa'].includes(agent.departmentId)) { spec = claude ?? gem(GEMINI_DEFAULT) ?? local ?? 'simulacao'; return resolveSpec(spec); } // UX e QA leem código: Claude
     if (agent.departmentId === 'dep_pesquisa') { spec = claude ?? 'simulacao'; return resolveSpec(spec); } // pesquisa: só o Claude (busca web nativa dele)
     const ordem = {
       diretora: [claude, gem(GEMINI_DEFAULT), local],
-      chefe: [claude, gem(GEMINI_DEFAULT), local],
-      braco: [gem(GEMINI_BRACO), local],
-      agente: [local, gem(GEMINI_BRACO)],
+      chefe: agent.departmentId === 'dep_projetos' ? [copilot, claude, gem(GEMINI_DEFAULT), local] : [claude, gem(GEMINI_DEFAULT), local], // Projetos Pessoais: líder é o Copilot
+      braco: [gem(GEMINI_BRACO), agy, local],
+      agente: [local, gem(GEMINI_BRACO), agy],
     }[rank] ?? [local, gem(GEMINI_BRACO)];
     spec = ordem.find(Boolean) ?? 'simulacao';
   }
@@ -129,7 +142,7 @@ function resolveSpec(spec) {
   if (spec === 'simulacao') return { mock: true, spec, label: 'simulação' };
   const i = spec.indexOf(':');
   const provider = spec.slice(0, i), model = spec.slice(i + 1);
-  const nome = { ollama: 'local', gemini: 'Gemini', claude: 'Claude Pro' }[provider] ?? provider;
+  const nome = { ollama: 'local', gemini: 'Gemini', claude: 'Claude Pro', copilot: 'Copilot', agy: 'Gemini (plano Google)' }[provider] ?? provider;
   return { mock: false, spec, provider, model, label: `${nome} · ${model}` };
 }
 
@@ -144,6 +157,7 @@ const clean = (txt) => String(txt ?? '').replace(/<think>[\s\S]*?<\/think>/g, ''
 export async function llmLoop({ agent, system, messages, tools, onTool, effort, web = false }) {
   const r = await resolveModel(agent);
   if (r.provider === 'claude') return claudeLoop({ agent, model: r.model, system, messages, tools, onTool, effort, web });
+  if (r.provider === 'copilot' || r.provider === 'agy') return cliLoop({ agent, provider: r.provider, model: r.model, system, messages, tools, onTool });
   let url, headers = { 'Content-Type': 'application/json' };
   if (r.provider === 'ollama') {
     url = `${OLLAMA_URL}/v1/chat/completions`;
@@ -188,6 +202,11 @@ export async function llmLoop({ agent, system, messages, tools, onTool, effort, 
     const body = await res.text();
     console.log(`[ia] ${agent.name} ← ${res.status} em ${((Date.now() - t0) / 1000).toFixed(1)}s`);
     if (!res.ok) {
+      if (res.status === 429 && r.provider === 'gemini' && providers.agy.available && !agent.fallbackLocal) {
+        // cota da API esgotada: tenta o Gemini do plano Google (agy) antes do modelo local
+        console.log(`[ia] ${agent.name}: cota do Gemini (API) esgotada, usando o Gemini do plano Google`);
+        return llmLoop({ agent: { ...agent, model: 'agy:default', fallbackLocal: true }, system, messages, tools, onTool, effort, web });
+      }
       if (res.status === 429 && r.provider === 'gemini' && providers.ollama.models.length && !agent.fallbackLocal) {
         // cota do Gemini esgotada: refaz esta chamada com o modelo local em vez de falhar a tarefa
         console.log(`[ia] ${agent.name}: cota do Gemini esgotada, usando o modelo local`);
@@ -406,6 +425,125 @@ async function claudeLoop({ agent, model, system, messages, tools, onTool, effor
   } finally {
     fs.rmSync(sysFile, { force: true });
   }
+}
+
+// ---------- Copilot (GitHub) e Antigravity "agy" (Gemini do plano Google) via linha de comando ----------
+// Mesmo esquema do Claude: o prompt vai pelo stdin, a CLI não recebe permissão para mexer em nada
+// (cwd é uma pasta vazia e pedidos de permissão sem resposta são negados) e as ferramentas do escritório
+// viram o protocolo ```acao```.
+const CLI = {
+  copilot: { cmd: process.env.COPILOT_CMD || 'copilot', nome: 'GitHub Copilot' },
+  agy: { cmd: process.env.AGY_CMD || 'agy', nome: 'Antigravity' },
+};
+const semAnsi = (t) => String(t ?? '').replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '');
+
+function runCli(provider, model, input, timeoutMs = 10 * 60 * 1000) {
+  return new Promise((resolve, reject) => {
+    fs.mkdirSync(CLAUDE_DIR, { recursive: true });
+    const usaModelo = model && model !== 'default';
+    const args = provider === 'copilot'
+      ? ['-s', '--no-ask-user', ...(usaModelo ? [`--model=${model}`] : [])]
+      : ['--input-format', 'stream-json', '--output-format', 'stream-json', ...(usaModelo ? [`--model=${model}`] : [])];
+    const env = { ...process.env };
+    delete env.GITHUB_TOKEN; delete env.GH_TOKEN; delete env.GEMINI_API_KEY; // usar o login da assinatura, não chaves soltas
+    const child = spawn(CLI[provider].cmd, args, { cwd: CLAUDE_DIR, env, shell: true, windowsHide: true });
+    let out = '', err = '';
+    const timer = setTimeout(() => { child.kill(); reject(new Error(`${CLI[provider].nome} demorou demais para responder`)); }, timeoutMs);
+    child.stdout.on('data', (d) => (out += d));
+    child.stderr.on('data', (d) => (err += d));
+    child.on('error', (e) => { clearTimeout(timer); reject(e); });
+    child.on('close', (code) => { clearTimeout(timer); resolve({ code, out: semAnsi(out), err: semAnsi(err) }); });
+    child.stdin.end(provider === 'agy' ? JSON.stringify({ event: 'user', message: { content: input } }) + '\n' : input);
+  });
+}
+
+/** Extrai o texto da resposta de cada CLI. */
+function textoCli(provider, out) {
+  if (provider === 'copilot') return out.trim();
+  let ultimo = '';
+  for (const linha of out.split('\n')) {
+    let ev; try { ev = JSON.parse(linha.trim()); } catch { continue; }
+    const t = ev.response ?? ev.result ?? ev.text ?? ev.message?.content;
+    if ((ev.event ?? ev.type) === 'result' && typeof t === 'string') ultimo = t;
+  }
+  return (ultimo || out).trim();
+}
+
+async function checkCli(provider) {
+  const c = providers[provider];
+  if (c.available || Date.now() - c.checkedAt < 5 * 60 * 1000) return;
+  c.checkedAt = Date.now();
+  try {
+    const child = await new Promise((resolve, reject) => {
+      const ch = spawn(CLI[provider].cmd, ['--version'], { shell: true, windowsHide: true });
+      let out = '';
+      const t = setTimeout(() => { ch.kill(); reject(new Error('timeout')); }, 20000);
+      ch.stdout.on('data', (d) => (out += d));
+      ch.on('error', (e) => { clearTimeout(t); reject(e); });
+      ch.on('close', (code) => { clearTimeout(t); resolve({ code, out }); });
+    });
+    c.available = child.code === 0 && /\d/.test(child.out);
+    c.version = semAnsi(child.out).trim().split('\n')[0];
+  } catch { c.available = false; }
+  if (c.available && provider === 'agy' && !c.models.length) {
+    try {
+      const r = await new Promise((resolve, reject) => {
+        const ch = spawn(CLI.agy.cmd, ['models'], { shell: true, windowsHide: true });
+        let out = '';
+        const t = setTimeout(() => { ch.kill(); reject(new Error('timeout')); }, 20000);
+        ch.stdout.on('data', (d) => (out += d));
+        ch.on('error', (e) => { clearTimeout(t); reject(e); });
+        ch.on('close', () => { clearTimeout(t); resolve(out); });
+      });
+      c.models = semAnsi(r).split('\n').map((l) => l.trim().split(/\s+/)[0]).filter((m) => /^[a-z0-9][a-z0-9._-]{2,60}$/i.test(m) && /gemini/i.test(m)).slice(0, 12);
+    } catch { /* usa só o padrão */ }
+  }
+}
+
+async function cliLoop({ agent, provider, model, system, messages, tools, onTool }) {
+  const instr = `${system}${protocolo(tools)}\n\nVocê NÃO deve usar ferramentas próprias (arquivos, terminal, web): use somente o bloco acao do escritório, se houver, ou responda em texto.`;
+  const transcript = messages.map((m) => `[${m.role === 'user' ? 'MENSAGEM PARA VOCÊ' : 'VOCÊ'}]\n${m.content}`);
+  for (let turn = 0; turn < MAX_TURNS; turn++) {
+    const t0 = Date.now();
+    console.log(`[ia] ${agent.name} → ${provider}:${model} (passo ${turn + 1})`);
+    const prompt = `[INSTRUÇÕES DO SISTEMA]\n${instr}\n[FIM DAS INSTRUÇÕES DO SISTEMA]\n\n${transcript.join('\n\n')}\n\n[Responda agora como ${agent.name}.]`;
+    let res;
+    try { res = await runCli(provider, model, prompt); } catch (e) {
+      if (e.code === 'ENOENT') throw new Error(`${CLI[provider].nome} não está instalado`);
+      throw e;
+    }
+    console.log(`[ia] ${agent.name} ← ${provider} ${res.code === 0 ? 'ok' : 'erro ' + res.code} em ${((Date.now() - t0) / 1000).toFixed(1)}s`);
+    const texto = textoCli(provider, res.out);
+    if (res.code !== 0 || !texto) {
+      const msg = (res.err || res.out || 'sem resposta').trim().slice(0, 300);
+      if (/log ?in|login|authenticat|sign in|not recognized|não reconhecido/i.test(msg)) throw new Error(`${CLI[provider].nome} não está logado: rode "${CLI[provider].cmd}" no terminal e entre na conta`);
+      if (/limit|quota|rate|usage|premium/i.test(msg)) throw new Error(`Limite do ${CLI[provider].nome} atingido: ${msg}`);
+      throw new Error(`${CLI[provider].nome}: ${msg}`);
+    }
+    const m = texto.match(/```acao\s*([\s\S]*?)```/);
+    let acao = null;
+    if (m) { try { acao = JSON.parse(m[1]); } catch { /* bloco inválido: resposta final */ } }
+    if (!acao?.ferramenta) return texto.replace(/```acao[\s\S]*?```/g, '').trim() || '(sem resposta)';
+    console.log(`[ia] ${agent.name} usou: ${acao.ferramenta}`);
+    let out;
+    try { out = await onTool(acao.ferramenta, acao.args ?? {}); } catch (e) { out = `Erro: ${e.message}`; }
+    transcript.push(`[VOCÊ]\n${m[0]}`, `[RESULTADO DE ${acao.ferramenta}]\n${out}`);
+  }
+  return 'Parei aqui porque atingi o limite de passos para esta tarefa.';
+}
+
+/** Teste rápido de um cérebro de linha de comando (usado pela tela de configurações). */
+export async function testarCerebro(spec) {
+  const r = resolveSpec(spec);
+  if (r.mock) return { ok: true, saida: '(simulação)', ms: 0 };
+  const t0 = Date.now();
+  try {
+    if (r.provider === 'copilot' || r.provider === 'agy') {
+      const res = await runCli(r.provider, r.model, 'Responda só com a palavra: ok', 3 * 60 * 1000);
+      return { ok: res.code === 0 && !!textoCli(r.provider, res.out), saida: textoCli(r.provider, res.out).slice(0, 300), erro: res.err.trim().slice(0, 400), codigo: res.code, ms: Date.now() - t0 };
+    }
+    return { ok: false, erro: 'Esse teste é só para Copilot e Antigravity' };
+  } catch (e) { return { ok: false, erro: e.message, ms: Date.now() - t0 }; }
 }
 
 /** POST JSON com node:https (sem o limite de 10 s de conexão do fetch do Node) e novas tentativas em falha de rede. */

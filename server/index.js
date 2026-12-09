@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import { spawn } from 'node:child_process';
 import { state, changed, bus, publicState, id, findAgent, findDept, findRoom, RANKS } from './store.js';
 import { chat, createTask, runTask, listDeliverables, readDeliverable, iniciarReuniao, encerrarReuniao, falarNaReuniao, atualizarRadar, radarInfo, rodarRotina, rotinasInfo, iniciarRotinas } from './agents.js';
-import { providers, refreshProviders, modelOptions, resolveModel, transcribe } from './providers.js';
+import { providers, refreshProviders, modelOptions, resolveModel, transcribe, testarCerebro } from './providers.js';
 
 const PORT = Number(process.env.PORT) || 5173;
 const PROD = process.argv.includes('--prod');
@@ -21,7 +21,7 @@ const wrap = (fn) => async (req, res) => {
 // Cérebro: só 'simulacao' ou provedor:modelo com caracteres simples (o valor vai para a linha de comando do Claude Code)
 const modeloValido = (m) => {
   const v = String(m ?? '').trim();
-  if (v && !/^(simulacao|(ollama|gemini|claude):[A-Za-z0-9._:\-/]+)$/.test(v)) throw new Error('Cérebro inválido');
+  if (v && !/^(simulacao|(ollama|gemini|claude|copilot|agy):[A-Za-z0-9._:\-/]+)$/.test(v)) throw new Error('Cérebro inválido');
   return v;
 };
 const segundos = (v) => Math.min(600, Math.max(0, Math.round(Number(v) || 0)));
@@ -29,6 +29,9 @@ const segundos = (v) => Math.min(600, Math.max(0, Math.round(Number(v) || 0)));
 api.get('/state', (req, res) => res.json(publicState()));
 
 // Cérebros disponíveis (modelos locais do Ollama e do Gemini)
+api.post('/cerebro/testar', async (req, res) => {
+  try { res.json(await testarCerebro(modeloValido(req.body?.spec))); } catch (e) { res.status(400).json({ ok: false, erro: e.message }); }
+});
 api.get('/models', async (req, res) => {
   await refreshProviders();
   const brains = {};

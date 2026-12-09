@@ -144,6 +144,10 @@ label.f { display: block; font-size: 13px; color: var(--muted); margin: 10px 0 4
 .md code { background: #f1f5f9; padding: 1px 5px; border-radius: 4px; font-size: 13px; }
 .md pre code { background: none; padding: 0; }
 .md ul, .md ol { padding-left: 22px; }
+.md .tabela { overflow-x: auto; margin: 10px 0; }
+.md table { border-collapse: collapse; font-size: 13px; width: 100%; }
+.md th, .md td { border: 1px solid #e2e8f0; padding: 5px 8px; text-align: left; vertical-align: top; }
+.md th { background: #f1f5f9; font-weight: 600; }
 .split { display: grid; grid-template-columns: 260px 1fr; gap: 14px; min-height: 400px; }
 .filelist button { display: block; width: 100%; text-align: left; margin-bottom: 4px; font-size: 13px; }
 .filelist button.on { background: #eef2ff; border-color: #c7d2fe; }
