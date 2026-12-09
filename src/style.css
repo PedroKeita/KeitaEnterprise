@@ -186,3 +186,28 @@ label.f { display: block; font-size: 13px; color: var(--muted); margin: 10px 0 4
 body.fp-locked #crosshair { display: block; }
 body.fp .hint { background: rgba(15,23,42,.8); color: #fff; }
 @media (max-width: 700px) { #floors { top: auto; bottom: 50px; } }
+
+/* prédio todo: só placas dos andares e da cobertura (nomes aparecem ao abrir um andar) */
+.labels-layer.overview .agent-label,
+.labels-layer.overview .dept-sign,
+.labels-layer.overview .wc { display: none; }
+.floor-sign.wc { padding: 2px 5px; font-size: 13px; }
+
+/* microfone e voz */
+.chat-form .mic { width: 44px; padding: 0; font-size: 18px; }
+.chat-form .mic.rec { background: #fee2e2; border-color: #ef4444; animation: pulso 1s infinite; }
+.chat-form .mic.busy { opacity: 0.6; }
+@keyframes pulso { 50% { box-shadow: 0 0 0 6px rgba(239, 68, 68, 0.25); } }
+.chat-tools { display: flex; align-items: center; gap: 8px; margin-top: 6px; font-size: 12px; }
+.chat-tools button { font-size: 12px; }
+.chat-tools .mic-status { flex: 1; text-align: center; }
+
+/* reunião geral */
+#meeting { top: 76px; right: 12px; bottom: 12px; width: min(440px, calc(100vw - 24px)); }
+#meeting .msg .quem { font-size: 12px; font-weight: 700; margin-bottom: 2px; }
+#meeting .msg .quem span { font-weight: 400; color: var(--muted); }
+#meeting .chat-tools select { font-size: 12px; padding: 4px 6px; max-width: 200px; }
+#meeting .panel-head .row button { font-size: 12px; }
+.btn-reuniao { font-weight: 600; }
+.btn-reuniao.ativa { background: #fee2e2; border-color: #ef4444; color: #991b1b; animation: pulso 1.6s infinite; }
+button.danger { background: #fef2f2; border-color: #fecaca; color: #b91c1c; font-size: 12px; }

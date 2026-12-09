@@ -4,10 +4,9 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
 import { PointerLockControls } from 'three/addons/controls/PointerLockControls.js';
 
-const W = 8; // largura de uma sala
 const GAP = 3; // largura dos corredores
-const FH = 9; // altura de cada andar
-const EX = -GAP - 1.2; // x do elevador
+const FH = 6; // altura de cada andar
+const MARGIN = 1; // espessura da fachada em volta das salas
 const RANK_ICON = { diretora: '👑', chefe: '⭐', braco: '🤝', agente: '' };
 const SPEED = 2.6;
 const SKIN = ['#f1c27d', '#e0ac69', '#c68642', '#8d5524', '#ffdbac', '#d4a373'];
@@ -16,6 +15,7 @@ const STATUS_COLOR = { livre: '#9ca3af', trabalhando: '#22c55e', aguardando: '#f
 
 const mat = (color, extra = {}) => new THREE.MeshStandardMaterial({ color, flatShading: true, roughness: 0.85, ...extra });
 const hash = (s) => [...s].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7);
+const V = (x, y, z) => new THREE.Vector3(x, y, z);
 const tint = (hex, amt) => new THREE.Color(hex).lerp(new THREE.Color('#ffffff'), amt);
 
 function box(w, h, d, color, x = 0, y = 0, z = 0) {
@@ -115,26 +115,82 @@ export class Office {
   }
 
   // ---------- layout ----------
-  // Cada departamento é uma fileira: primeiro a "Chefia" (chefe, braço direito e quem não tem sala),
-  // depois uma sala para cada subdivisão. Entre as fileiras há corredores e à esquerda um corredor central.
+  // Planta quadrada: cada andar é uma grade 3x3 de salas com o núcleo (elevador e escada) no meio.
+  // Entre as salas correm corredores em cruz; cada sala abre a porta para o corredor mais próximo do núcleo.
+  static SLOTS = [[1, 0], [0, 0], [2, 0], [0, 1], [2, 1], [0, 2], [2, 2], [1, 2]];
   static cellKey(agent, state) {
     return agent.roomId && state.rooms?.some((r) => r.id === agent.roomId) ? agent.roomId : `chefia:${agent.departmentId}`;
   }
-  origin(cell) {
-    return new THREE.Vector3(cell.x, cell.y, cell.z);
+  get P() {
+    return this.C + GAP;
   }
-  door(cell) {
-    return new THREE.Vector3(cell.x + W / 2, cell.y, cell.z + this.D + GAP / 2);
+  slotsFor(n) {
+    const s = [...Office.SLOTS];
+    for (let r = 3; s.length < n; r++) for (let c = 0; c < 3; c++) s.push([c, r]);
+    return s;
+  }
+  static sideOf(col, row) {
+    if (row === 0) return 's';
+    if (row === 1) return col === 0 ? 'e' : 'w';
+    return 'n';
+  }
+  origin(cell) {
+    return V(cell.x, cell.y, cell.z);
+  }
+  /** Porta da sala: ponto de dentro, ponto no meio do corredor e a linha do corredor. */
+  doorInfo(cell) {
+    const C = this.C, cx = cell.x + C / 2, cz = cell.z + C / 2, y = cell.y, h = GAP / 2;
+    switch (cell.side) {
+      case 'n': return { inner: V(cx, y, cell.z + 0.9), outer: V(cx, y, cell.z - h), line: ['h', cell.z - h] };
+      case 'e': return { inner: V(cell.x + C - 0.9, y, cz), outer: V(cell.x + C + h, y, cz), line: ['v', cell.x + C + h] };
+      case 'w': return { inner: V(cell.x + 0.9, y, cz), outer: V(cell.x - h, y, cz), line: ['v', cell.x - h] };
+      default: return { inner: V(cx, y, cell.z + C - 0.9), outer: V(cx, y, cell.z + C + h), line: ['h', cell.z + C + h] };
+    }
+  }
+  /** Elevador no núcleo: "out" é a frente dele no corredor, "in" é dentro da cabine. */
+  elevator(y) {
+    const P = this.P, x = P + this.C / 2;
+    return { out: V(x, y, 2 * P - GAP / 2), in: V(x, y, P + this.C - 1.3), line: ['h', 2 * P - GAP / 2] };
+  }
+  get hLines() {
+    return Array.from({ length: this.grid.rows - 1 }, (_, i) => (i + 1) * this.P - GAP / 2);
+  }
+  get vLines() {
+    return [this.P - GAP / 2, 2 * this.P - GAP / 2];
+  }
+  lineOf(p) {
+    for (const h of this.hLines) if (Math.abs(p.z - h) < 0.8) return ['h', h];
+    for (const v of this.vLines) if (Math.abs(p.x - v) < 0.8) return ['v', v];
+    return null;
+  }
+  /** Caminho pelos corredores de a (na linha la) até b (na linha lb). */
+  corridorPath(a, la, b, lb) {
+    const y = a.y, out = [];
+    const near = (list, p, q) => list.reduce((best, v) => (Math.abs(p - v) + Math.abs(q - v) < Math.abs(p - best) + Math.abs(q - best) ? v : best));
+    if (la[0] === lb[0] && Math.abs(la[1] - lb[1]) < 0.01) {
+      // mesmo corredor: reto
+    } else if (la[0] !== lb[0]) {
+      const [h, v] = la[0] === 'h' ? [la[1], lb[1]] : [lb[1], la[1]];
+      out.push(V(v, y, h));
+    } else if (la[0] === 'h') {
+      const v = near(this.vLines, a.x, b.x);
+      out.push(V(v, y, la[1]), V(v, y, lb[1]));
+    } else {
+      const h = near(this.hLines, a.z, b.z);
+      out.push(V(la[1], y, h), V(lb[1], y, h));
+    }
+    out.push(b.clone());
+    return out;
   }
   deskPos(cell, k) {
-    return new THREE.Vector3(cell.x + 2 + (k % 2) * 4, cell.y, cell.z + 1.8 + Math.floor(k / 2) * 3.3);
+    return V(cell.x + this.C / 2 - 2 + (k % 2) * 4, cell.y, cell.z + 1.8 + Math.floor(k / 2) * 3.3);
   }
   seatPos(cell, k) {
-    return this.deskPos(cell, k).add(new THREE.Vector3(0, 0, 1.05));
+    return this.deskPos(cell, k).add(V(0, 0, 1.05));
   }
   cellOfPoint(p) {
     for (const c of this.cells.values()) {
-      if (Math.abs(p.y - c.y) < 1 && p.x >= c.x - 0.1 && p.x <= c.x + W + 0.1 && p.z >= c.z - 0.1 && p.z <= c.z + this.D + 0.1) return c;
+      if (Math.abs(p.y - c.y) < 1 && p.x >= c.x - 0.1 && p.x <= c.x + this.C + 0.1 && p.z >= c.z - 0.1 && p.z <= c.z + this.C + 0.1) return c;
     }
     return null;
   }
@@ -142,18 +198,34 @@ export class Office {
     const a = this.cellOfPoint(from), b = this.cellOfPoint(to);
     if (a && a === b) return [to.clone()];
     const pts = [];
-    if (a) pts.push(this.door(a));
-    const start = pts.at(-1) ?? from;
-    const end = b ? this.door(b) : to;
-    if (Math.abs(start.y - end.y) > 0.01) {
-      // pega o elevador: vai até ele, sobe/desce e sai no andar certo
-      pts.push(new THREE.Vector3(EX, start.y, start.z), new THREE.Vector3(EX, end.y, end.z));
+    let cur = from.clone(), line = this.lineOf(from);
+    if (a) {
+      const d = this.doorInfo(a);
+      pts.push(d.inner, d.outer);
+      cur = d.outer;
+      line = d.line;
     }
-    if (b) pts.push(end);
-    pts.push(to.clone());
+    const leg = (target, tline) => {
+      if (line && tline) pts.push(...this.corridorPath(cur, line, target, tline));
+      else pts.push(target.clone());
+      cur = target;
+      line = tline;
+    };
+    if (Math.abs(cur.y - to.y) > 0.01) {
+      // pega o elevador: vai até ele, entra, sobe/desce e sai no andar certo
+      const e1 = this.elevator(cur.y), e2 = this.elevator(to.y);
+      leg(e1.out, e1.line);
+      pts.push(e1.in, e2.in, e2.out);
+      cur = e2.out;
+      line = e2.line;
+    }
+    if (b) {
+      const d = this.doorInfo(b);
+      leg(d.outer, d.line);
+      pts.push(d.inner, to.clone());
+    } else leg(to.clone(), this.lineOf(to));
     return pts;
   }
-
   // ---------- construção do cenário ----------
   setState(state) {
     this.state = state;
@@ -191,27 +263,48 @@ export class Office {
       this.world.remove(child);
     }
     this.cells.clear();
-    // diretoria primeiro (com a copa), depois os outros departamentos
+    this.colliders = [];
+    this.C = Math.max(8.6, this.D);
+    const P = this.P;
+    // diretoria na cobertura (com a copa), depois os outros departamentos descendo
     const deps = [...state.departments].sort((a, b) => (a.id === 'dep_diretoria' ? -1 : b.id === 'dep_diretoria' ? 1 : 0));
-    let maxCols = 1;
     this.floors = [];
-    deps.forEach((d, i) => {
-      const row = deps.length - 1 - i; // diretoria na cobertura
-      const z = 0, y = row * FH;
-      this.floors.push({ index: row, y, name: d.name, color: d.color, deptId: d.id });
-      const cells = [{ key: `chefia:${d.id}`, name: deps.length && d.id === 'dep_diretoria' ? d.name : `${d.name} · Chefia`, deptId: d.id, roomId: null }];
+    let gridRows = 3;
+    const plans = deps.map((d, i) => {
+      const index = deps.length - 1 - i, y = index * FH;
+      this.floors.push({ index, y, name: d.name, color: d.color, deptId: d.id });
+      const cells = [{ key: `chefia:${d.id}`, name: d.id === 'dep_diretoria' ? d.name : `${d.name} · Chefia`, deptId: d.id, roomId: null }];
       for (const r of (state.rooms ?? []).filter((r) => r.departmentId === d.id)) cells.push({ key: r.id, name: r.name, deptId: d.id, roomId: r.id });
-      if (i === 0) cells.push({ key: 'copa', copa: true, deptId: null });
-      cells.forEach((c, col) => {
-        Object.assign(c, { x: col * (W + GAP), y, z, color: d.color, row });
-        this.cells.set(c.key, c);
-        if (c.copa) this.buildCopa(c); else this.buildRoom(c);
+      if (i === 0) cells.push({ key: 'copa', copa: true, deptId: null }, { key: 'reuniao', reuniao: true, deptId: null });
+      const slots = this.slotsFor(cells.length);
+      cells.forEach((c, k) => {
+        const [col, row] = slots[k];
+        Object.assign(c, { col, row, x: col * P, y, z: row * P, color: d.color, side: Office.sideOf(col, row) });
+        gridRows = Math.max(gridRows, row + 1);
       });
-      maxCols = Math.max(maxCols, cells.length);
+      return { d, y, index, cells };
     });
-    this.grid = { cols: maxCols, rows: Math.max(1, deps.length) };
+    this.grid = { cols: 3, rows: gridRows, floors: Math.max(1, deps.length) };
+    this.size = { x: 3 * P - GAP, z: gridRows * P - GAP };
+    for (const { d, y, cells } of plans) {
+      for (const c of cells) {
+        this.cells.set(c.key, c);
+        if (c.copa) this.buildCopa(c); else if (c.reuniao) this.buildMeetingRoom(c); else this.buildRoom(c);
+      }
+      // espaços vazios viram sala de reunião ou lounge
+      const used = new Set(cells.map((c) => `${c.col},${c.row}`));
+      for (let row = 0; row < gridRows; row++) {
+        for (let col = 0; col < 3; col++) {
+          if ((col === 1 && row === 1) || used.has(`${col},${row}`)) continue;
+          const kind = hash(`${d.id}${col}${row}`) % 2 ? 'reuniao' : 'lounge';
+          this.buildDecor({ col, row, x: col * P, y, z: row * P, color: d.color, side: Office.sideOf(col, row) }, kind);
+        }
+      }
+      this.buildCore(y, d.color);
+    }
     this.floors.sort((a, b) => b.index - a.index);
     this.buildBuilding();
+    this.buildRoof();
     this.buildOutdoors();
     this.onLayout?.(this.floors);
     this.setCut(this.currentFloor);
@@ -244,61 +337,106 @@ export class Office {
         actor.shirt.material.color.set(cell.color);
       }
       actor.deptId = a.departmentId;
-      if (actor.home && actor.home.distanceTo(home) > 0.05 && !actor.visiting) actor.queue = [{ walk: this.route(actor.group.position, home) }];
+      if (actor.home && actor.home.distanceTo(home) > 0.05 && !actor.visiting && !actor.meeting) actor.queue = [{ walk: this.route(actor.group.position, home) }];
       actor.home = home;
       actor.screen = this.screens.get(a.id);
       actor.nameEl.textContent = a.name;
       actor.rankEl.textContent = RANK_ICON[a.rank] ?? '';
-      if (!actor.queue.length && actor.group.position.distanceTo(home) > 0.05) actor.queue.push({ walk: this.route(actor.group.position, home) });
+      if (!actor.meeting && !actor.queue.length && actor.group.position.distanceTo(home) > 0.05) actor.queue.push({ walk: this.route(actor.group.position, home) });
     }
 
-    // câmera e sombras centralizadas no escritório
-    const { cols, rows } = this.grid;
-    const width = cols * (W + GAP) - GAP;
-    const center = new THREE.Vector3(width / 2 - 2, (rows * FH) / 2 - 1, this.D / 2 + 2);
-    this.span = Math.max(width + 10, rows * FH * 1.55);
+    // câmera e sombras centralizadas no prédio
+    const { x: sx, z: sz } = this.size;
+    const top = this.grid.floors * FH;
+    const center = V(sx / 2, top / 2 + 2.5, sz / 2);
+    this.span = Math.max(sx * 1.9, (top + sx * 0.9) * 1.25);
     if (!this.centered) {
       this.controls.target.copy(center);
-      this.camera.position.copy(center).add(new THREE.Vector3(40, 40, 40));
+      this.camera.position.copy(center).add(V(40, 30, 40));
       this.home = { target: center.clone(), cam: this.camera.position.clone() };
       this.centered = true;
     }
     this.resize();
-    this.sun.position.copy(center).add(new THREE.Vector3(25, 30, 60)); // sol baixo e de frente: ilumina dentro dos andares
+    this.sun.position.copy(center).add(V(35, 45, 55));
     this.sun.target.position.copy(center);
-    const s = this.span * 0.8;
-    Object.assign(this.sun.shadow.camera, { left: -s, right: s, top: s, bottom: -s, near: 1, far: 300 });
+    const s = this.span * 0.9;
+    Object.assign(this.sun.shadow.camera, { left: -s, right: s, top: s, bottom: -s, near: 1, far: 400 });
     this.sun.shadow.camera.updateProjectionMatrix();
   }
 
+  // ---------- peças do cenário ----------
+  get glass() {
+    return (this._glass ??= new THREE.MeshStandardMaterial({ color: '#bae6fd', transparent: true, opacity: 0.25, roughness: 0.05, metalness: 0.2, depthWrite: false }));
+  }
+
+  /** Paredes de uma sala: fundo e esquerda opacas, frente e direita de vidro; a porta abre no lado da sala. */
+  roomWalls(g, cell, color, wallColor = '#f8fafc') {
+    const C = this.C, H = 2.6, t = 0.18, gap = 1.8;
+    const sides = { n: [C / 2, 0, true], s: [C / 2, C, true], w: [0, C / 2, false], e: [C, C / 2, false] };
+    for (const [s, [px, pz, alongX]] of Object.entries(sides)) {
+      const solid = s === 'n' || s === 'w';
+      const segs = s === cell.side ? [[-C / 2, -gap / 2], [gap / 2, C / 2]] : [[-C / 2, C / 2]];
+      for (const [u0, u1] of segs) {
+        const len = u1 - u0, mid = (u0 + u1) / 2;
+        const [w, d, x, z] = alongX ? [len, t, px + mid, pz] : [t, len, px, pz + mid];
+        if (solid) {
+          g.add(box(w, H, d, wallColor, x, H / 2, z));
+          g.add(box(alongX ? len : t + 0.04, 0.16, alongX ? t + 0.04 : len, color, x, H + 0.08, z)); // faixa colorida no topo
+          g.add(box(alongX ? len : t + 0.06, 0.14, alongX ? t + 0.06 : len, '#cbd5e1', x, 0.07, z)); // rodapé
+        } else {
+          const m = new THREE.Mesh(new THREE.BoxGeometry(w, H - 0.25, d), this.glass);
+          m.position.set(x, (H - 0.25) / 2 + 0.13, z);
+          g.add(m);
+          g.add(box(alongX ? len : t + 0.02, 0.13, alongX ? t + 0.02 : len, '#64748b', x, 0.065, z));
+          g.add(box(alongX ? len : t + 0.02, 0.1, alongX ? t + 0.02 : len, color, x, H - 0.05, z));
+        }
+        this.colliders.push({ y: cell.y, x0: cell.x + x - w / 2, x1: cell.x + x + w / 2, z0: cell.z + z - d / 2, z1: cell.z + z + d / 2 });
+      }
+      // batentes da porta
+      if (s === cell.side) {
+        for (const u of [-gap / 2, gap / 2]) {
+          const [x, z] = alongX ? [px + u, pz] : [px, pz + u];
+          g.add(box(0.14, H, 0.3, '#475569', x, H / 2, z));
+        }
+        g.add(box(alongX ? gap : 0.3, 0.2, alongX ? 0.3 : gap, '#475569', px, H - 0.1, pz));
+      }
+    }
+  }
+
+  roomFloor(g, color, base = 0.82) {
+    const C = this.C;
+    g.add(box(C, 0.12, C, tint(color, base).getStyle(), C / 2, 0.06, C / 2));
+  }
+
+  roomSign(g, cell, html, cls, onClick) {
+    const sign = label(html, cls);
+    sign.position.set(cell.side === 'n' ? this.C - 2 : this.C / 2, 3.2, 0.3);
+    sign.element.addEventListener('pointerdown', (e) => e.stopPropagation());
+    if (onClick) sign.element.addEventListener('click', onClick);
+    g.add(sign);
+  }
+
   buildRoom(cell) {
-    const dep = { color: cell.color, name: cell.name };
-    const o = this.origin(cell);
     const g = new THREE.Group();
-    g.position.copy(o);
-    const D = this.D;
-    g.add(box(W, 0.2, D, tint(dep.color, 0.82).getStyle(), W / 2, -0.1, D / 2));
-    // tapete
-    const rug = box(W - 3, 0.03, D - 3, tint(dep.color, 0.55).getStyle(), W / 2, 0.02, D / 2 + 0.3);
+    g.position.copy(this.origin(cell));
+    const C = this.C, color = cell.color;
+    this.roomFloor(g, color);
+    const rug = box(C - 3, 0.03, C - 3.4, tint(color, 0.55).getStyle(), C / 2, 0.135, C / 2 + 0.2);
     rug.castShadow = false;
     g.add(rug);
-    // paredes do fundo + faixa colorida
-    g.add(box(W, 2, 0.25, '#f8fafc', W / 2, 1, 0.12));
-    g.add(box(0.25, 2, D, '#f1f5f9', 0.12, 1, D / 2));
-    g.add(box(W, 0.18, 0.3, dep.color, W / 2, 2.05, 0.12));
-    g.add(box(0.3, 0.18, D, dep.color, 0.12, 2.05, D / 2));
-    // quadro na parede
-    g.add(box(2.4, 1.1, 0.05, '#ffffff', W / 2, 1.25, 0.28));
-    g.add(box(2.2, 0.9, 0.02, tint(dep.color, 0.3).getStyle(), W / 2, 1.25, 0.31));
-    // planta
-    g.add(this.plant(W - 0.8, D - 0.8));
-    g.add(this.plant(0.8, D - 0.8));
-    // placa com o nome
-    const sign = label(`<span class="sw" style="background:${dep.color}"></span>${escape(dep.name)}`, cell.roomId ? 'dept-sign sala' : 'dept-sign');
-    sign.position.set(W / 2, 3.9, 0.2);
-    sign.element.addEventListener('pointerdown', (e) => e.stopPropagation());
-    sign.element.addEventListener('click', () => (cell.roomId ? this.onSelectRoom?.(cell.roomId) : this.onSelectDept?.(cell.deptId)));
-    g.add(sign);
+    this.roomWalls(g, cell, color);
+    // quadro branco na parede do fundo (desvia da porta)
+    const qx = cell.side === 'n' ? C - 2 : C / 2;
+    g.add(box(2.4, 1.1, 0.05, '#ffffff', qx, 1.55, 0.13));
+    g.add(box(2.2, 0.9, 0.02, tint(color, 0.3).getStyle(), qx, 1.55, 0.16));
+    for (let i = 0; i < 3; i++) g.add(box(0.5 + (i % 2) * 0.4, 0.06, 0.02, '#334155', qx - 0.6 + i * 0.1, 1.75 - i * 0.18, 0.18));
+    // estante e plantas
+    g.add(this.shelf(cell.side === 'w' ? C - 0.35 : 0.35, cell.side === 'w' ? C - 1.6 : C / 2 + 1.4, cell.side === 'w' ? -Math.PI / 2 : Math.PI / 2, hash(cell.key)));
+    g.add(this.plant(C - 0.7, C - 0.7), this.plant(0.7, C - 0.7), this.plant(C - 0.7, 0.7));
+    // luminária pendente
+    g.add(this.pendant(C / 2, C / 2, color));
+    this.roomSign(g, cell, `<span class="sw" style="background:${color}"></span>${escape(cell.name)}`, cell.roomId ? 'dept-sign sala' : 'dept-sign',
+      () => (cell.roomId ? this.onSelectRoom?.(cell.roomId) : this.onSelectDept?.(cell.deptId)));
     this.world.add(g);
   }
 
@@ -306,93 +444,422 @@ export class Office {
     const o = this.origin(cell);
     const g = new THREE.Group();
     g.position.copy(o);
-    const D = this.D;
-    g.add(box(W, 0.2, D, '#efe6d8', W / 2, -0.1, D / 2));
-    g.add(box(W, 2, 0.25, '#fff7ed', W / 2, 1, 0.12));
-    g.add(box(0.25, 2, D, '#fff7ed', 0.12, 1, D / 2));
-    // balcão e máquina de café
-    g.add(box(3.4, 1, 0.9, '#a16207', 2.2, 0.5, 0.75));
-    g.add(box(3.5, 0.1, 1, '#e7e5e4', 2.2, 1.05, 0.75));
-    g.add(box(0.6, 0.8, 0.5, '#1f2937', 1.1, 1.5, 0.7));
-    g.add(box(0.2, 0.08, 0.08, '#ef4444', 1.1, 1.7, 0.97));
-    // mesa redonda
-    const table = new THREE.Mesh(new THREE.CylinderGeometry(1.2, 1.2, 0.1, 10), mat('#fafaf9'));
-    table.position.set(5.6, 0.8, D / 2);
+    const C = this.C;
+    g.add(box(C, 0.12, C, '#efe6d8', C / 2, 0.06, C / 2));
+    // piso xadrez
+    for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) if ((i + j) % 2) { const t = box(C / 4, 0.02, C / 4, '#e7dccb', (i + 0.5) * (C / 4), 0.125, (j + 0.5) * (C / 4)); t.castShadow = false; g.add(t); }
+    this.roomWalls(g, cell, '#f59e0b', '#fff7ed');
+    // balcão, máquina de café, geladeira
+    g.add(box(3.6, 1, 0.9, '#a16207', 2.3, 0.5, 0.65));
+    g.add(box(3.7, 0.1, 1, '#e7e5e4', 2.3, 1.05, 0.65));
+    g.add(box(0.6, 0.8, 0.5, '#1f2937', 1.1, 1.5, 0.6));
+    g.add(box(0.2, 0.08, 0.08, '#ef4444', 1.1, 1.7, 0.87));
+    g.add(box(0.5, 0.3, 0.4, '#f8fafc', 2.2, 1.25, 0.6), box(0.3, 0.25, 0.3, '#dc2626', 3.2, 1.22, 0.6));
+    g.add(box(1, 2.2, 0.9, '#e2e8f0', C - 1, 1.1, 0.65), box(0.05, 0.6, 0.05, '#64748b', C - 1.4, 1.4, 1.12));
+    // armários na parede
+    g.add(box(3.6, 0.8, 0.45, '#fde68a', 2.3, 2.1, 0.35));
+    // mesa redonda e banquetas
+    const table = new THREE.Mesh(new THREE.CylinderGeometry(1.2, 1.2, 0.1, 12), mat('#fafaf9'));
+    table.position.set(C - 2.6, 0.8, C / 2 + 0.3);
     table.castShadow = table.receiveShadow = true;
-    g.add(table, box(0.15, 0.8, 0.15, '#57534e', 5.6, 0.4, D / 2));
+    g.add(table, box(0.15, 0.8, 0.15, '#57534e', C - 2.6, 0.4, C / 2 + 0.3));
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * Math.PI * 2 + 0.4;
+      const st = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.3, 0.55, 8), mat('#f97316'));
+      st.position.set(C - 2.6 + Math.cos(a) * 1.7, 0.4, C / 2 + 0.3 + Math.sin(a) * 1.7);
+      st.castShadow = true;
+      g.add(st);
+    }
     // sofá
-    g.add(box(3.2, 0.5, 1, '#0ea5e9', 2.4, 0.35, D - 1.2), box(3.2, 0.8, 0.3, '#0284c7', 2.4, 0.6, D - 0.6));
-    g.add(this.plant(W - 0.8, 0.8));
-    const sign = label('☕ Copa', 'dept-sign copa');
-    sign.position.set(W / 2, 3.9, 0.2);
-    g.add(sign);
+    g.add(box(3.2, 0.5, 1, '#0ea5e9', 2.2, 0.4, C - 1.6), box(3.2, 0.8, 0.3, '#0284c7', 2.2, 0.65, C - 1));
+    g.add(this.plant(0.7, C / 2), this.pendant(C / 2, C / 2, '#f59e0b'));
+    this.roomSign(g, cell, '☕ Copa', 'dept-sign copa');
     this.world.add(g);
     this.copaSpots = [
-      new THREE.Vector3(1.2, 0, 1.7), new THREE.Vector3(2.8, 0, 1.8),
-      new THREE.Vector3(4.1, 0, D / 2), new THREE.Vector3(7.1, 0, D / 2),
-      new THREE.Vector3(5.6, 0, D / 2 + 1.6), new THREE.Vector3(5.6, 0, D / 2 - 1.6),
+      V(1.2, 0, 1.6), V(2.8, 0, 1.7),
+      V(C - 4.2, 0, C / 2 + 0.3), V(C - 1, 0, C / 2 + 0.3),
+      V(C - 2.6, 0, C / 2 + 1.9), V(C - 2.6, 0, C / 2 - 1.3),
     ].map((p) => p.add(o));
   }
 
+  /** Sala de Reunião Geral (andar da Diretoria): palco do CEO, telão e espaço para todo mundo em pé. */
+  buildMeetingRoom(cell) {
+    const g = new THREE.Group();
+    g.position.copy(this.origin(cell));
+    const C = this.C;
+    g.add(box(C, 0.12, C, '#e0e7ff', C / 2, 0.06, C / 2));
+    const rug = box(C - 1.6, 0.03, C - 3.4, '#c7d2fe', C / 2, 0.135, C / 2 + 1.2);
+    rug.castShadow = false;
+    g.add(rug);
+    this.roomWalls(g, cell, '#6366f1', '#eef2ff');
+    // palco e púlpito do CEO
+    g.add(box(C - 2, 0.25, 2, '#475569', C / 2, 0.2, 1.3));
+    g.add(box(0.9, 1.1, 0.5, '#1e293b', C / 2 + 2.2, 0.85, 1.1), box(1, 0.08, 0.6, '#6366f1', C / 2 + 2.2, 1.42, 1.1));
+    // telão
+    g.add(box(4.4, 2.2, 0.1, '#0f172a', C / 2, 2.25, 0.15));
+    const tela = new THREE.Mesh(new THREE.PlaneGeometry(4.1, 1.9), new THREE.MeshStandardMaterial({ color: '#1e1b4b', emissive: '#6366f1', emissiveIntensity: 0.55 }));
+    tela.position.set(C / 2, 2.25, 0.21);
+    g.add(tela);
+    for (let i = 0; i < 4; i++) g.add(box(0.5, 0.15 + i * 0.25, 0.02, ['#22c55e', '#eab308', '#ec4899', '#38bdf8'][i], C / 2 - 1.2 + i * 0.7, 1.6 + (0.15 + i * 0.25) / 2, 0.23));
+    g.add(this.plant(0.7, 0.7), this.plant(C - 0.7, 0.7), this.plant(0.7, C - 0.7), this.plant(C - 0.7, C - 0.7));
+    g.add(this.pendant(C / 2 - 2, C / 2 + 1, '#6366f1'), this.pendant(C / 2 + 2, C / 2 + 1, '#6366f1'));
+    this.roomSign(g, cell, '📣 Reunião Geral', 'dept-sign sala', () => this.onSelectMeeting?.());
+    this.world.add(g);
+    this.meetingCEO = V(cell.x + C / 2, cell.y, cell.z + 1.3);
+  }
+
+  /** Lugares em fileiras na sala de reunião (quem é mais importante fica na frente). */
+  meetingSpots(n) {
+    const cell = this.cells.get('reuniao');
+    if (!cell) return [];
+    const C = this.C, gap = 1.15, perRow = Math.max(3, Math.floor((C - 1) / gap));
+    const spots = [];
+    for (let k = 0; k < n; k++) {
+      const row = Math.floor(k / perRow), col = k % perRow;
+      const inRow = Math.min(perRow, n - row * perRow);
+      const x = C / 2 + (col - (inRow - 1) / 2) * gap;
+      spots.push(V(cell.x + x, cell.y, cell.z + 3.4 + row * gap));
+    }
+    return spots;
+  }
+
+  /** Chama todo mundo para a sala de reunião. ids já em ordem de importância. */
+  startMeeting(ids) {
+    const spots = this.meetingSpots(ids.length);
+    ids.forEach((id, k) => {
+      const a = this.actors.get(id);
+      if (!a || !spots[k]) return;
+      a.meeting = spots[k];
+      a.visiting = false;
+      // sai em ondas, para não formar fila no elevador
+      a.queue = [{ wait: (k % 6) * 0.5 }, { walk: this.route(a.group.position, spots[k]) }];
+    });
+  }
+
+  endMeeting() {
+    for (const a of this.actors.values()) {
+      if (!a.meeting) continue;
+      a.meeting = null;
+      a.thinking = false;
+      a.queue = [{ wait: Math.random() * 1.5 }, { walkHome: true }];
+    }
+  }
+
+  setThinking(agentId, on) {
+    for (const a of this.actors.values()) a.thinking = a.id === agentId && on;
+  }
+
+  /** Mostra o andar da reunião; na 1ª pessoa, coloca você no palco olhando para a equipe. */
+  goToMeeting(firstPerson = false) {
+    const cell = this.cells.get('reuniao');
+    if (!cell) return;
+    const f = this.floors.find((x) => Math.abs(x.y - cell.y) < 0.5);
+    if (firstPerson) {
+      this.enterFirstPerson(f.index);
+      this.fp.cam.position.set(this.meetingCEO.x, cell.y + 2.05, cell.z + 0.75);
+      this.fp.cam.rotation.set(-0.18, Math.PI, 0, 'YXZ'); // do palco, olhando para a plateia
+    } else this.focusFloor(f.index);
+  }
+
+  /** Salas sem departamento: reunião (mesa grande e TV) ou lounge (sofás e estante). */
+  buildDecor(cell, kind) {
+    const g = new THREE.Group();
+    g.position.copy(this.origin(cell));
+    const C = this.C;
+    this.roomFloor(g, cell.color, 0.9);
+    this.roomWalls(g, cell, '#94a3b8');
+    if (kind === 'reuniao') {
+      g.add(box(4.6, 0.12, 2, '#78350f', C / 2, 0.86, C / 2 + 0.4), box(0.3, 0.8, 1, '#44403c', C / 2, 0.42, C / 2 + 0.4));
+      for (let i = 0; i < 3; i++) for (const s of [-1, 1]) {
+        const x = C / 2 - 1.6 + i * 1.6, z = C / 2 + 0.4 + s * 1.5;
+        g.add(box(0.6, 0.1, 0.6, '#1e293b', x, 0.5, z), box(0.6, 0.6, 0.1, '#1e293b', x, 0.85, z + s * 0.28));
+      }
+      const tx = cell.side === 'n' ? C - 2 : C / 2;
+      g.add(box(2.8, 1.6, 0.08, '#0f172a', tx, 1.6, 0.15));
+      const tv = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 1.4), new THREE.MeshStandardMaterial({ color: '#0f172a', emissive: cell.color, emissiveIntensity: 0.5 }));
+      tv.position.set(tx, 1.6, 0.2);
+      g.add(tv);
+      this.roomSign(g, cell, '📊 Reunião', 'dept-sign sala');
+    } else {
+      g.add(box(3, 0.45, 1, '#6366f1', C / 2, 0.35, 1.2), box(3, 0.7, 0.3, '#4f46e5', C / 2, 0.6, 0.75));
+      g.add(box(1, 0.45, 2.4, '#6366f1', 1.1, 0.35, C / 2 + 0.6), box(0.3, 0.7, 2.4, '#4f46e5', 0.65, 0.6, C / 2 + 0.6));
+      g.add(box(1.6, 0.1, 1, '#fafaf9', C / 2, 0.5, C / 2 + 0.3), box(0.1, 0.4, 0.1, '#57534e', C / 2, 0.25, C / 2 + 0.3));
+      const rug = new THREE.Mesh(new THREE.CylinderGeometry(2.2, 2.2, 0.03, 16), mat(tint(cell.color, 0.5).getStyle()));
+      rug.position.set(C / 2, 0.135, C / 2 + 0.3);
+      g.add(rug);
+      g.add(this.shelf(C - 0.35, C / 2, -Math.PI / 2, hash(cell.x + '' + cell.z + cell.y)));
+      g.add(this.plant(C - 0.8, C - 0.8), this.plant(0.8, C - 0.8), this.plant(0.8, 0.8));
+      this.roomSign(g, cell, '🛋️ Lounge', 'dept-sign sala');
+    }
+    g.add(this.pendant(C / 2, C / 2, cell.color));
+    this.world.add(g);
+  }
+
+  /** Núcleo central: elevador de vidro, escada e paredes de concreto. */
+  buildCore(y, color) {
+    const P = this.P, C = this.C;
+    const cell = { x: P, y, z: P, side: 's' };
+    const g = new THREE.Group();
+    g.position.set(P, y, P);
+    g.add(box(C, 0.12, C, '#cbd5e1', C / 2, 0.06, C / 2));
+    this.roomWalls(g, cell, color, '#e2e8f0');
+    // poço do elevador (vidro, com cabine)
+    const ex = C / 2, ez = C - 1.3;
+    for (const [dx, dz] of [[-1.1, -1.1], [1.1, -1.1], [-1.1, 1.1], [1.1, 1.1]]) g.add(box(0.12, FH, 0.12, '#334155', ex + dx, FH / 2, ez + dz));
+    const shaft = new THREE.Mesh(new THREE.BoxGeometry(2.2, FH, 2.2), this.glass);
+    shaft.position.set(ex, FH / 2, ez);
+    g.add(shaft);
+    g.add(box(2, 0.15, 2, '#94a3b8', ex, 0.2, ez));
+    const ind = box(0.6, 0.22, 0.05, '#0f172a', ex, 2.85, C + 0.12);
+    const light = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 0.14), new THREE.MeshBasicMaterial({ color: '#22c55e' }));
+    light.position.set(ex, 2.85, C + 0.15);
+    g.add(ind, light);
+    // escada em zigue-zague no fundo do núcleo
+    for (let i = 0; i < 8; i++) g.add(box(1.4, 0.3 + i * 0.3, 0.45, '#a8a29e', 1.2, (0.3 + i * 0.3) / 2, 0.6 + i * 0.45));
+    g.add(box(0.08, 1, 3.6, '#475569', 1.95, 1.9, 2.2));
+    // banheiros
+    g.add(box(2.6, 2.6, 2.6, '#f1f5f9', C - 1.5, 1.3, 1.5));
+    const wc = label('🚻', 'floor-sign wc');
+    wc.position.set(C - 1.5, 2.9, 2.9);
+    wc.userData.decor = true;
+    g.add(wc);
+    this.colliders.push({ y, x0: P + C - 2.8, x1: P + C - 0.2, z0: P + 0.2, z1: P + 2.8 }, { y, x0: P + 0.5, x1: P + 2, z0: P + 0.3, z1: P + 4.2 });
+    this.world.add(g);
+  }
+
   buildBuilding() {
-    const width = this.grid.cols * (W + GAP) - GAP;
-    const x0 = EX - 1.6, x1 = width + 0.6, depth = this.D + GAP;
-    const bw = x1 - x0, cx = (x0 + x1) / 2;
-    const top = this.grid.rows * FH;
+    const { x: sx, z: sz } = this.size;
+    const m = MARGIN, x0 = -m, x1 = sx + m, z0 = -m, z1 = sz + m;
+    const bw = x1 - x0, bd = z1 - z0, cx = (x0 + x1) / 2, cz = (z0 + z1) / 2;
+    const H = FH - 0.4;
     for (const f of this.floors) {
       const g = new THREE.Group();
       g.position.y = f.y;
       g.userData.floorY = f.y;
-      g.add(box(bw, 0.3, depth + 0.6, '#e7e5e4', cx, -0.25, depth / 2 - 0.3)); // laje
-      g.add(box(bw, 0.32, 0.12, f.color, cx, -0.25, depth + 0.02)); // faixa colorida na borda
-      if (f.index > 0) g.add(box(bw, 0.05, depth + 0.6, '#f8fafc', cx, -0.42, depth / 2 - 0.3)); // forro do andar de baixo
-      // janelas na parede da esquerda
-      for (let z = 1.5; z < depth - 1; z += 2.6) g.add(box(0.08, 1.6, 1.6, '#93c5fd', x0 - 0.02, 2.8, z));
       g.userData.slab = true;
+      g.add(box(bw, 0.4, bd, '#e7e5e4', cx, -0.2, cz)); // laje (piso dos corredores)
+      // passadeira colorida nos corredores
+      for (const h of this.hLines) { const r = box(sx, 0.02, 1.2, tint(f.color, 0.72).getStyle(), sx / 2, 0.01, h); r.castShadow = false; g.add(r); }
+      for (const v of this.vLines) { const r = box(1.2, 0.025, sz, tint(f.color, 0.72).getStyle(), v, 0.012, sz / 2); r.castShadow = false; g.add(r); }
+      // faixa colorida na borda da laje
+      g.add(box(bw + 0.08, 0.36, 0.1, f.color, cx, -0.2, z1 + 0.02), box(0.1, 0.36, bd + 0.08, f.color, x1 + 0.02, -0.2, cz));
+      g.add(box(bw + 0.08, 0.36, 0.1, f.color, cx, -0.2, z0 - 0.02), box(0.1, 0.36, bd + 0.08, f.color, x0 - 0.02, -0.2, cz));
+      // fachadas do fundo: parede com janelas
+      g.add(box(bw, H, 0.3, '#e2e8f0', cx, H / 2, z0 + 0.15), box(0.3, H, bd, '#e2e8f0', x0 + 0.15, H / 2, cz));
+      for (let x = x0 + 2; x < x1 - 1.5; x += 2.6) g.add(box(1.7, 2.4, 0.34, '#60a5fa', x, 2.1, z0 + 0.15));
+      for (let z = z0 + 2; z < z1 - 1.5; z += 2.6) g.add(box(0.34, 2.4, 1.7, '#60a5fa', x0 + 0.15, 2.1, z));
+      // pilares de canto
+      for (const [px, pz] of [[x0, z0], [x1, z0], [x0, z1], [x1, z1]]) g.add(box(0.8, FH, 0.8, '#475569', px, FH / 2 - 0.4, pz));
+      // forro com luminárias (é o teto do andar de baixo)
+      if (f.index > 0) this.ceilingLights(g, -0.42);
       this.world.add(g);
+      this.colliders.push({ y: f.y, x0: x0 - 1, x1: x0 + 0.35, z0: z0 - 1, z1: z1 + 1 }, { y: f.y, x0: x0 - 1, x1: x1 + 1, z0: z0 - 1, z1: z0 + 0.35 });
+
+      // fachadas da frente: pele de vidro com caixilhos e brise (some quando o andar está em foco)
+      const fr = new THREE.Group();
+      fr.position.y = f.y;
+      fr.userData.floorY = f.y;
+      fr.userData.front = true;
+      const gs = new THREE.Mesh(new THREE.BoxGeometry(bw, H, 0.08), this.glass);
+      gs.position.set(cx, H / 2, z1);
+      const ge = new THREE.Mesh(new THREE.BoxGeometry(0.08, H, bd), this.glass);
+      ge.position.set(x1, H / 2, cz);
+      fr.add(gs, ge);
+      for (let x = x0 + 2.6; x < x1 - 0.5; x += 2.6) fr.add(box(0.12, H, 0.16, '#334155', x, H / 2, z1));
+      for (let z = z0 + 2.6; z < z1 - 0.5; z += 2.6) fr.add(box(0.16, H, 0.12, '#334155', x1, H / 2, z));
+      fr.add(box(bw, 0.1, 0.16, '#334155', cx, 1.1, z1), box(0.16, 0.1, bd, '#334155', x1, 1.1, cz));
+      fr.add(box(bw + 0.6, 0.12, 0.7, tint(f.color, 0.15).getStyle(), cx + 0.3, H - 0.1, z1 + 0.35), box(0.7, 0.12, bd, tint(f.color, 0.15).getStyle(), x1 + 0.35, H - 0.1, cz));
+      if (f.index === 0) {
+        // porta de entrada
+        fr.add(box(3, 2.8, 0.2, '#1f2937', sx / 2, 1.4, z1 + 0.05));
+        fr.add(box(1.3, 2.5, 0.22, '#7dd3fc', sx / 2 - 0.7, 1.3, z1 + 0.06), box(1.3, 2.5, 0.22, '#7dd3fc', sx / 2 + 0.7, 1.3, z1 + 0.06));
+      }
+      this.world.add(fr);
+      this.colliders.push({ y: f.y, x0: x1 - 0.35, x1: x1 + 1, z0: z0 - 1, z1: z1 + 1 }, { y: f.y, x0: x0 - 1, x1: x1 + 1, z0: z1 - 0.35, z1: z1 + 1 });
+
       const n = f.index === 0 ? 'Térreo' : `${f.index}º andar`;
       const sign = label(`<b>${n}</b> · ${escape(f.name)}`, 'floor-sign');
-      sign.position.set(x0 + 0.4, f.y + 2.6, depth - 0.4);
+      sign.position.set(x0 - 0.6, f.y + FH / 2, z1 + 0.6);
       sign.userData.floorY = f.y;
       this.world.add(sign);
     }
-    // estrutura que atravessa todos os andares: fachada, pilares e elevador
-    const all = new THREE.Group();
-    all.userData.allFloors = true;
-    all.add(box(bw, top, 0.3, '#f1f5f9', cx, top / 2 - 0.1, -0.45));
-    all.add(box(0.3, top, depth + 0.6, '#e2e8f0', x0 - 0.2, top / 2 - 0.1, depth / 2 - 0.3));
-    all.add(box(0.5, top, 0.5, '#cbd5e1', x0 + 0.2, top / 2 - 0.1, depth + 0.05));
-    const glass = new THREE.MeshStandardMaterial({ color: '#7dd3fc', transparent: true, opacity: 0.18, roughness: 0.1, depthWrite: false });
-    for (const [dx, dz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) all.add(box(0.1, top, 0.1, '#64748b', EX + dx, top / 2 - 0.1, depth - GAP / 2 + dz));
-    const shaft = new THREE.Mesh(new THREE.BoxGeometry(2, top, 2), glass);
-    shaft.position.set(EX, top / 2 - 0.1, depth - GAP / 2);
-    all.add(shaft);
-    this.world.add(all);
-    // cobertura
-    const roof = new THREE.Group();
-    roof.userData.roof = true;
-    roof.userData.floorY = top;
-    roof.userData.slab = true;
-    roof.add(box(bw + 0.6, 0.5, depth + 1.2, '#cbd5e1', cx, top - 0.25, depth / 2 - 0.3));
-    roof.add(box(bw * 0.3, 1.2, 2.5, '#94a3b8', cx + bw * 0.25, top + 0.6, 2));
+  }
+
+  ceilingLights(g, y) {
+    for (const h of this.hLines) for (let x = 2; x < this.size.x; x += 4) g.add(this.lightPanel(x, y, h, 1.4, 0.5));
+    for (const v of this.vLines) for (let z = 2; z < this.size.z; z += 4) g.add(this.lightPanel(v, y, z, 0.5, 1.4));
+  }
+  lightPanel(x, y, z, w, d) {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w, 0.05, d), new THREE.MeshBasicMaterial({ color: '#fef9c3' }));
+    m.position.set(x, y, z);
+    return m;
+  }
+
+  buildRoof() {
+    const { x: sx, z: sz } = this.size;
+    const m = MARGIN, x0 = -m, x1 = sx + m, z0 = -m, z1 = sz + m;
+    const bw = x1 - x0, bd = z1 - z0, cx = (x0 + x1) / 2, cz = (z0 + z1) / 2;
+    const top = this.grid.floors * FH;
+    const g = new THREE.Group();
+    g.userData.roof = true;
+    g.userData.floorY = top;
+    g.userData.slab = true;
+    g.position.y = top;
+    g.add(box(bw + 0.4, 0.5, bd + 0.4, '#94a3b8', cx, -0.2, cz));
+    g.add(box(bw - 0.4, 0.04, bd - 0.4, '#a8a29e', cx, 0.07, cz));
+    this.ceilingLights(g, -0.47);
+    // platibanda
+    for (const [w, d, x, z] of [[bw + 0.4, 0.4, cx, z0 - 0.0], [bw + 0.4, 0.4, cx, z1], [0.4, bd + 0.4, x0, cz], [0.4, bd + 0.4, x1, cz]]) {
+      g.add(box(w, 1, d, '#e2e8f0', x, 0.5, z), box(w + 0.1, 0.12, d + 0.1, '#475569', x, 1.05, z));
+    }
+    // heliponto
+    const hx = sx * 0.72, hz = sz * 0.72, r = Math.min(sx, sz) * 0.2;
+    const pad = new THREE.Mesh(new THREE.CylinderGeometry(r, r, 0.12, 24), mat('#334155'));
+    pad.position.set(hx, 0.12, hz);
+    pad.receiveShadow = true;
+    const ring = new THREE.Mesh(new THREE.RingGeometry(r * 0.78, r * 0.88, 32), new THREE.MeshBasicMaterial({ color: '#facc15' }));
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.set(hx, 0.19, hz);
+    g.add(pad, ring);
+    const hw = r * 0.18, hh = r * 0.9;
+    for (const dx of [-hh / 3, hh / 3]) { const b = box(hw, 0.03, hh, '#f8fafc', hx + dx, 0.2, hz); b.castShadow = false; g.add(b); }
+    { const b = box(hh * 0.66, 0.03, hw, '#f8fafc', hx, 0.2, hz); b.castShadow = false; g.add(b); }
+    // placas solares
+    for (let i = 0; i < 3; i++) for (let j = 0; j < 4; j++) {
+      const p = new THREE.Group();
+      p.add(box(2, 0.08, 1.3, '#1e3a8a'), box(2.1, 0.04, 1.4, '#cbd5e1', 0, -0.05, 0));
+      p.position.set(2 + i * 2.6, 0.75, 1.5 + j * 1.9);
+      p.rotation.x = -0.45;
+      g.add(p, box(0.1, 0.6, 0.1, '#64748b', 2 + i * 2.6, 0.35, 1.5 + j * 1.9));
+    }
+    // casa de máquinas do elevador sobre o núcleo + caixa d'água
+    const P = this.P, C = this.C;
+    g.add(box(C - 1, 2.6, C - 1, '#e2e8f0', P + C / 2, 1.3, P + C / 2), box(C - 0.6, 0.25, C - 0.6, '#475569', P + C / 2, 2.7, P + C / 2));
+    g.add(box(1.2, 2, 0.1, '#64748b', P + C / 2, 1, P + C - 0.45));
+    const tank = new THREE.Mesh(new THREE.CylinderGeometry(1.3, 1.3, 2.2, 14), mat('#38bdf8'));
+    tank.position.set(P + C / 2 - 1.6, 4.3, P + C / 2);
+    tank.castShadow = true;
+    const lid = new THREE.Mesh(new THREE.ConeGeometry(1.4, 0.5, 14), mat('#0284c7'));
+    lid.position.set(P + C / 2 - 1.6, 5.65, P + C / 2);
+    g.add(tank, lid);
+    // antena
+    g.add(box(0.12, 4, 0.12, '#475569', P + C / 2 + 2, 4.8, P + C / 2 + 1));
+    const tip = new THREE.Mesh(new THREE.SphereGeometry(0.18, 8, 6), new THREE.MeshBasicMaterial({ color: '#ef4444' }));
+    tip.position.set(P + C / 2 + 2, 6.9, P + C / 2 + 1);
+    g.add(tip);
+    // ar-condicionado
+    for (let i = 0; i < 3; i++) {
+      const ax = sx * 0.15 + i * 2.2, az = sz - 1.5;
+      g.add(box(1.8, 1.1, 1.2, '#d1d5db', ax, 0.6, az));
+      const fan = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.45, 0.05, 12), mat('#1f2937'));
+      fan.position.set(ax, 1.18, az);
+      g.add(fan);
+    }
     const nome = label('🏢 Escritório IA', 'floor-sign roof');
-    nome.position.set(cx, top + 2.2, depth / 2);
-    roof.add(nome);
-    this.world.add(roof);
+    nome.position.set(P + C / 2, 7.6, P + C / 2);
+    g.add(nome);
+    this.world.add(g);
   }
 
   buildOutdoors() {
     const g = new THREE.Group();
     g.userData.allFloors = true;
-    const w = this.grid.cols * (W + GAP), d = this.D + GAP;
-    // calçada em volta do prédio
-    g.add(box(w + 14, 0.12, d + 16, '#d6d3d1', w / 2 - 4, -0.17, d / 2 + 3));
-    for (let i = 0; i < 20; i++) {
-      const ang = (i / 20) * Math.PI * 2 + 0.3;
-      const r = Math.max(w, d) * 0.6 + 10 + (hash('t' + i) % 10);
-      g.add(this.tree(w / 2 + Math.cos(ang) * r, d / 2 + Math.sin(ang) * r, 0.8 + (hash('s' + i) % 5) / 6));
+    const { x: sx, z: sz } = this.size;
+    const m = MARGIN, z1 = sz + m;
+    // calçada / praça em volta do prédio
+    g.add(box(sx + 16, 0.14, sz + 14, '#d6d3d1', sx / 2, -0.15, sz / 2 + 1));
+    for (let x = -7; x < sx + 8; x += 2) { const l = box(0.04, 0.02, sz + 14, '#c4bfba', x, -0.07, sz / 2 + 1); l.castShadow = false; g.add(l); }
+    // degraus e marquise da entrada
+    g.add(box(6, 0.12, 2, '#e7e5e4', sx / 2, -0.04, z1 + 1));
+    g.add(box(7, 0.25, 4, '#334155', sx / 2, 3.4, z1 + 2));
+    g.add(box(7.1, 0.08, 4.1, '#f59e0b', sx / 2, 3.25, z1 + 2));
+    for (const dx of [-3.2, 3.2]) g.add(box(0.2, 3.4, 0.2, '#475569', sx / 2 + dx, 1.6, z1 + 3.8));
+    for (const dx of [-4.5, 4.5]) { g.add(box(1.2, 0.6, 1.2, '#78716c', sx / 2 + dx, 0.15, z1 + 2.5)); g.add(this.plant(sx / 2 + dx, z1 + 2.5)); }
+    // rua na frente
+    const ry = z1 + 11;
+    g.add(box(220, 0.1, 9, '#374151', sx / 2, -0.12, ry));
+    g.add(box(220, 0.25, 0.4, '#9ca3af', sx / 2, -0.08, ry - 4.6), box(220, 0.25, 0.4, '#9ca3af', sx / 2, -0.08, ry + 4.6));
+    for (let x = -100; x < 110; x += 5) { const d = box(2.4, 0.02, 0.25, '#f8fafc', sx / 2 + x, -0.06, ry); d.castShadow = false; g.add(d); }
+    // faixa de pedestres
+    for (let i = 0; i < 6; i++) { const f = box(0.6, 0.02, 8, '#f8fafc', sx / 2 - 3 + i * 1.2, -0.06, ry); f.castShadow = false; g.add(f); }
+    // postes
+    for (let x = -6; x <= sx + 8; x += 9) g.add(this.lamp(x, ry - 5.3));
+    // carros
+    const cars = ['#ef4444', '#3b82f6', '#f8fafc', '#facc15', '#10b981'];
+    [-14, -4, sx + 6, sx + 16, sx + 28].forEach((x, i) => g.add(this.car(x, ry + (i % 2 ? 2.2 : -2.2), cars[i], i % 2 ? Math.PI : 0)));
+    // árvores (atrás e dos lados)
+    for (let i = 0; i < 26; i++) {
+      const ang = (i / 26) * Math.PI * 2 + 0.3;
+      const r = Math.max(sx, sz) * 0.75 + 10 + (hash('t' + i) % 12);
+      const x = sx / 2 + Math.cos(ang) * r, z = sz / 2 + Math.sin(ang) * r;
+      if (z > z1 + 4 && z < ry + 7) continue;
+      g.add(this.tree(x, z, 0.8 + (hash('s' + i) % 5) / 6));
     }
+    for (let x = -4; x < sx + 6; x += 6) g.add(this.tree(x, -m - 4, 0.75));
     this.world.add(g);
+  }
+
+  lamp(x, z) {
+    const g = new THREE.Group();
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.12, 4.4, 6), mat('#334155'));
+    pole.position.y = 2.2;
+    pole.castShadow = true;
+    g.add(pole, box(1.2, 0.1, 0.1, '#334155', 0.5, 4.35, 0));
+    const bulb = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.12, 0.3), new THREE.MeshBasicMaterial({ color: '#fde68a' }));
+    bulb.position.set(1, 4.27, 0);
+    g.add(bulb);
+    g.position.set(x, 0, z);
+    g.rotation.y = -Math.PI / 2;
+    return g;
+  }
+
+  car(x, z, color, rot) {
+    const g = new THREE.Group();
+    g.add(box(3.4, 0.7, 1.6, color, 0, 0.55, 0), box(1.9, 0.6, 1.4, color, -0.2, 1.15, 0));
+    g.add(box(1.75, 0.5, 1.45, '#1e293b', -0.2, 1.15, 0));
+    for (const [dx, dz] of [[-1.1, -0.8], [1.1, -0.8], [-1.1, 0.8], [1.1, 0.8]]) {
+      const w = new THREE.Mesh(new THREE.CylinderGeometry(0.33, 0.33, 0.25, 10), mat('#111827'));
+      w.rotation.x = Math.PI / 2;
+      w.position.set(dx, 0.33, dz);
+      g.add(w);
+    }
+    g.add(box(0.05, 0.18, 0.35, '#fef08a', 1.72, 0.65, -0.5), box(0.05, 0.18, 0.35, '#fef08a', 1.72, 0.65, 0.5));
+    g.position.set(x, 0, z);
+    g.rotation.y = rot;
+    return g;
+  }
+
+  shelf(x, z, rot, seed) {
+    const g = new THREE.Group();
+    g.add(box(1.8, 2, 0.45, '#92400e', 0, 1, 0));
+    const colors = ['#ef4444', '#3b82f6', '#22c55e', '#eab308', '#a855f7', '#f97316', '#0ea5e9'];
+    for (let r = 0; r < 3; r++) {
+      g.add(box(1.7, 0.05, 0.42, '#78350f', 0, 0.35 + r * 0.6, 0.03));
+      let bx = -0.75;
+      for (let i = 0; bx < 0.7; i++) {
+        const w = 0.12 + ((seed >> (i + r)) % 3) * 0.04, h = 0.35 + ((seed >> (i * 2 + r)) % 3) * 0.06;
+        const b = box(w, h, 0.3, colors[(seed + i * 3 + r * 5) % colors.length], bx + w / 2, 0.38 + r * 0.6 + h / 2, 0.08);
+        b.castShadow = false;
+        g.add(b);
+        bx += w + 0.02;
+      }
+    }
+    g.position.set(x, 0, z);
+    g.rotation.y = rot;
+    return g;
+  }
+
+  pendant(x, z, color) {
+    const g = new THREE.Group();
+    g.add(box(0.03, 1.2, 0.03, '#334155', 0, FH - 1.05, 0));
+    const shade = new THREE.Mesh(new THREE.ConeGeometry(0.55, 0.4, 10, 1, true), mat(color, { side: THREE.DoubleSide }));
+    shade.position.y = FH - 1.65;
+    const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.16, 8, 6), new THREE.MeshBasicMaterial({ color: '#fef3c7' }));
+    bulb.position.y = FH - 1.82;
+    g.add(shade, bulb);
+    g.position.set(x, 0, z);
+    g.userData.pendant = true;
+    return g;
   }
 
   /** Centraliza a câmera num andar (ou no prédio todo, com null). */
@@ -400,11 +867,10 @@ export class Office {
     if (this.fp.on) return this.enterFirstPerson(index);
     const f = this.floors?.find((x) => x.index === index);
     this.setCut(f ? index : null);
-    const target = f ? new THREE.Vector3(this.home.target.x, f.y + 1.5, this.home.target.z) : this.home.target.clone();
+    const target = f ? V(this.home.target.x, f.y + 1.5, this.home.target.z) : this.home.target.clone();
     const delta = target.sub(this.controls.target);
-    this.panTo = { delta, t: 0, start: this.controls.target.clone(), cam: this.camera.position.clone(), zoom: [this.camera.zoom, f ? 2.2 : 1] };
+    this.panTo = { delta, t: 0, start: this.controls.target.clone(), cam: this.camera.position.clone(), zoom: [this.camera.zoom, f ? 1.9 : 1] };
   }
-
   plant(x, z) {
     const g = new THREE.Group();
     g.add(box(0.5, 0.5, 0.5, '#b45309', 0, 0.25, 0));
@@ -475,6 +941,9 @@ export class Office {
       eye.castShadow = false;
       body.add(eye);
     }
+    const mouth = box(0.13, 0.035, 0.03, '#7f1d1d', 0, 1.255, 0.235);
+    mouth.castShadow = false;
+    body.add(mouth);
     const ring = new THREE.Mesh(new THREE.RingGeometry(0.4, 0.52, 24), new THREE.MeshBasicMaterial({ color: '#9ca3af', transparent: true, opacity: 0.9 }));
     ring.rotation.x = -Math.PI / 2;
     ring.position.y = 0.03;
@@ -492,7 +961,7 @@ export class Office {
     lbl.element.addEventListener('click', () => this.onSelectAgent?.(a.id));
     this.scene.add(g);
     return {
-      id: a.id, group: g, body, legs, arms, head, shirt, ring, status: a.status, queue: [], walking: 0,
+      id: a.id, group: g, body, legs, arms, head, mouth, shirt, ring, speaking: false, pulse: 0, status: a.status, queue: [], walking: 0,
       labelEl: lbl.element, nameEl: lbl.element.querySelector('.nm'), rankEl: lbl.element.querySelector('.rk'), bubble, bubbleTimer: null,
       idleTimer: 8 + Math.random() * 25, phase: Math.random() * 10,
     };
@@ -515,6 +984,12 @@ export class Office {
     if (id) this.onSelectAgent?.(id);
   }
   select(agentId) {
+    const prev = this.actors.get(this.selected);
+    if (prev && prev.id !== agentId && prev.attn) {
+      // volta a sentar
+      prev.attn = null;
+      if (!prev.queue.length) prev.queue = [{ walk: [prev.home.clone()] }];
+    }
     for (const a of this.actors.values()) a.labelEl.classList.toggle('selected', a.id === agentId);
     this.selected = agentId;
   }
@@ -526,6 +1001,16 @@ export class Office {
     if (fl) this.setCut(fl.index);
     const delta = a.group.position.clone().sub(this.controls.target);
     this.panTo = { delta, t: 0, start: this.controls.target.clone(), cam: this.camera.position.clone() };
+  }
+
+  /** Boca mexendo enquanto a voz do funcionário toca. */
+  setSpeaking(agentId, on) {
+    const a = this.actors.get(agentId);
+    if (a) a.speaking = on;
+  }
+  pulseMouth(agentId) {
+    const a = this.actors.get(agentId);
+    if (a) a.pulse = 1;
   }
 
   speech(agentId, text, secs = 5) {
@@ -540,7 +1025,7 @@ export class Office {
   /** Um agente vai até a mesa de outro, fala com ele e volta. */
   visit(fromId, toId, text) {
     const a = this.actors.get(fromId), b = this.actors.get(toId);
-    if (!a || !b) return;
+    if (!a || !b || a.meeting || b.meeting) return;
     const spot = b.home.clone().add(new THREE.Vector3(0.9, 0, 0.3));
     a.queue = [
       { walk: this.route(a.group.position, spot) },
@@ -564,21 +1049,25 @@ export class Office {
   }
 
   /** Prédio todo: tudo aparece. Andar escolhido: só ele (e, na 1ª pessoa, a laje de cima como teto). */
+  /** Prédio todo: tudo aparece. Andar escolhido: só ele, sem a fachada da frente (e, na 1ª pessoa, a laje de cima como teto). */
   applyVisibility() {
     const fy = this.floorY;
+    const all = fy === null || fy === undefined;
     for (const child of this.world.children) {
       const y = child.userData.floorY ?? child.position.y;
-      if (fy === null || fy === undefined) child.visible = true;
+      if (all) child.visible = true;
       else if (child.userData.allFloors) child.visible = true;
-      else if (Math.abs(y - fy) < 0.5) child.visible = !child.userData.roof;
+      else if (Math.abs(y - fy) < 0.5) child.visible = !child.userData.roof && !(child.userData.front && !this.fp.on);
       else if (this.fp.on && child.userData.slab && Math.abs(y - (fy + FH)) < 0.5) child.visible = true; // teto
       else child.visible = false;
     }
+    // luminárias pendentes só aparecem com o andar aberto (no prédio todo atravessariam a laje de cima)
+    for (const child of this.world.children) child.traverse?.((o) => { if (o.userData?.pendant) o.visible = !all; });
+    this.labels.domElement.classList.toggle('overview', all && !this.fp.on);
   }
   onFloor(y) {
     return this.floorY === null || this.floorY === undefined || Math.abs(y - this.floorY) < 0.5;
   }
-
   // ---------- 1ª pessoa ----------
   setupFirstPerson() {
     const cam = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.05, 400);
@@ -606,9 +1095,10 @@ export class Office {
     this.activeCam = fp.cam;
     this.controls.enabled = false;
     if (first) {
-      const width = this.grid.cols * (W + GAP) - GAP;
-      fp.cam.position.set(Math.min(width / 2, 14), f.y + 1.65, this.D + GAP - 0.6);
-      fp.cam.rotation.set(0, 0, 0, 'YXZ'); // olhando para dentro das salas
+      // sai do elevador, olhando para o corredor
+      const e = this.elevator(f.y);
+      fp.cam.position.set(e.out.x, f.y + 1.65, e.out.z + 0.4);
+      fp.cam.rotation.set(0, Math.PI, 0, 'YXZ');
     } else {
       fp.cam.position.y = f.y + 1.65;
     }
@@ -631,34 +1121,33 @@ export class Office {
   changeFloor(dir) {
     const idx = (this.currentFloor ?? 0) + dir;
     if (!this.floors?.some((f) => f.index === idx)) return;
-    const fp = this.fp;
-    // sai pelo elevador
-    fp.cam.position.x = Math.max(fp.cam.position.x, EX + 1.8);
     this.enterFirstPerson(idx);
   }
 
   moveFirstPerson(dt) {
     const fp = this.fp, k = fp.keys;
-    const dir = new THREE.Vector3(
+    const dir = V(
       (k.has('d') || k.has('arrowright') ? 1 : 0) - (k.has('a') || k.has('arrowleft') ? 1 : 0), 0,
       (k.has('s') || k.has('arrowdown') ? 1 : 0) - (k.has('w') || k.has('arrowup') ? 1 : 0),
     );
     const speed = k.has('shift') ? 9 : 4.5;
-    const target = dir.lengthSq() ? dir.normalize().applyAxisAngle(new THREE.Vector3(0, 1, 0), fp.cam.rotation.y).multiplyScalar(speed) : new THREE.Vector3();
+    const target = dir.lengthSq() ? dir.normalize().applyAxisAngle(V(0, 1, 0), fp.cam.rotation.y).multiplyScalar(speed) : V(0, 0, 0);
     fp.vel.lerp(target, Math.min(1, dt * 10));
     const p = fp.cam.position.addScaledVector(fp.vel, dt);
-    const width = this.grid.cols * (W + GAP) - GAP;
-    p.x = THREE.MathUtils.clamp(p.x, EX - 0.6, width - 0.3);
-    p.z = THREE.MathUtils.clamp(p.z, 0.4, this.D + GAP - 0.2);
-    // não atravessa as paredes das salas (só entra pela frente, perto da porta)
-    if (p.z < this.D) {
-      const local = ((p.x % (W + GAP)) + (W + GAP)) % (W + GAP);
-      if (p.x < 0) p.z = Math.max(p.z, this.D + 0.3); // corredor do elevador
-      else if (local > W) p.x = p.x - local + (local > W + GAP / 2 ? W + GAP + 0.35 : W - 0.35);
-      else if (local < 0.35) p.x += 0.35 - local;
+    const m = MARGIN - 0.4;
+    p.x = THREE.MathUtils.clamp(p.x, -m, this.size.x + m);
+    p.z = THREE.MathUtils.clamp(p.z, -m, this.size.z + m);
+    // não atravessa paredes: empurra para fora pelo lado mais próximo
+    const r = 0.3, fy = this.floorY ?? 0;
+    for (const c of this.colliders ?? []) {
+      if (Math.abs(c.y - fy) > 0.5) continue;
+      if (p.x < c.x0 - r || p.x > c.x1 + r || p.z < c.z0 - r || p.z > c.z1 + r) continue;
+      const pushes = [[c.x0 - r - p.x, 0], [c.x1 + r - p.x, 0], [0, c.z0 - r - p.z], [0, c.z1 + r - p.z]];
+      const [dx, dz] = pushes.reduce((a, b) => (Math.abs(a[0] + a[1]) < Math.abs(b[0] + b[1]) ? a : b));
+      p.x += dx;
+      p.z += dz;
     }
   }
-
   // ---------- animação ----------
   resize() {
     const w = innerWidth, h = innerHeight;
@@ -699,8 +1188,55 @@ export class Office {
 
   updateActor(a, dt, t) {
     const pos = a.group.position;
+    // selecionado (conversando com você): para onde está e vira para a câmera
+    if (a.id === this.selected) {
+      const cam = this.activeCam.position;
+      const look = this.fp.on ? cam : pos.clone().add(V(this.camera.position.x - this.controls.target.x, 0, this.camera.position.z - this.controls.target.z));
+      // se está sentado, levanta e dá um passo para fora da cadeira, na sua direção
+      if (a.home && (a.attn || pos.distanceTo(a.home) < 0.1)) {
+        if (!a.attn) {
+          const d = V(look.x - a.home.x, 0, look.z - a.home.z);
+          if (d.lengthSq() < 0.01) d.set(0, 0, 1);
+          d.normalize();
+          a.attn = a.home.clone().add(V(d.x * 0.7, 0, Math.max(0.5, d.z * 0.9)));
+        }
+        pos.lerp(a.attn, Math.min(1, dt * 5));
+      }
+      const ang = Math.atan2(look.x - pos.x, look.z - pos.z);
+      a.group.rotation.y += angleDiff(a.group.rotation.y, ang) * Math.min(1, dt * 8);
+      a.walking += (0 - a.walking) * Math.min(1, dt * 10);
+      const flat = Math.hypot(cam.x - pos.x, cam.z - pos.z);
+      const pitch = this.fp.on ? Math.atan2(cam.y - (pos.y + 1.7), flat) : 0.25;
+      a.head.rotation.x += (THREE.MathUtils.clamp(-pitch, -0.5, 0.4) - a.head.rotation.x) * Math.min(1, dt * 6);
+      a.head.rotation.z = 0;
+      a.body.position.y = 0;
+      for (const l of a.legs) l.rotation.x = 0;
+      // gesticula de leve enquanto fala
+      const g = a.speaking ? Math.sin(t * 4 + a.phase) * 0.25 : 0;
+      a.arms[0].rotation.x += (-0.15 + g - a.arms[0].rotation.x) * Math.min(1, dt * 6);
+      a.arms[1].rotation.x += (-0.15 - g * 0.6 - a.arms[1].rotation.x) * Math.min(1, dt * 6);
+      this.animateMouth(a, dt, t);
+      return;
+    }
+    // na reunião: chegou ao lugar, fica em pé olhando para o CEO (ou para você, na 1ª pessoa)
+    if (a.meeting && !a.queue.length) {
+      const fpHere = this.fp.on && Math.abs(this.activeCam.position.y - 1.65 - pos.y) < 1;
+      const look = fpHere ? this.activeCam.position : this.meetingCEO ?? pos;
+      const ang = Math.atan2(look.x - pos.x, look.z - pos.z);
+      a.group.rotation.y += angleDiff(a.group.rotation.y, ang) * Math.min(1, dt * 6);
+      a.walking += (0 - a.walking) * Math.min(1, dt * 10);
+      a.body.position.y = 0;
+      for (const l of a.legs) l.rotation.x = 0;
+      const g = a.speaking ? Math.sin(t * 4 + a.phase) * 0.3 : 0;
+      a.arms[0].rotation.x += (g - a.arms[0].rotation.x) * Math.min(1, dt * 6);
+      a.arms[1].rotation.x += (-g * 0.6 - a.arms[1].rotation.x) * Math.min(1, dt * 6);
+      a.head.rotation.z = a.thinking ? Math.sin(t * 2 + a.phase) * 0.12 : 0;
+      a.head.rotation.x += (0 - a.head.rotation.x) * Math.min(1, dt * 6);
+      this.animateMouth(a, dt, t);
+      return;
+    }
     // se chegou trabalho e ele está passeando na copa, volta pra mesa
-    if (a.status !== 'livre' && !a.visiting && a.home && pos.distanceTo(a.home) > 0.1 && !a.queue.some((s) => s.walkHome || s.walk)) {
+    if (a.status !== 'livre' && !a.visiting && !a.meeting && a.home && pos.distanceTo(a.home) > 0.1 && !a.queue.some((s) => s.walkHome || s.walk)) {
       a.queue = [{ walkHome: true }];
     }
     const step = a.queue[0];
@@ -766,6 +1302,13 @@ export class Office {
     if (a.status === 'pensando' && !moving) a.head.rotation.z = Math.sin(t * 2 + a.phase) * 0.12;
     else a.head.rotation.z = 0;
     a.ring.scale.setScalar(a.status === 'trabalhando' ? 1 + Math.sin(t * 4) * 0.08 : 1);
+    this.animateMouth(a, dt, t);
+  }
+
+  animateMouth(a, dt, t) {
+    a.pulse = Math.max(0, a.pulse - dt * 4);
+    const open = a.speaking ? 0.35 + Math.abs(Math.sin(t * 13 + a.phase)) * (0.6 + a.pulse * 0.8) : 0;
+    a.mouth.scale.y += (1 + open * 3.2 - a.mouth.scale.y) * Math.min(1, dt * 20);
   }
 }
 
