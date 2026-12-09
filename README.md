@@ -1,4 +1,4 @@
-# 🏢 Escritório IA
+# 🏢 Keita Enterprise
 
 Sua "empresa" pessoal em 3D. Cada área da sua vida é um **departamento**, e os **funcionários são agentes de IA**, rodando no seu PC (Ollama) ou no Gemini que conversam com você, executam tarefas, salvam documentos e colaboram entre si.
 
@@ -58,7 +58,7 @@ Para iniciar no boot **sem** abrir o navegador, edite o atalho `Escritorio IA` n
 | 🔧 Agente | 1 por sala | IA local | Executa tarefas pequenas e específicas |
 
 Se um cérebro não estiver disponível, o funcionário usa o próximo (Claude → Gemini → local).
-As delegações vão em lote e rodam ao mesmo tempo. Todos podem consultar o Obsidian; só o departamento de Documentação escreve, e apenas na pasta `Escritório IA` do cofre.
+As delegações vão em lote e rodam ao mesmo tempo. Todos podem consultar o Obsidian; só o departamento de Documentação escreve, e apenas na pasta `Keita Enterprise` do cofre.
 Salas novas: clique na placa de um departamento → **＋ Sala**.
 
 ## Como usar

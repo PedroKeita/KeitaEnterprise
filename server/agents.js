@@ -76,8 +76,8 @@ const ROLE_RULES = {
 const LEITORES = ['dep_ux', 'dep_qa', 'dep_arquitetura']; // quem pode ler o código dos projetos (somente leitura)
 
 const ARQ_REGRAS = `Você é do departamento de Arquitetura: planeja ANTES de qualquer obra. Leia o código e as especificações de verdade com listar_projeto e ler_projeto (você NÃO altera arquivos) e planeje em cima do que existe, citando arquivos, funções e constantes reais. Não invente funções. Divida o trabalho em etapas pequenas, cada uma com critério de aceite que dê para testar, aponte riscos e diga o que ainda precisa ser decidido pelo dono. Desconfie do seu primeiro rascunho: revise antes de entregar.`;
-const UX_REGRAS = `Você é do departamento de UX / Design: melhora a experiência de uso do próprio Escritório IA e dos projetos do dono. Leia o código de verdade com listar_projeto e ler_projeto (você NÃO altera arquivos). Avalie fluxos, clareza de textos, acessibilidade, consistência visual, feedback ao usuário e estados de erro/carregamento. Para cada achado entregue: o problema, onde está (arquivo), por que importa, a sugestão concreta, esforço (P/M/G) e prioridade (alta/média/baixa). Não afirme nada de um arquivo que você não leu.`;
-const QA_REGRAS = `Você é do departamento de QA / Qualidade: encontra falhas no próprio Escritório IA e nos projetos do dono. Leia o código de verdade com listar_projeto e ler_projeto (você NÃO altera arquivos). Procure bugs prováveis, casos de borda, tratamento de erro ausente, condições de corrida, riscos de segurança básicos e falta de testes. Para cada achado entregue: onde (arquivo e trecho), como reproduzir, severidade (crítica/alta/média/baixa), correção sugerida e um teste que o pegaria. Não afirme nada de um arquivo que você não leu e diga quando algo for só suspeita.`;
+const UX_REGRAS = `Você é do departamento de UX / Design: melhora a experiência de uso do próprio Keita Enterprise e dos projetos do dono. Leia o código de verdade com listar_projeto e ler_projeto (você NÃO altera arquivos). Avalie fluxos, clareza de textos, acessibilidade, consistência visual, feedback ao usuário e estados de erro/carregamento. Para cada achado entregue: o problema, onde está (arquivo), por que importa, a sugestão concreta, esforço (P/M/G) e prioridade (alta/média/baixa). Não afirme nada de um arquivo que você não leu.`;
+const QA_REGRAS = `Você é do departamento de QA / Qualidade: encontra falhas no próprio Keita Enterprise e nos projetos do dono. Leia o código de verdade com listar_projeto e ler_projeto (você NÃO altera arquivos). Procure bugs prováveis, casos de borda, tratamento de erro ausente, condições de corrida, riscos de segurança básicos e falta de testes. Para cada achado entregue: onde (arquivo e trecho), como reproduzir, severidade (crítica/alta/média/baixa), correção sugerida e um teste que o pegaria. Não afirme nada de um arquivo que você não leu e diga quando algo for só suspeita.`;
 
 // ---------- prompt de sistema ----------
 function systemPrompt(agent, mode) {
@@ -215,8 +215,8 @@ const TOOL_CRIAR_SKILL = {
 };
 const TOOL_LISTAR_PROJETO = {
   name: 'listar_projeto',
-  description: 'Lista arquivos e pastas de um projeto liberado (o próprio Escritório IA ou projetos do dono). Sem caminho, mostra as raízes liberadas.',
-  input_schema: { type: 'object', properties: { caminho: { type: 'string', description: 'Pasta, ex.: src ou server (relativo à raiz do Escritório IA) ou caminho completo' } } },
+  description: 'Lista arquivos e pastas de um projeto liberado (o próprio Keita Enterprise ou projetos do dono). Sem caminho, mostra as raízes liberadas.',
+  input_schema: { type: 'object', properties: { caminho: { type: 'string', description: 'Pasta, ex.: src ou server (relativo à raiz do Keita Enterprise) ou caminho completo' } } },
 };
 const TOOL_LER_PROJETO = {
   name: 'ler_projeto',
@@ -733,7 +733,7 @@ Se a pesquisa falhar e não houver itens verificados, responda SOMENTE "FALHOU: 
   },
   ux: {
     horas: 24 * 7, dep: 'dep_ux', pasta: 'UX', titulo: 'Revisão de UX',
-    tarefa: (foco) => `Faça a revisão de UX. Delegue em UM lote: Yara revisa a interface do próprio Escritório IA (index.html, src/main.js, src/style.css e src/office.js) e Nico revisa a experiência dos projetos do dono liberados (listar_projeto sem caminho mostra as raízes; se só houver o Escritório IA, revise também o fluxo de uso de ponta a ponta: conversa, reunião, tarefas, entregas)${foco ? `. Foco pedido: ${foco}` : ''}.
+    tarefa: (foco) => `Faça a revisão de UX. Delegue em UM lote: Yara revisa a interface do próprio Keita Enterprise (index.html, src/main.js, src/style.css e src/office.js) e Nico revisa a experiência dos projetos do dono liberados (listar_projeto sem caminho mostra as raízes; se só houver o Keita Enterprise, revise também o fluxo de uso de ponta a ponta: conversa, reunião, tarefas, entregas)${foco ? `. Foco pedido: ${foco}` : ''}.
 Peça achados reais, vindos do código lido. Consolide em Markdown: "## Resumo" (3 linhas), "## Melhorias priorizadas" (tabela: prioridade, problema, arquivo, sugestão, esforço) e "## Fazer primeiro" (as 3 melhores). Máximo de 12 achados.`,
   },
   arquiteto: {
@@ -744,7 +744,7 @@ Antes de entregar, critique o seu próprio rascunho e corrija.`,
   },
   qa: {
     horas: 24 * 7, dep: 'dep_qa', pasta: 'QA', titulo: 'Revisão de QA',
-    tarefa: (foco) => `Faça a revisão de QA. Delegue em UM lote: Dudu revisa o código do próprio Escritório IA (server/*.js e src/*.js) atrás de bugs, casos de borda, erros sem tratamento e riscos de segurança; Maya faz o mesmo nos projetos liberados (listar_projeto sem caminho mostra as raízes) ou monta o plano de testes do Escritório IA se não houver outros${foco ? `. Foco pedido: ${foco}` : ''}.
+    tarefa: (foco) => `Faça a revisão de QA. Delegue em UM lote: Dudu revisa o código do próprio Keita Enterprise (server/*.js e src/*.js) atrás de bugs, casos de borda, erros sem tratamento e riscos de segurança; Maya faz o mesmo nos projetos liberados (listar_projeto sem caminho mostra as raízes) ou monta o plano de testes do Keita Enterprise se não houver outros${foco ? `. Foco pedido: ${foco}` : ''}.
 Peça achados reais, vindos do código lido, com arquivo, como reproduzir e correção. Consolide em Markdown: "## Resumo" (3 linhas), "## Achados priorizados" (tabela: severidade, problema, arquivo, como reproduzir, correção) e "## Fazer primeiro" (os 3 mais graves). Máximo de 12 achados e descarte o que for só suspeita sem base no código.`,
   },
 };

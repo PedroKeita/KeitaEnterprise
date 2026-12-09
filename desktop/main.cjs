@@ -1,4 +1,4 @@
-// Escritório IA como aplicativo do PC (Electron).
+// Keita Enterprise como aplicativo do PC (Electron).
 // O servidor continua rodando em segundo plano (os funcionários trabalham mesmo com a janela fechada);
 // este app só abre a janela, o ícone na bandeja e liga o servidor se ele estiver parado.
 const { app, BrowserWindow, Tray, Menu, shell, nativeImage, Notification } = require('electron');
@@ -47,7 +47,7 @@ async function esperarServidor(ms = 60000) {
 }
 
 const CARREGANDO = `data:text/html;charset=utf-8,${encodeURIComponent(`<!doctype html><html><body style="margin:0;height:100vh;display:grid;place-items:center;background:#dbeafe;font-family:Segoe UI,system-ui,sans-serif;color:#1e293b">
-<div style="text-align:center"><div style="font-size:64px">🏢</div><h2 style="margin:8px 0">Escritório IA</h2><p id="m" style="color:#475569">Ligando o escritório…</p></div></body></html>`)}`;
+<div style="text-align:center"><div style="font-size:64px">🏢</div><h2 style="margin:8px 0">Keita Enterprise</h2><p id="m" style="color:#475569">Ligando o escritório…</p></div></body></html>`)}`;
 
 let win = null, tray = null, saindo = false;
 const ocultarNoX = true; // o X esconde na bandeja; para sair use o menu da bandeja
@@ -55,7 +55,7 @@ const ocultarNoX = true; // o X esconde na bandeja; para sair use o menu da band
 function criarJanela(escondida) {
   win = new BrowserWindow({
     width: 1440, height: 900, minWidth: 900, minHeight: 600,
-    title: 'Escritório IA', icon: ICON, backgroundColor: '#dbeafe', show: !escondida,
+    title: 'Keita Enterprise', icon: ICON, backgroundColor: '#dbeafe', show: !escondida,
     autoHideMenuBar: true,
     webPreferences: { contextIsolation: true, sandbox: true },
   });
@@ -84,7 +84,7 @@ function criarJanela(escondida) {
     win.hide();
     if (!app.avisouBandeja && Notification.isSupported()) {
       app.avisouBandeja = true;
-      new Notification({ title: 'Escritório IA continua trabalhando', body: 'O app ficou na bandeja, perto do relógio. Clique no ícone para abrir.', icon: ICON }).show();
+      new Notification({ title: 'Keita Enterprise continua trabalhando', body: 'O app ficou na bandeja, perto do relógio. Clique no ícone para abrir.', icon: ICON }).show();
     }
   });
 }
@@ -105,7 +105,7 @@ function reiniciarServidor() {
 
 function criarBandeja() {
   tray = new Tray(nativeImage.createFromPath(ICON).resize({ width: 16, height: 16 }));
-  tray.setToolTip('Escritório IA');
+  tray.setToolTip('Keita Enterprise');
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: 'Abrir o escritório', click: mostrar },
     { label: 'Abrir no navegador', click: () => shell.openExternal(URL) },

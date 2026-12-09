@@ -755,7 +755,7 @@ export class Office {
       fan.position.set(ax, 1.18, az);
       g.add(fan);
     }
-    const nome = label('🏢 Escritório IA', 'floor-sign roof');
+    const nome = label('🏢 Keita Enterprise', 'floor-sign roof');
     nome.position.set(P + C / 2, 7.6, P + C / 2);
     g.add(nome);
     this.world.add(g);

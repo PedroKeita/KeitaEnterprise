@@ -277,7 +277,7 @@ const WARM_PER_KEY = Number(process.env.CLAUDE_AQUECIDOS || 2); // processos pro
 const WARM_IDLE_MS = 30 * 60 * 1000; // sem uso por 30 min: fecha os processos daquele tipo
 const warm = new Map(); // "modelo|esforço" -> { ready: [proc], lastUse }
 let warmBroken = false;
-const GENERIC_SYS = 'Você é um funcionário do "Escritório IA". Cada mensagem traz um bloco [INSTRUÇÕES DO SISTEMA] ' +
+const GENERIC_SYS = 'Você é um funcionário do "Keita Enterprise". Cada mensagem traz um bloco [INSTRUÇÕES DO SISTEMA] ' +
   'que define quem você é e como agir: siga-o como se fosse o seu prompt de sistema, com prioridade máxima, ' +
   'e responda somente como o personagem indicado.';
 

@@ -1,4 +1,4 @@
-// Servidor do Escritório IA: API dos agentes + interface 3D, tudo em http://localhost:5173
+// Servidor do Keita Enterprise: API dos agentes + interface 3D, tudo em http://localhost:5173
 import express from 'express';
 import path from 'node:path';
 import fs from 'node:fs';
@@ -228,7 +228,7 @@ if (PROD && fs.existsSync('dist')) {
 }
 
 app.listen(PORT, '127.0.0.1', () => {
-  console.log(`\n🏢 Escritório IA rodando em http://localhost:${PORT}`);
+  console.log(`\n🏢 Keita Enterprise rodando em http://localhost:${PORT}`);
   iniciarRotinas();
   refreshProviders().then((p) => {
     console.log(p.ollama.online ? `💻 Ollama: ${p.ollama.models.map((m) => m.id).join(', ') || 'nenhum modelo baixado'}` : '💻 Ollama: não encontrado');
