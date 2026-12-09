@@ -158,8 +158,10 @@ export function verificarProjeto(tipo, caminho) {
         return fs.existsSync(d) ? fs.readdirSync(d).filter((f) => /\.(m?js|cjs)$/.test(f)).map((f) => path.join(d, f)) : [];
       });
       const alvo = caminho ? [resolverLeitura(caminho)] : arqs;
+      if (caminho && !/\.(m?js|cjs|json)$/i.test(caminho)) return `Sem checagem de sintaxe para ${caminho} (só .js, .mjs, .cjs e .json): nada a verificar.`;
       const erros = [];
       for (const f of alvo) {
+        if (/\.json$/i.test(f)) { try { JSON.parse(fs.readFileSync(f, 'utf8')); } catch (e) { erros.push(`${path.basename(f)}: JSON inválido: ${e.message}`); } continue; }
         const r = await rodar(process.execPath, ['--check', f], { timeoutMs: 20000 });
         if (r.code !== 0) erros.push(r.out.trim().slice(0, 400));
       }
