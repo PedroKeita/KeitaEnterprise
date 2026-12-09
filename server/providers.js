@@ -161,10 +161,10 @@ const toolDefs = (tools) => tools.map((t) => ({
 const clean = (txt) => String(txt ?? '').replace(/<think>[\s\S]*?<\/think>/g, '').trim();
 
 /** Loop de conversa com ferramentas: o modelo pede ferramentas até dar a resposta final. */
-export async function llmLoop({ agent, system, messages, tools, onTool, effort, web = false }) {
+export async function llmLoop({ agent, system, messages, tools, onTool, effort, web = false, maxTurns = MAX_TURNS }) {
   const r = await resolveModel(agent);
-  if (r.provider === 'claude') return claudeLoop({ agent, model: r.model, system, messages, tools, onTool, effort, web });
-  if (r.provider === 'copilot' || r.provider === 'agy') return cliLoop({ agent, provider: r.provider, model: r.model, system, messages, tools, onTool });
+  if (r.provider === 'claude') return claudeLoop({ agent, model: r.model, system, messages, tools, onTool, effort, web, maxTurns });
+  if (r.provider === 'copilot' || r.provider === 'agy') return cliLoop({ agent, provider: r.provider, model: r.model, system, messages, tools, onTool, maxTurns });
   let url, headers = { 'Content-Type': 'application/json' };
   if (r.provider === 'ollama') {
     url = `${OLLAMA_URL}/v1/chat/completions`;
@@ -179,7 +179,7 @@ export async function llmLoop({ agent, system, messages, tools, onTool, effort, 
   }
 
   const msgs = [{ role: 'system', content: system }, ...messages];
-  for (let turn = 0; turn < MAX_TURNS; turn++) {
+  for (let turn = 0; turn < maxTurns; turn++) {
     let res;
     const t0 = Date.now();
     console.log(`[ia] ${agent.name} → ${r.spec} (passo ${turn + 1})`);
@@ -212,12 +212,12 @@ export async function llmLoop({ agent, system, messages, tools, onTool, effort, 
       if (res.status === 429 && r.provider === 'gemini' && providers.agy.available && !agent.fallbackLocal) {
         // cota da API esgotada: tenta o Gemini do plano Google (agy) antes do modelo local
         console.log(`[ia] ${agent.name}: cota do Gemini (API) esgotada, usando o Gemini do plano Google`);
-        return llmLoop({ agent: { ...agent, model: 'agy:default', fallbackLocal: true }, system, messages, tools, onTool, effort, web });
+        return llmLoop({ agent: { ...agent, model: 'agy:default', fallbackLocal: true }, system, messages, tools, onTool, effort, web, maxTurns });
       }
       if (res.status === 429 && r.provider === 'gemini' && providers.ollama.models.length && !agent.fallbackLocal) {
         // cota do Gemini esgotada: refaz esta chamada com o modelo local em vez de falhar a tarefa
         console.log(`[ia] ${agent.name}: cota do Gemini esgotada, usando o modelo local`);
-        return llmLoop({ agent: { ...agent, model: `ollama:${process.env.OLLAMA_MODEL || providers.ollama.models[0].id}`, fallbackLocal: true }, system, messages, tools, onTool, effort, web });
+        return llmLoop({ agent: { ...agent, model: `ollama:${process.env.OLLAMA_MODEL || providers.ollama.models[0].id}`, fallbackLocal: true }, system, messages, tools, onTool, effort, web, maxTurns });
       }
       if (res.status === 429) throw new Error('Gemini: limite gratuito atingido, tente de novo em alguns minutos');
       if (res.status === 404 && r.provider === 'ollama') throw new Error(`Modelo ${r.model} não está baixado no Ollama`);
@@ -389,14 +389,14 @@ export function prewarmClaude() {
   }
 }
 
-async function claudeLoop({ agent, model, system, messages, tools, onTool, effort, web = false }) {
+async function claudeLoop({ agent, model, system, messages, tools, onTool, effort, web = false, maxTurns = MAX_TURNS }) {
   if (web) system += '\n\nVocê PODE pesquisar na internet com as ferramentas nativas WebSearch e WebFetch. Use-as para achar informação atual; confira a data e a fonte de cada fato.';
   const sysFile = path.join(CLAUDE_DIR, `sistema-${agent.id}-${Date.now()}.txt`);
   fs.mkdirSync(CLAUDE_DIR, { recursive: true });
   fs.writeFileSync(sysFile, system + protocolo(tools), 'utf8');
   const transcript = messages.map((m) => `[${m.role === 'user' ? 'MENSAGEM PARA VOCÊ' : 'VOCÊ'}]\n${m.content}`);
   try {
-    for (let turn = 0; turn < MAX_TURNS; turn++) {
+    for (let turn = 0; turn < maxTurns; turn++) {
       const t0 = Date.now();
       console.log(`[ia] ${agent.name} → claude:${model} (passo ${turn + 1})`);
       const prompt = transcript.join('\n\n') + `\n\n[Responda agora como ${agent.name}.]`;
@@ -523,10 +523,10 @@ async function checkCli(provider) {
   }
 }
 
-async function cliLoop({ agent, provider, model, system, messages, tools, onTool }) {
+async function cliLoop({ agent, provider, model, system, messages, tools, onTool, maxTurns = MAX_TURNS }) {
   const instr = `${system}${protocolo(tools)}\n\nVocê NÃO deve usar ferramentas próprias (arquivos, terminal, web): use somente o bloco acao do escritório, se houver, ou responda em texto.`;
   const transcript = messages.map((m) => `[${m.role === 'user' ? 'MENSAGEM PARA VOCÊ' : 'VOCÊ'}]\n${m.content}`);
-  for (let turn = 0; turn < MAX_TURNS; turn++) {
+  for (let turn = 0; turn < maxTurns; turn++) {
     const t0 = Date.now();
     console.log(`[ia] ${agent.name} → ${provider}:${model} (passo ${turn + 1})`);
     const prompt = `[INSTRUÇÕES DO SISTEMA]\n${instr}\n[FIM DAS INSTRUÇÕES DO SISTEMA]\n\n${transcript.join('\n\n')}\n\n[Responda agora como ${agent.name}.]`;

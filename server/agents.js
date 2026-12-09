@@ -13,7 +13,8 @@ import {
 } from './store.js';
 import { resolveModel, llmLoop } from './providers.js';
 import { seedSkills, readSkill, writeSkill, skillsResumo } from './skills.js';
-import { listarProjeto, lerProjeto, raizesProjetos } from './projetos.js';
+import { listarProjeto, lerProjeto, buscarProjeto, raizesProjetos } from './projetos.js';
+import { escreverArquivo, editarArquivo, verificarProjeto, podeEscrever } from './codigo.js';
 
 const MAX_DEPTH = 4; // diretora → chefe → braço → agente
 
@@ -83,6 +84,13 @@ const ROLE_RULES = {
 const LEITORES = ['dep_ux', 'dep_qa', 'dep_arquitetura']; // quem pode ler o código dos projetos (somente leitura)
 
 const ARQ_REGRAS = `Você é do departamento de Arquitetura: planeja ANTES de qualquer obra. Leia o código e as especificações de verdade com listar_projeto e ler_projeto (você NÃO altera arquivos) e planeje em cima do que existe, citando arquivos, funções e constantes reais. Não invente funções. Divida o trabalho em etapas pequenas, cada uma com critério de aceite que dê para testar, aponte riscos e diga o que ainda precisa ser decidido pelo dono. Desconfie do seu primeiro rascunho: revise antes de entregar.`;
+const ESC_REGRAS = `Você PODE escrever código (escrever_arquivo, editar_arquivo) e verificá-lo (verificar_projeto). Como trabalhar:
+- Antes de mexer, leia o arquivo de verdade (ler_projeto; em arquivo grande use de/ate) e ache o ponto exato com buscar_projeto. Nunca invente nomes de funções ou arquivos.
+- Faça mudanças pequenas e focadas, uma etapa por vez. Prefira editar_arquivo (troca um trecho) a reescrever o arquivo inteiro. Mantenha o estilo do código vizinho.
+- Depois de cada etapa rode verificar_projeto: "sintaxe" sempre; "build" se mexeu em src/ ou index.html; "testes" se houver testes. Se falhar, conserte antes de seguir. Se não conseguir, diga claramente o que ficou quebrado.
+- Cada gravação vira um commit "agente: ..." e o dono pode reverter. Você não mexe em segredos, dados, dependências (package.json), scripts de instalação, desktop/ nem nos arquivos de segurança.
+- Mudanças em server/ só valem depois do dono reiniciar o app: diga isso no relatório. No relatório final liste: arquivos alterados, o que mudou, o resultado das verificações e o que ficou pendente. Sem inventar: só relate o que as ferramentas confirmaram.
+- Mesmo sendo chefe, neste departamento você implementa pessoalmente as partes difíceis; delegue só tarefas pequenas, bem especificadas e fáceis de verificar.`;
 const UX_REGRAS = `Você é do departamento de UX / Design: melhora a experiência de uso do próprio Keita Enterprise e dos projetos do dono. Leia o código de verdade com listar_projeto e ler_projeto (você NÃO altera arquivos). Avalie fluxos, clareza de textos, acessibilidade, consistência visual, feedback ao usuário e estados de erro/carregamento. Para cada achado entregue: o problema, onde está (arquivo), por que importa, a sugestão concreta, esforço (P/M/G) e prioridade (alta/média/baixa). Não afirme nada de um arquivo que você não leu.`;
 const QA_REGRAS = `Você é do departamento de QA / Qualidade: encontra falhas no próprio Keita Enterprise e nos projetos do dono. Leia o código de verdade com listar_projeto e ler_projeto (você NÃO altera arquivos). Procure bugs prováveis, casos de borda, tratamento de erro ausente, condições de corrida, riscos de segurança básicos e falta de testes. Para cada achado entregue: onde (arquivo e trecho), como reproduzir, severidade (crítica/alta/média/baixa), correção sugerida e um teste que o pegaria. Não afirme nada de um arquivo que você não leu e diga quando algo for só suspeita.`;
 
@@ -142,7 +150,7 @@ Regras gerais:
 - Entregue resultados concretos (planos, listas, textos prontos), não promessas.
 - Documentos que valem guardar: use salvar_entrega.
 - Você pode consultar a documentação do dono no Obsidian com buscar_docs e ler_doc.
-- Antes de fazer algo que parece com uma skill da lista, leia a skill com ler_skill e siga os passos.${isPesquisa ? '\n- Você é do departamento de Pesquisa e pode pesquisar na internet (WebSearch/WebFetch). Cubra o geral e o específico, sempre com data e fonte, separe fato confirmado de boato e NUNCA invente. Ao final, diga o que isso significa na prática para o dono e o que você INDICA que ele faça (estudar, testar, adotar ou ignorar).' : ''}${isUx ? '\n- ' + UX_REGRAS : ''}${isQa ? '\n- ' + QA_REGRAS : ''}${isArq ? '\n- ' + ARQ_REGRAS : ''}${isDocs ? '\n- Você é do departamento de Documentação: pode criar notas novas no Obsidian com criar_doc (ficam na pasta "Escritório IA" do cofre) e novas skills com criar_skill (procedimentos curtos em passos numerados).' : ''}
+- Antes de fazer algo que parece com uma skill da lista, leia a skill com ler_skill e siga os passos.${isPesquisa ? '\n- Você é do departamento de Pesquisa e pode pesquisar na internet (WebSearch/WebFetch). Cubra o geral e o específico, sempre com data e fonte, separe fato confirmado de boato e NUNCA invente. Ao final, diga o que isso significa na prática para o dono e o que você INDICA que ele faça (estudar, testar, adotar ou ignorar).' : ''}${isUx ? '\n- ' + UX_REGRAS : ''}${isQa ? '\n- ' + QA_REGRAS : ''}${isArq ? '\n- ' + ARQ_REGRAS : ''}${podeEscrever(agent) ? '\n- ' + ESC_REGRAS : ''}${isDocs ? '\n- Você é do departamento de Documentação: pode criar notas novas no Obsidian com criar_doc (ficam na pasta "Escritório IA" do cofre) e novas skills com criar_skill (procedimentos curtos em passos numerados).' : ''}
 ${mode === 'chat'
     ? `- Você está conversando com o dono. Se ele pedir um trabalho de verdade, use criar_tarefa (para você${subs.length ? ' ou alguém da sua equipe' : ''}) e avise que a tarefa foi criada. Se a mensagem do dono parecer responder a perguntas ou pedidos que estão no resultado das suas tarefas recentes (ex.: 'Rafa, 30%, sim'), trate como a resposta a elas e continue o trabalho (delegue ou crie a tarefa), sem pedir contexto de novo.`
     : '- Você está executando uma tarefa. Sua resposta final (sem ferramentas) é o resultado entregue a quem pediu.'}`;
@@ -169,7 +177,27 @@ const TOOL_LISTAR = {
 const TOOL_LER = {
   name: 'ler_entrega',
   description: 'Lê um documento salvo, pelo caminho retornado em listar_entregas.',
-  input_schema: { type: 'object', properties: { caminho: { type: 'string' } }, required: ['caminho'] },
+  input_schema: { type: 'object', properties: { caminho: { type: 'string' }, de: { type: 'number', description: 'Primeira linha a mostrar (opcional; use em arquivos grandes)' }, ate: { type: 'number', description: 'Última linha a mostrar (opcional)' } }, required: ['caminho'] },
+};
+const TOOL_BUSCAR_PROJETO = {
+  name: 'buscar_projeto',
+  description: 'Procura um texto (função, variável, trecho) nos arquivos de código e devolve arquivo:linha. Use antes de editar, para achar onde mexer.',
+  input_schema: { type: 'object', properties: { texto: { type: 'string' }, caminho: { type: 'string', description: 'Pasta ou arquivo (opcional; padrão: o projeto todo)' } }, required: ['texto'] },
+};
+const TOOL_ESCREVER = {
+  name: 'escrever_arquivo',
+  description: 'Cria um arquivo novo ou substitui um inteiro (código, CSS, HTML, MD, JSON). O código é checado antes de salvar e a mudança vira um commit que o dono pode reverter. Para mudar só um trecho, prefira editar_arquivo.',
+  input_schema: { type: 'object', properties: { caminho: { type: 'string', description: 'Ex.: src/campus.js' }, conteudo: { type: 'string', description: 'Conteúdo COMPLETO do arquivo' }, motivo: { type: 'string', description: 'Uma frase: o que e por quê' } }, required: ['caminho', 'conteudo', 'motivo'] },
+};
+const TOOL_EDITAR = {
+  name: 'editar_arquivo',
+  description: 'Troca um trecho exato de um arquivo existente por outro. O trecho_antigo deve aparecer UMA vez (copie de ler_projeto, sem os números das linhas). Checa o código antes de salvar e faz commit.',
+  input_schema: { type: 'object', properties: { caminho: { type: 'string' }, trecho_antigo: { type: 'string' }, trecho_novo: { type: 'string' }, motivo: { type: 'string', description: 'Uma frase: o que e por quê' } }, required: ['caminho', 'trecho_antigo', 'trecho_novo', 'motivo'] },
+};
+const TOOL_VERIFICAR = {
+  name: 'verificar_projeto',
+  description: 'Roda uma verificação fixa: "sintaxe" (confere os arquivos .js), "build" (monta a interface; faz as mudanças de src/ aparecerem) ou "testes" (node --test). Use depois de editar.',
+  input_schema: { type: 'object', properties: { tipo: { type: 'string', enum: ['sintaxe', 'build', 'testes'] }, caminho: { type: 'string', description: 'Só para sintaxe: um arquivo específico (opcional)' } }, required: ['tipo'] },
 };
 const TOOL_DELEGAR = {
   name: 'delegar_tarefas',
@@ -253,7 +281,8 @@ const TOOL_LER_PROJETO = {
 function toolsFor(agent, mode) {
   const t = [TOOL_SALVAR, TOOL_LISTAR, TOOL_LER, TOOL_BUSCAR_DOCS, TOOL_LER_DOC, TOOL_LER_SKILL];
   if (agent.departmentId === 'dep_docs') t.push(TOOL_CRIAR_DOC, TOOL_CRIAR_SKILL);
-  if (LEITORES.includes(agent.departmentId)) t.push(TOOL_LISTAR_PROJETO, TOOL_LER_PROJETO);
+  if (LEITORES.includes(agent.departmentId) || podeEscrever(agent)) t.push(TOOL_LISTAR_PROJETO, TOOL_LER_PROJETO, TOOL_BUSCAR_PROJETO);
+  if (podeEscrever(agent)) t.push(TOOL_EDITAR, TOOL_ESCREVER, TOOL_VERIFICAR);
   if (acionaveis(agent).length) t.push(mode === 'chat' ? TOOL_CRIAR : TOOL_DELEGAR);
   else if (mode === 'chat') t.push(TOOL_CRIAR);
   return t;
@@ -448,9 +477,22 @@ async function commonTool(agent, name, input, task) {
     if (agent.departmentId !== 'dep_docs') return 'Só o departamento de Documentação cria skills.';
     return writeSkill(String(input.nome ?? 'skill'), String(input.conteudo ?? ''));
   }
-  if (name === 'listar_projeto' || name === 'ler_projeto') {
-    if (!LEITORES.includes(agent.departmentId)) return 'Só os departamentos de UX, QA e Arquitetura leem o código dos projetos.';
-    return name === 'listar_projeto' ? listarProjeto(String(input.caminho ?? '')) : lerProjeto(String(input.caminho ?? ''));
+  if (name === 'listar_projeto' || name === 'ler_projeto' || name === 'buscar_projeto') {
+    if (!LEITORES.includes(agent.departmentId) && !podeEscrever(agent)) return 'Só os departamentos de UX, QA, Arquitetura e quem escreve código leem o código dos projetos.';
+    if (name === 'listar_projeto') return listarProjeto(String(input.caminho ?? ''));
+    if (name === 'buscar_projeto') return buscarProjeto(String(input.texto ?? ''), String(input.caminho ?? ''));
+    return lerProjeto(String(input.caminho ?? ''), input.de, input.ate);
+  }
+  if (name === 'escrever_arquivo' || name === 'editar_arquivo' || name === 'verificar_projeto') {
+    if (!podeEscrever(agent)) return 'Seu departamento não tem permissão para escrever código.';
+    try {
+      if (name === 'verificar_projeto') return await verificarProjeto(String(input.tipo ?? ''), input.caminho ? String(input.caminho) : '');
+      const r = name === 'escrever_arquivo'
+        ? await escreverArquivo(agent, input.caminho, input.conteudo, input.motivo)
+        : await editarArquivo(agent, input.caminho, input.trecho_antigo, input.trecho_novo, input.motivo);
+      if (task) { log(task, `${r.existia ? 'Alterou' : 'Criou'} ${r.rel}`); changed(); }
+      return `${r.existia ? 'Alterado' : 'Criado'} ${r.rel} (${r.linhas} linhas, ${r.git}).${r.aviso ? ' ' + r.aviso : ''}`;
+    } catch (e) { return `Erro: ${e.message}`; }
   }
   if (name === 'criar_doc') {
     if (agent.departmentId !== 'dep_docs') return 'Só o departamento de Documentação pode escrever no Obsidian.';
@@ -472,7 +514,7 @@ async function realTask(task, agent, depth) {
     agent,
     system: systemPrompt(agent, 'task'),
     effort: minMs ? 'high' : ['diretora', 'chefe'].includes(rankOf(agent)) ? 'medium' : 'low',
-    web: agent.departmentId === 'dep_pesquisa',
+    web: agent.departmentId === 'dep_pesquisa', maxTurns: podeEscrever(agent) ? 60 : undefined,
     messages,
     tools: toolsFor(agent, 'task'),
     onTool,
@@ -537,7 +579,7 @@ export async function chat(agentId, text, { falado = false } = {}) {
         agent,
         system: systemPrompt(agent, 'chat'),
         effort: 'low', // conversa: resposta rápida
-        web: agent.departmentId === 'dep_pesquisa',
+        web: agent.departmentId === 'dep_pesquisa', maxTurns: podeEscrever(agent) ? 60 : undefined,
         messages,
         tools: toolsFor(agent, 'chat'),
         onTool: async (name, input) => {

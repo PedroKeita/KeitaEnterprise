@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import { spawn } from 'node:child_process';
 import { state, changed, bus, publicState, id, findAgent, findDept, findRoom, RANKS } from './store.js';
 import { chat, createTask, runTask, listDeliverables, readDeliverable, iniciarReuniao, encerrarReuniao, falarNaReuniao, atualizarRadar, radarInfo, rodarRotina, rotinasInfo, iniciarRotinas } from './agents.js';
+import { mudancasDeAgentes, reverterMudanca, escritoresCodigo } from './codigo.js';
 import { providers, refreshProviders, modelOptions, resolveModel, transcribe, testarCerebro } from './providers.js';
 
 const PORT = Number(process.env.PORT) || 5173;
@@ -29,6 +30,10 @@ const segundos = (v) => Math.min(600, Math.max(0, Math.round(Number(v) || 0)));
 api.get('/state', (req, res) => res.json(publicState()));
 
 // Cérebros disponíveis (modelos locais do Ollama e do Gemini)
+api.get('/codigo/mudancas', async (req, res) => res.json({ escritores: escritoresCodigo(), mudancas: await mudancasDeAgentes(30) }));
+api.post('/codigo/reverter', async (req, res) => {
+  try { res.json({ ok: true, resultado: await reverterMudanca(String(req.body?.hash ?? '')) }); } catch (e) { res.status(400).json({ ok: false, erro: e.message }); }
+});
 api.post('/cerebro/testar', async (req, res) => {
   try { res.json(await testarCerebro(modeloValido(req.body?.spec))); } catch (e) { res.status(400).json({ ok: false, erro: e.message }); }
 });
