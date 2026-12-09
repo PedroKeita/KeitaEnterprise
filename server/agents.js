@@ -73,6 +73,9 @@ const ROLE_RULES = {
 - Se faltar informação, faça a melhor suposição razoável e diga qual foi.`,
 };
 
+const LEITORES = ['dep_ux', 'dep_qa', 'dep_arquitetura']; // quem pode ler o código dos projetos (somente leitura)
+
+const ARQ_REGRAS = `Você é do departamento de Arquitetura: planeja ANTES de qualquer obra. Leia o código e as especificações de verdade com listar_projeto e ler_projeto (você NÃO altera arquivos) e planeje em cima do que existe, citando arquivos, funções e constantes reais. Não invente funções. Divida o trabalho em etapas pequenas, cada uma com critério de aceite que dê para testar, aponte riscos e diga o que ainda precisa ser decidido pelo dono. Desconfie do seu primeiro rascunho: revise antes de entregar.`;
 const UX_REGRAS = `Você é do departamento de UX / Design: melhora a experiência de uso do próprio Escritório IA e dos projetos do dono. Leia o código de verdade com listar_projeto e ler_projeto (você NÃO altera arquivos). Avalie fluxos, clareza de textos, acessibilidade, consistência visual, feedback ao usuário e estados de erro/carregamento. Para cada achado entregue: o problema, onde está (arquivo), por que importa, a sugestão concreta, esforço (P/M/G) e prioridade (alta/média/baixa). Não afirme nada de um arquivo que você não leu.`;
 const QA_REGRAS = `Você é do departamento de QA / Qualidade: encontra falhas no próprio Escritório IA e nos projetos do dono. Leia o código de verdade com listar_projeto e ler_projeto (você NÃO altera arquivos). Procure bugs prováveis, casos de borda, tratamento de erro ausente, condições de corrida, riscos de segurança básicos e falta de testes. Para cada achado entregue: onde (arquivo e trecho), como reproduzir, severidade (crítica/alta/média/baixa), correção sugerida e um teste que o pegaria. Não afirme nada de um arquivo que você não leu e diga quando algo for só suspeita.`;
 
@@ -89,6 +92,7 @@ function systemPrompt(agent, mode) {
   const isPesquisa = agent.departmentId === 'dep_pesquisa';
   const isUx = agent.departmentId === 'dep_ux';
   const isQa = agent.departmentId === 'dep_qa';
+  const isArq = agent.departmentId === 'dep_arquitetura';
   return `Você é ${agent.name}, ${agent.role} na "empresa" pessoal de ${state.settings.ownerName}.
 Essa "empresa" organiza a vida dele em departamentos e salas, e os funcionários são agentes de IA como você.
 
@@ -100,7 +104,7 @@ Sua personalidade: ${agent.personality}
 Hoje é ${hoje}.
 ${chefe ? `Você responde a: ${chefe.name} (${chefe.role}).` : ''}
 
-${ROLE_RULES[rankOf(agent)]}
+${ROLE_RULES[subs.length ? rankOf(agent) : 'agente']}
 ${ataReuniao()}
 ${skillsResumo()}
 ${radarTexto()}
@@ -112,7 +116,7 @@ Regras gerais:
 - Entregue resultados concretos (planos, listas, textos prontos), não promessas.
 - Documentos que valem guardar: use salvar_entrega.
 - Você pode consultar a documentação do dono no Obsidian com buscar_docs e ler_doc.
-- Antes de fazer algo que parece com uma skill da lista, leia a skill com ler_skill e siga os passos.${isPesquisa ? '\n- Você é do departamento de Pesquisa e pode pesquisar na internet (WebSearch/WebFetch). Cubra o geral e o específico, sempre com data e fonte, separe fato confirmado de boato e NUNCA invente. Ao final, diga o que isso significa na prática para o dono e o que você INDICA que ele faça (estudar, testar, adotar ou ignorar).' : ''}${isUx ? '\n- ' + UX_REGRAS : ''}${isQa ? '\n- ' + QA_REGRAS : ''}${isDocs ? '\n- Você é do departamento de Documentação: pode criar notas novas no Obsidian com criar_doc (ficam na pasta "Escritório IA" do cofre) e novas skills com criar_skill (procedimentos curtos em passos numerados).' : ''}
+- Antes de fazer algo que parece com uma skill da lista, leia a skill com ler_skill e siga os passos.${isPesquisa ? '\n- Você é do departamento de Pesquisa e pode pesquisar na internet (WebSearch/WebFetch). Cubra o geral e o específico, sempre com data e fonte, separe fato confirmado de boato e NUNCA invente. Ao final, diga o que isso significa na prática para o dono e o que você INDICA que ele faça (estudar, testar, adotar ou ignorar).' : ''}${isUx ? '\n- ' + UX_REGRAS : ''}${isQa ? '\n- ' + QA_REGRAS : ''}${isArq ? '\n- ' + ARQ_REGRAS : ''}${isDocs ? '\n- Você é do departamento de Documentação: pode criar notas novas no Obsidian com criar_doc (ficam na pasta "Escritório IA" do cofre) e novas skills com criar_skill (procedimentos curtos em passos numerados).' : ''}
 ${mode === 'chat'
     ? `- Você está conversando com o dono. Se ele pedir um trabalho de verdade, use criar_tarefa (para você${subs.length ? ' ou alguém da sua equipe' : ''}) e avise que a tarefa foi criada.`
     : '- Você está executando uma tarefa. Sua resposta final (sem ferramentas) é o resultado entregue a quem pediu.'}`;
@@ -223,7 +227,7 @@ const TOOL_LER_PROJETO = {
 function toolsFor(agent, mode) {
   const t = [TOOL_SALVAR, TOOL_LISTAR, TOOL_LER, TOOL_BUSCAR_DOCS, TOOL_LER_DOC, TOOL_LER_SKILL];
   if (agent.departmentId === 'dep_docs') t.push(TOOL_CRIAR_DOC, TOOL_CRIAR_SKILL);
-  if (['dep_ux', 'dep_qa'].includes(agent.departmentId)) t.push(TOOL_LISTAR_PROJETO, TOOL_LER_PROJETO);
+  if (LEITORES.includes(agent.departmentId)) t.push(TOOL_LISTAR_PROJETO, TOOL_LER_PROJETO);
   if (subordinates(agent).length) t.push(mode === 'chat' ? TOOL_CRIAR : TOOL_DELEGAR);
   else if (mode === 'chat') t.push(TOOL_CRIAR);
   return t;
@@ -419,7 +423,7 @@ async function commonTool(agent, name, input, task) {
     return writeSkill(String(input.nome ?? 'skill'), String(input.conteudo ?? ''));
   }
   if (name === 'listar_projeto' || name === 'ler_projeto') {
-    if (!['dep_ux', 'dep_qa'].includes(agent.departmentId)) return 'Só os departamentos de UX e QA leem o código dos projetos.';
+    if (!LEITORES.includes(agent.departmentId)) return 'Só os departamentos de UX, QA e Arquitetura leem o código dos projetos.';
     return name === 'listar_projeto' ? listarProjeto(String(input.caminho ?? '')) : lerProjeto(String(input.caminho ?? ''));
   }
   if (name === 'criar_doc') {
@@ -432,18 +436,56 @@ async function commonTool(agent, name, input, task) {
 async function realTask(task, agent, depth) {
   const quem = task.createdBy === 'dono' ? state.settings.ownerName : findAgent(task.createdBy)?.name ?? 'alguém';
   const messages = [{ role: 'user', content: `Nova tarefa (de ${quem}):\n\n# ${task.title}\n\n${task.description || ''}` }];
-  return llmLoop({
+  const t0 = Date.now();
+  const minMs = Math.max(0, Number(agent.pensarMin) || 0) * 1000;
+  const onTool = async (name, input) => {
+    if (name === 'delegar_tarefas') return delegateBatch(task, agent, depth, input.tarefas);
+    return (await commonTool(agent, name, input, task)) ?? 'Ferramenta desconhecida';
+  };
+  const resultado = await llmLoop({
     agent,
     system: systemPrompt(agent, 'task'),
-    effort: ['diretora', 'chefe'].includes(rankOf(agent)) ? 'medium' : 'low',
+    effort: minMs ? 'high' : ['diretora', 'chefe'].includes(rankOf(agent)) ? 'medium' : 'low',
     web: agent.departmentId === 'dep_pesquisa',
     messages,
     tools: toolsFor(agent, 'task'),
-    onTool: async (name, input) => {
-      if (name === 'delegar_tarefas') return delegateBatch(task, agent, depth, input.tarefas);
-      return (await commonTool(agent, name, input, task)) ?? 'Ferramenta desconhecida';
-    },
+    onTool,
   });
+  return minMs ? refletir({ agent, task, pedido: messages[0].content, resultado, t0, minMs }) : resultado;
+}
+
+// ---------- TEMPO MÍNIMO PARA PENSAR ----------
+// Agentes com "pensarMin" (segundos) não entregam na primeira resposta: revisam o próprio rascunho
+// (crítica + versão melhor, até 2 vezes) e, se ainda não deu o tempo mínimo, esperam o resto antes de entregar.
+const MAX_REFLEXOES = 2;
+async function refletir({ agent, task, pedido, resultado, t0, minMs }) {
+  let atual = resultado;
+  const tools = toolsFor(agent, 'task').filter((t) => t.name !== 'delegar_tarefas');
+  const onTool = async (name, input) => (await commonTool(agent, name, input, task)) ?? 'Ferramenta desconhecida';
+  for (let i = 1; i <= MAX_REFLEXOES && Date.now() - t0 < minMs; i++) {
+    log(task, `Reflexão ${i}: ${agent.name} está revisando o próprio rascunho`);
+    emit({ type: 'speech', agentId: agent.id, text: i === 1 ? 'Deixa eu revisar com calma…' : 'Só mais uma revisão…' });
+    try {
+      const revisada = await llmLoop({
+        agent,
+        system: systemPrompt(agent, 'task'),
+        effort: 'high',
+        messages: [{ role: 'user', content: `Tarefa original:\n${pedido}\n\nSeu rascunho atual:\n${atual}\n\nAgora revise como um crítico exigente: o que está vago, errado, faltando ou sem base no que você leu? Confira de verdade (leia arquivos se precisar) e corrija. Responda SOMENTE com a versão final melhorada e completa, sem comentar a revisão.` }],
+        tools,
+        onTool,
+      });
+      if (revisada && !/^Parei aqui/.test(revisada)) atual = revisada;
+    } catch (e) { log(task, `Reflexão ${i} falhou: ${e.message}`); break; }
+  }
+  const falta = minMs - (Date.now() - t0);
+  if (falta > 0) {
+    log(task, `Pensando mais ${Math.ceil(falta / 1000)} s antes de entregar`);
+    for (let r = falta; r > 0; r -= 15000) {
+      emit({ type: 'speech', agentId: agent.id, text: 'Pensando… 🤔' });
+      await new Promise((ok) => setTimeout(ok, Math.min(15000, r)));
+    }
+  }
+  return atual;
 }
 
 // ---------- conversa ----------
@@ -694,6 +736,12 @@ Se a pesquisa falhar e não houver itens verificados, responda SOMENTE "FALHOU: 
     tarefa: (foco) => `Faça a revisão de UX. Delegue em UM lote: Yara revisa a interface do próprio Escritório IA (index.html, src/main.js, src/style.css e src/office.js) e Nico revisa a experiência dos projetos do dono liberados (listar_projeto sem caminho mostra as raízes; se só houver o Escritório IA, revise também o fluxo de uso de ponta a ponta: conversa, reunião, tarefas, entregas)${foco ? `. Foco pedido: ${foco}` : ''}.
 Peça achados reais, vindos do código lido. Consolide em Markdown: "## Resumo" (3 linhas), "## Melhorias priorizadas" (tabela: prioridade, problema, arquivo, sugestão, esforço) e "## Fazer primeiro" (as 3 melhores). Máximo de 12 achados.`,
   },
+  arquiteto: {
+    horas: 0, manual: true, dep: 'dep_arquitetura', pasta: 'Arquitetura', titulo: 'Plano técnico do campus',
+    tarefa: (foco) => `Planeje a implementação do campus descrita em docs/campus-especificacoes.md. Leia PRIMEIRO esse arquivo e depois o código real (src/office.js por inteiro, e src/main.js, src/style.css e server/store.js onde precisar) com listar_projeto e ler_projeto. Planeje em cima do que existe: cite arquivos, funções e constantes reais, sem inventar nada.
+Entregue em Markdown: 1) "## Diagnóstico": o que no código manda hoje no layout (constantes, grade, rotas, colisores, câmera) e o que impede o campus; 2) "## Modelo de dados": como descrever edifícios, grupos e andares por dados; 3) "## Mudanças por arquivo": função por função, o que muda e por quê; 4) "## Rota entre edifícios": o algoritmo, reaproveitando corridorPath e route; 5) "## Câmera, painel e primeira pessoa"; 6) "## Etapas": pequenas, em ordem, cada uma com critério de aceite testável e o que NÃO deve quebrar; 7) "## Riscos": e como reduzi-los; 8) "## Perguntas para o dono".${foco ? ` Foco pedido: ${foco}.` : ''}
+Antes de entregar, critique o seu próprio rascunho e corrija.`,
+  },
   qa: {
     horas: 24 * 7, dep: 'dep_qa', pasta: 'QA', titulo: 'Revisão de QA',
     tarefa: (foco) => `Faça a revisão de QA. Delegue em UM lote: Dudu revisa o código do próprio Escritório IA (server/*.js e src/*.js) atrás de bugs, casos de borda, erros sem tratamento e riscos de segurança; Maya faz o mesmo nos projetos liberados (listar_projeto sem caminho mostra as raízes) ou monta o plano de testes do Escritório IA se não houver outros${foco ? `. Foco pedido: ${foco}` : ''}.
@@ -738,6 +786,7 @@ export async function iniciarRotinas() {
   if (process.env.ROTINAS_AUTO === '0' || process.env.RADAR_AUTO === '0') return;
   const verificar = async () => {
     for (const [chave, rot] of Object.entries(ROTINAS)) {
+      if (rot.manual) continue; // só roda pelo botão
       const horas = Number(process.env[`ROTINA_${chave.toUpperCase()}_HORAS`]) || rot.horas;
       const ultima = lerRotinas()[chave] ?? 0;
       if (Date.now() - ultima < horas * 3600e3 || emAndamento.size) continue; // uma rotina por vez

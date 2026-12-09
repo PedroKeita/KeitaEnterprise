@@ -18,6 +18,14 @@ const wrap = (fn) => async (req, res) => {
   try { await fn(req, res); } catch (e) { res.status(400).json({ error: e.message }); }
 };
 
+// Cérebro: só 'simulacao' ou provedor:modelo com caracteres simples (o valor vai para a linha de comando do Claude Code)
+const modeloValido = (m) => {
+  const v = String(m ?? '').trim();
+  if (v && !/^(simulacao|(ollama|gemini|claude):[A-Za-z0-9._:\-/]+)$/.test(v)) throw new Error('Cérebro inválido');
+  return v;
+};
+const segundos = (v) => Math.min(600, Math.max(0, Math.round(Number(v) || 0)));
+
 api.get('/state', (req, res) => res.json(publicState()));
 
 // Cérebros disponíveis (modelos locais do Ollama e do Gemini)
@@ -106,7 +114,7 @@ api.post('/agents', wrap((req, res) => {
   if (!name?.trim() || !role?.trim()) throw new Error('Preencha nome e cargo');
   if (!findDept(departmentId)) throw new Error('Escolha um departamento');
   if (!RANKS[rank]) throw new Error('Nível inválido');
-  const ag = { id: id('ag'), name: name.trim(), role: role.trim(), departmentId, rank, roomId: roomId || null, personality, model, status: 'livre' };
+  const ag = { id: id('ag'), name: name.trim(), role: role.trim(), departmentId, rank, roomId: roomId || null, personality, model: modeloValido(model), pensarMin: segundos(req.body.pensarMin), status: 'livre' };
   state.agents.push(ag);
   changed();
   res.json(ag);
@@ -115,6 +123,8 @@ api.patch('/agents/:id', wrap((req, res) => {
   const ag = findAgent(req.params.id);
   if (!ag) throw new Error('Funcionário não encontrado');
   for (const k of ['name', 'role', 'departmentId', 'personality', 'model', 'rank']) if (req.body[k] !== undefined) ag[k] = req.body[k];
+  if (req.body.model !== undefined) ag.model = modeloValido(req.body.model);
+  if (req.body.pensarMin !== undefined) ag.pensarMin = segundos(req.body.pensarMin);
   if (req.body.roomId !== undefined) ag.roomId = req.body.roomId || null;
   if (ag.roomId && findRoom(ag.roomId)?.departmentId !== ag.departmentId) ag.roomId = null;
   changed();

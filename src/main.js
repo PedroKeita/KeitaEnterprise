@@ -143,6 +143,11 @@ document.querySelector('.topbar nav').addEventListener('click', (e) => {
       .then((rs) => toast(rs.some((r) => r.ok) ? '🧪 Revisão de UX e QA começou: acompanhe em Tarefas' : rs[0].motivo, rs.some((r) => r.ok) ? 'ok' : 'erro'))
       .catch((err) => toast(err.message, 'erro'));
   }
+  if (a === 'arquiteto') {
+    api('/rotinas/arquiteto', { method: 'POST', body: {} })
+      .then((r) => toast(r.ok ? '🏗️ O arquiteto começou a planejar: leva alguns minutos (ele revisa o próprio plano)' : r.motivo, r.ok ? 'ok' : 'erro'))
+      .catch((err) => toast(err.message, 'erro'));
+  }
   if (a === 'new-dept') deptModal();
   if (a === 'new-agent') agentModal();
   if (a === 'tasks') toggleBoard();
@@ -665,6 +670,9 @@ function agentModal(a, presetDept, presetRoom) {
       <label class="f">Personalidade e jeito de trabalhar</label>
       <textarea name="personality" placeholder="Ex.: Calma, detalhista, sempre propõe 3 opções e recomenda uma.">${escape(a?.personality)}</textarea>
       <label class="f">Cérebro (qual IA esse funcionário usa)</label>${modelSelect(a?.model ?? '')}
+      <label class="f">Tempo mínimo para pensar nas tarefas (segundos)</label>
+      <input type="number" name="pensarMin" min="0" max="600" step="10" value="${Number(a?.pensarMin) || 0}">
+      <div class="sub" style="margin-top:4px;font-size:12px">0 = responde assim que terminar. Com tempo, o funcionário revisa o próprio rascunho (até 2 vezes) e só entrega depois do mínimo. Gasta mais da cota do cérebro dele.</div>
       <div class="sub" style="margin-top:4px;font-size:12px">Automático: Diretora e chefes usam o Claude Pro, braços direitos usam o Gemini e agentes usam a IA local (com plano B se algum estiver fora).</div>`,
     onOpen: (form) => form.departmentId.addEventListener('change', () => { form.roomId.innerHTML = roomOptions(form.departmentId.value, null); }),
     foot: `${a ? '<button type="submit" value="delete" class="danger" formnovalidate style="margin-right:auto">Demitir</button>' : ''}<button class="primary" value="save">${a ? 'Salvar' : 'Contratar'}</button>`,

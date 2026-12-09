@@ -38,6 +38,7 @@ function defaultStructure() {
       d('docs', 'Documentação', '#64748b', 'Guarda e organiza a documentação do dono no cofre do Obsidian: busca, resume e cria notas. Também mantém as skills (procedimentos) que os agentes usam.'),
       d('ux', 'UX / Design', '#a855f7', 'Melhora a experiência de uso do Escritório IA e dos projetos do dono: fluxos, textos, acessibilidade e visual. Lê o código e propõe melhorias.'),
       d('qa', 'QA / Qualidade', '#ef4444', 'Procura bugs, casos de borda, riscos e falta de testes no Escritório IA e nos projetos do dono. Lê o código e propõe correções.'),
+      d('arquitetura', 'Arquitetura', '#14b8a6', 'Planeja a arquitetura do próprio Escritório IA (como o prédio, o código e os sistemas devem ser organizados) antes de qualquer obra.'),
       d('pesquisa', 'Pesquisa', '#06b6d4', 'Pesquisa na internet as novidades de IA e tecnologia (gerais e específicas) para manter o dono e os outros agentes atualizados.'),
     ],
     rooms: [
@@ -56,6 +57,7 @@ function defaultStructure() {
       r('ux_projetos', 'ux', 'UX dos Projetos', 'Revisa a experiência dos projetos do dono.'),
       r('qa_software', 'qa', 'QA do Escritório IA', 'Procura bugs e riscos no código do próprio Escritório IA.'),
       r('qa_projetos', 'qa', 'QA dos Projetos', 'Procura bugs e monta planos de teste dos projetos do dono.'),
+      r('arq_campus', 'arquitetura', 'Projeto do Campus', 'Planos técnicos de como implementar o campus e as próximas mudanças de estrutura.'),
       r('radar_ia', 'pesquisa', 'Radar de IA', 'Novidades de IA: modelos, ferramentas, agentes, pesquisas e lançamentos.'),
       r('radar_tech', 'pesquisa', 'Radar de Tecnologia', 'Tecnologia em geral: linguagens, frameworks, mercado de software e segurança.'),
       r('radar_foco', 'pesquisa', 'Pesquisa Específica', 'Pesquisas sob demanda sobre um tema pedido pelo dono ou por outro departamento.'),
@@ -92,6 +94,7 @@ function defaultStructure() {
       a('alice', 'Alice', 'Braço direito de QA', 'qa', 'braco', 'Rigorosa. Derruba achado sem evidência e exige passo a passo para reproduzir.'),
       a('dudu', 'Dudu', 'QA do Escritório IA', 'qa', 'agente', 'Caça erro sem tratamento, casos de borda e risco de segurança no código.', 'qa_software'),
       a('maya', 'Maya', 'QA dos projetos', 'qa', 'agente', 'Monta cenários de teste e procura onde o projeto quebra primeiro.', 'qa_projetos'),
+      { ...a('heitor', 'Heitor', 'Arquiteto do campus', 'arquitetura', 'chefe', 'Metódico e crítico. Lê o que existe antes de propor, pensa em etapas pequenas e testáveis e desconfia do próprio primeiro rascunho.', 'arq_campus'), pensarMin: 120 },
       a('vera', 'Vera', 'Chefe de Pesquisa', 'pesquisa', 'chefe', 'Curiosa e cética. Só aceita o que tem fonte e data, e separa o que é hype do que importa.'),
       a('iago', 'Iago', 'Braço direito de Pesquisa', 'pesquisa', 'braco', 'Rigoroso. Confere fontes, corta repetição e entrega um resumo que dá para ler em 2 minutos.'),
       a('ines', 'Inês', 'Pesquisadora de IA', 'pesquisa', 'agente', 'Acompanha modelos, agentes e ferramentas de IA. Direta, sem exagero.', 'radar_ia'),
@@ -103,7 +106,7 @@ function defaultStructure() {
 
 function defaultState() {
   return {
-    version: 4,
+    version: 5,
     settings: {
       ownerName: 'Chefe',
       context:
@@ -136,8 +139,8 @@ function load() {
     }
     s.rooms ??= [];
     // adiciona departamentos, salas e funcionários novos da estrutura padrão (sem mexer no que já existe)
-    if ((s.version ?? 1) < 4) {
-    s.version = 4;
+    if ((s.version ?? 1) < 5) {
+    s.version = 5;
     const padrao = defaultStructure();
     for (const k of ['departments', 'rooms', 'agents']) {
       const tem = new Set(s[k].map((x) => x.id));
