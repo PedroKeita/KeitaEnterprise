@@ -249,6 +249,19 @@ export async function llmLoop({ agent, system, messages, tools, onTool, effort, 
 // O Claude Code roda sem nenhuma ferramenta própria (não mexe em arquivos do PC).
 // As ferramentas do escritório viram um protocolo simples em texto: o Claude responde com
 // um bloco ```acao {json}``` quando quer usar uma, e o escritório devolve o resultado.
+/** Acha o pedido de ferramenta na resposta: bloco ```acao, bloco ```json ou o JSON solto (o Copilot costuma responder assim). */
+function extrairAcao(texto) {
+  const t = String(texto ?? '');
+  const cercado = t.match(/```(?:acao|json)?\s*(\{[\s\S]*?\})\s*```/);
+  const candidatos = cercado ? [[cercado[1], cercado[0]]] : [];
+  const solto = t.trim();
+  if (/^\{[\s\S]*\}$/.test(solto)) candidatos.push([solto, solto]);
+  for (const [json, bloco] of candidatos) {
+    try { const a = JSON.parse(json); if (a?.ferramenta) return { acao: a, bloco }; } catch { /* não é um pedido */ }
+  }
+  return null;
+}
+
 function protocolo(tools) {
   if (!tools?.length) return '';
   return `\n\n# Ferramentas do escritório
@@ -419,14 +432,13 @@ async function claudeLoop({ agent, model, system, messages, tools, onTool, effor
         if (/limit|quota|usage/i.test(msg)) throw new Error(`Limite do plano Pro atingido: ${msg}`);
         throw new Error(`Claude: ${msg || 'erro desconhecido'}`);
       }
-      const m = texto.match(/```acao\s*([\s\S]*?)```/);
-      let acao = null;
-      if (m) { try { acao = JSON.parse(m[1]); } catch { /* bloco inválido: trata como resposta final */ } }
+      const ex = extrairAcao(texto);
+      const acao = ex?.acao;
       if (!acao?.ferramenta) return texto.replace(/```acao[\s\S]*?```/g, '').trim() || '(sem resposta)';
       console.log(`[ia] ${agent.name} usou: ${acao.ferramenta}`);
       let out;
       try { out = await onTool(acao.ferramenta, acao.args ?? {}); } catch (e) { out = `Erro: ${e.message}`; }
-      transcript.push(`[VOCÊ]\n${m[0]}`, `[RESULTADO DE ${acao.ferramenta}]\n${out}`);
+      transcript.push(`[VOCÊ]\n${ex.bloco}`, `[RESULTADO DE ${acao.ferramenta}]\n${out}`);
     }
     return 'Parei aqui porque atingi o limite de passos para esta tarefa.';
   } finally {
@@ -531,14 +543,13 @@ async function cliLoop({ agent, provider, model, system, messages, tools, onTool
       if (/limit|quota|rate|usage|premium/i.test(msg)) throw new Error(`Limite do ${CLI[provider].nome} atingido: ${msg}`);
       throw new Error(`${CLI[provider].nome}: ${msg}`);
     }
-    const m = texto.match(/```acao\s*([\s\S]*?)```/);
-    let acao = null;
-    if (m) { try { acao = JSON.parse(m[1]); } catch { /* bloco inválido: resposta final */ } }
+    const ex = extrairAcao(texto);
+    const acao = ex?.acao;
     if (!acao?.ferramenta) return texto.replace(/```acao[\s\S]*?```/g, '').trim() || '(sem resposta)';
     console.log(`[ia] ${agent.name} usou: ${acao.ferramenta}`);
     let out;
     try { out = await onTool(acao.ferramenta, acao.args ?? {}); } catch (e) { out = `Erro: ${e.message}`; }
-    transcript.push(`[VOCÊ]\n${m[0]}`, `[RESULTADO DE ${acao.ferramenta}]\n${out}`);
+    transcript.push(`[VOCÊ]\n${ex.bloco}`, `[RESULTADO DE ${acao.ferramenta}]\n${out}`);
   }
   return 'Parei aqui porque atingi o limite de passos para esta tarefa.';
 }

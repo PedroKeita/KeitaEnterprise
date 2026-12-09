@@ -44,6 +44,13 @@ export function subordinates(agent) {
   if (r === 'braco') return state.agents.filter((a) => a.departmentId === agent.departmentId && rankOf(a) === 'agente');
   return [];
 }
+/** Quem o agente pode acionar: a equipe dele e, se for chefe, os chefes dos outros departamentos (colegas). */
+export function acionaveis(agent) {
+  const base = subordinates(agent);
+  if (rankOf(agent) !== 'chefe') return base;
+  const colegas = state.agents.filter((x) => rankOf(x) === 'chefe' && x.id !== agent.id);
+  return [...base, ...colegas];
+}
 const boss = (agent) => {
   const r = rankOf(agent);
   if (r === 'diretora') return null;
@@ -101,6 +108,7 @@ function systemPrompt(agent, mode) {
   const dept = findDept(agent.departmentId);
   const room = findRoom(agent.roomId);
   const subs = subordinates(agent);
+  const acion = acionaveis(agent);
   const chefe = boss(agent);
   const hoje = new Date().toLocaleDateString('pt-BR', { weekday: 'long', day: '2-digit', month: 'long', year: 'numeric' });
   const linha = (a) => `- ${a.id} | ${a.name}: ${a.role} (${RANKS[rankOf(a)]?.label}, ${findDept(a.departmentId)?.name} / ${roomName(a)})`;
@@ -127,7 +135,7 @@ ${skillsResumo()}
 ${radarTexto()}
 ${mode === 'chat' ? tarefasRecentes(agent) : ''}
 
-${subs.length ? `Quem você pode acionar (use o id):\n${subs.map(linha).join('\n')}` : 'Você não delega: execute você mesmo.'}
+${acion.length ? `Quem você pode acionar (use o id):\n${acion.map(linha).join('\n')}${rankOf(agent) === 'chefe' ? '\nOs chefes de outros departamentos são seus colegas: se uma parte do trabalho é da área deles (ex.: revisão de QA ou de UX), crie a tarefa para eles, com objetivo, contexto e o que espera receber; eles devolvem o resultado a você.' : ''}` : 'Você não delega: execute você mesmo.'}
 
 Regras gerais:
 - Responda sempre em português do Brasil (a não ser que a tarefa peça outro idioma), de forma objetiva.
@@ -165,7 +173,7 @@ const TOOL_LER = {
 };
 const TOOL_DELEGAR = {
   name: 'delegar_tarefas',
-  description: 'Envia um lote de subtarefas para pessoas da sua equipe. Elas trabalham ao mesmo tempo e você recebe todos os resultados juntos.',
+  description: 'Envia um lote de subtarefas para pessoas da sua equipe (e, se você é chefe, para os chefes de outros departamentos). Elas trabalham ao mesmo tempo e você recebe todos os resultados juntos.',
   input_schema: {
     type: 'object',
     properties: {
@@ -246,7 +254,7 @@ function toolsFor(agent, mode) {
   const t = [TOOL_SALVAR, TOOL_LISTAR, TOOL_LER, TOOL_BUSCAR_DOCS, TOOL_LER_DOC, TOOL_LER_SKILL];
   if (agent.departmentId === 'dep_docs') t.push(TOOL_CRIAR_DOC, TOOL_CRIAR_SKILL);
   if (LEITORES.includes(agent.departmentId)) t.push(TOOL_LISTAR_PROJETO, TOOL_LER_PROJETO);
-  if (subordinates(agent).length) t.push(mode === 'chat' ? TOOL_CRIAR : TOOL_DELEGAR);
+  if (acionaveis(agent).length) t.push(mode === 'chat' ? TOOL_CRIAR : TOOL_DELEGAR);
   else if (mode === 'chat') t.push(TOOL_CRIAR);
   return t;
 }
@@ -393,7 +401,7 @@ export async function runTask(taskId, depth = 0) {
 async function delegateBatch(task, agent, depth, tarefas = []) {
   if (!Array.isArray(tarefas) || !tarefas.length) return 'Nenhuma tarefa informada.';
   if (depth >= MAX_DEPTH) return 'Limite de delegação atingido. Faça você mesmo.';
-  const allowed = new Set(subordinates(agent).map((a) => a.id));
+  const allowed = new Set(acionaveis(agent).map((a) => a.id));
   const valid = [], erros = [];
   for (const t of tarefas.slice(0, 8)) {
     const colega = findAgent(t.agente_id);
@@ -536,7 +544,7 @@ export async function chat(agentId, text, { falado = false } = {}) {
           if (name === 'criar_tarefa') {
             const alvo = findAgent(input.agente_id);
             if (!alvo) return `Não existe ninguém com id ${input.agente_id}.`;
-            if (alvo.id !== agent.id && !subordinates(agent).some((s) => s.id === alvo.id)) return `${alvo.name} não faz parte da sua equipe.`;
+            if (alvo.id !== agent.id && !acionaveis(agent).some((s) => s.id === alvo.id)) return `${alvo.name} não pode receber tarefas suas.`;
             const t = createTask({ agentId: alvo.id, title: input.titulo, description: input.descricao, createdBy: agent.id });
             if (alvo.id !== agent.id) emit({ type: 'visit', from: agent.id, to: alvo.id, text: `${alvo.name}, tarefa nova: ${t.title}` });
             setTimeout(() => runTask(t.id), alvo.id !== agent.id ? 4000 : 500);
