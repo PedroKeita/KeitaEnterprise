@@ -464,7 +464,7 @@ function textoCli(provider, out) {
   let ultimo = '';
   for (const linha of out.split('\n')) {
     let ev; try { ev = JSON.parse(linha.trim()); } catch { continue; }
-    const t = ev.response ?? ev.result ?? ev.text ?? ev.message?.content;
+    const t = ev.result?.response ?? ev.response ?? (typeof ev.result === 'string' ? ev.result : undefined) ?? ev.text ?? ev.message?.content;
     if ((ev.event ?? ev.type) === 'result' && typeof t === 'string') ultimo = t;
   }
   return (ultimo || out).trim();
@@ -551,7 +551,7 @@ export async function testarCerebro(spec) {
   try {
     if (r.provider === 'copilot' || r.provider === 'agy') {
       const res = await runCli(r.provider, r.model, 'Responda só com a palavra: ok', 3 * 60 * 1000);
-      return { ok: res.code === 0 && !!textoCli(r.provider, res.out), saida: textoCli(r.provider, res.out).slice(0, 300), erro: res.err.trim().slice(0, 400), codigo: res.code, ms: Date.now() - t0 };
+      return { ok: res.code === 0 && !!textoCli(r.provider, res.out), saida: textoCli(r.provider, res.out).slice(0, 300), erro: res.err.trim().slice(0, 400), codigo: res.code, bruto: res.out.split('\n').filter((l) => !/"init"/.test(l)).join('\n').slice(-2500), ms: Date.now() - t0 };
     }
     return { ok: false, erro: 'Esse teste é só para Copilot e Antigravity' };
   } catch (e) { return { ok: false, erro: e.message, ms: Date.now() - t0 }; }
