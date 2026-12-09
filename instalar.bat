@@ -30,12 +30,13 @@ powershell -NoProfile -ExecutionPolicy Bypass -Command "$q=[char]34; $s=(New-Obj
 if errorlevel 1 goto erro
 
 echo.
-echo  [4/4] Iniciando...
+echo  [4/4] Criando atalhos do aplicativo e iniciando...
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\criar-atalhos.ps1"
 call "%~dp0parar.bat" /quieto
 wscript "%CD%\scripts\iniciar-escondido.vbs"
 
 echo.
-echo  Pronto! O escritório abre no navegador em instantes (http://localhost:5173)
+echo  Pronto! O escritório abre como aplicativo (atalho "Escritorio IA" na Área de Trabalho)
 echo  e vai iniciar sozinho toda vez que você ligar o PC.
 echo.
 echo  Os funcionarios usam a IA local (Ollama). Para a Diretoria usar o Gemini,

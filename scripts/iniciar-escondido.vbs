@@ -1,4 +1,4 @@
-' Inicia o Escritorio IA em segundo plano (sem janela preta) e abre o navegador.
+' Inicia o Escritorio IA em segundo plano (sem janela preta) e abre o aplicativo.
 ' E este arquivo que roda quando o Windows inicia.
 Set fso = CreateObject("Scripting.FileSystemObject")
 Set sh = CreateObject("WScript.Shell")
@@ -24,6 +24,12 @@ For Each arg In WScript.Arguments
   If LCase(arg) = "/semnavegador" Then abrir = False
 Next
 If abrir Then
-  WScript.Sleep 5000
-  sh.Run "http://localhost:" & porta
+  ' abre o aplicativo do PC (o app espera o servidor ficar pronto); sem ele, cai no navegador
+  app = dir & "\node_modules\electron\dist\electron.exe"
+  If fso.FileExists(app) Then
+    sh.Run Chr(34) & app & Chr(34) & " " & Chr(34) & dir & Chr(34), 1, False
+  Else
+    WScript.Sleep 5000
+    sh.Run "http://localhost:" & porta
+  End If
 End If
