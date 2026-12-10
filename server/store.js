@@ -210,6 +210,7 @@ export function emit(ev) {
 export function publicState() {
   return {
     settings: state.settings,
+    grupos: state.grupos ?? [],
     departments: state.departments,
     rooms: state.rooms,
     agents: state.agents,
