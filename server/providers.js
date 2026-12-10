@@ -507,7 +507,7 @@ function textoCli(provider, out) {
     const t = ev.result?.response ?? ev.response ?? (typeof ev.result === 'string' ? ev.result : undefined) ?? ev.text ?? ev.message?.content;
     if ((ev.event ?? ev.type) === 'result' && typeof t === 'string') ultimo = t;
   }
-  return (ultimo || out).trim();
+  return ultimo.trim(); // nunca devolve o fluxo cru: resposta vazia vira erro/nova tentativa
 }
 
 /** Roda um comando curto (--version, models) e devolve a saída. */
@@ -554,7 +554,7 @@ async function checkCli(provider) {
 async function cliLoop({ agent, provider, model, system, messages, tools, onTool, maxTurns = MAX_TURNS }) {
   const instr = `${system}${protocolo(tools)}\n\nVocê NÃO deve usar ferramentas próprias (arquivos, terminal, web): use somente o bloco acao do escritório, se houver, ou responda em texto.`;
   const transcript = messages.map((m) => `[${m.role === 'user' ? 'MENSAGEM PARA VOCÊ' : 'VOCÊ'}]\n${m.content}`);
-  let nudges = 0;
+  let nudges = 0, vazias = 0;
   for (let turn = 0; turn < maxTurns; turn++) {
     const t0 = Date.now();
     console.log(`[ia] ${agent.name} → ${provider}:${model} (passo ${turn + 1})`);
@@ -566,6 +566,13 @@ async function cliLoop({ agent, provider, model, system, messages, tools, onTool
     }
     console.log(`[ia] ${agent.name} ← ${provider} ${res.code === 0 ? 'ok' : 'erro ' + res.code} em ${((Date.now() - t0) / 1000).toFixed(1)}s`);
     const texto = textoCli(provider, res.out);
+    if (res.code === 0 && !texto && vazias < 2) {
+      // o modelo tentou usar ferramentas nativas (negadas) e não respondeu: pede de novo, só com o protocolo
+      vazias++;
+      console.log(`[ia] ${agent.name}: resposta vazia de ${provider}, tentando de novo (${vazias}/2)`);
+      transcript.push('[SISTEMA]\nSua resposta veio vazia porque você tentou usar ferramentas próprias, que estão desligadas. Responda agora SOMENTE com o bloco acao da ferramenta do escritório que você precisa, ou com o resultado final em texto.');
+      continue;
+    }
     if (res.code !== 0 || !texto) {
       const msg = (res.err || res.out || 'sem resposta').trim().slice(0, 300);
       if (/log ?in|login|authenticat|sign in|not recognized|não reconhecido/i.test(msg)) throw new Error(`${CLI[provider].nome} não está logado: rode "${CLI[provider].cmd}" no terminal e entre na conta`);
