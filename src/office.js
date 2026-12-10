@@ -226,6 +226,68 @@ export class Office {
     } else leg(to.clone(), this.lineOf(to));
     return pts;
   }
+  /**
+   * Linha de base do campus (etapa 0): mede o custo de desenho do último quadro e grava as rotas de
+   * até `maxPares` pares fixos de salas (copa e reunião incluídas), em ordem determinística.
+   * Uso no console: copy(JSON.stringify(__office.auditarRotas(), null, 2))
+   */
+  auditarRotas(maxPares = 20) {
+    const r2 = (n) => Math.round(n * 100) / 100;
+    const ponto = (p) => [r2(p.x), r2(p.y), r2(p.z)];
+    const centro = (c) => V(c.x + this.C / 2, c.y, c.z + this.C / 2);
+    const colisores = this.colliders ?? [];
+    // segmento contra caixa (AABB) no mesmo andar; encostar na borda não conta como cruzar
+    const cruza = (p, q, c) => {
+      if (Math.abs(p.y - c.y) > 0.5 || Math.abs(q.y - c.y) > 0.5) return false;
+      let t0 = 0, t1 = 1;
+      for (const [p0, d, lo, hi] of [[p.x, q.x - p.x, c.x0, c.x1], [p.z, q.z - p.z, c.z0, c.z1]]) {
+        if (Math.abs(d) < 1e-9) {
+          if (p0 <= lo || p0 >= hi) return false;
+          continue;
+        }
+        let a = (lo - p0) / d, b = (hi - p0) / d;
+        if (a > b) [a, b] = [b, a];
+        t0 = Math.max(t0, a);
+        t1 = Math.min(t1, b);
+        if (t0 >= t1) return false;
+      }
+      return true;
+    };
+    const keys = [...this.cells.keys()].sort();
+    const pares = [];
+    const add = (a, b) => {
+      if (a === b || !this.cells.has(b) || pares.length >= maxPares) return;
+      if (!pares.some(([x, y]) => x === a && y === b)) pares.push([a, b]);
+    };
+    const meio = Math.ceil(keys.length / 2);
+    keys.forEach((k, i) => { add(k, 'copa'); add(k, keys[(i + meio) % keys.length]); add(k, 'reuniao'); });
+    const rotas = pares.map(([a, b]) => {
+      const from = centro(this.cells.get(a)), to = centro(this.cells.get(b));
+      const pts = [from, ...this.route(from, to)];
+      let comprimento = 0, trocasDeAndar = 0, segmentosCruzando = 0;
+      for (let i = 1; i < pts.length; i++) {
+        comprimento += pts[i].distanceTo(pts[i - 1]);
+        if (Math.abs(pts[i].y - pts[i - 1].y) > 0.01) trocasDeAndar++;
+        else if (colisores.some((c) => cruza(pts[i - 1], pts[i], c))) segmentosCruzando++;
+      }
+      return { de: a, para: b, comprimento: r2(comprimento), trocasDeAndar, segmentosCruzando, pontos: pts.map(ponto) };
+    });
+    let malhas = 0;
+    const materiais = new Set();
+    this.world.traverse((o) => {
+      if (!o.isMesh) return;
+      malhas++;
+      for (const m of [].concat(o.material)) materiais.add(m);
+    });
+    const { render, memory } = this.renderer.info;
+    return {
+      quando: new Date().toISOString(),
+      visao: this.fp?.on ? 'primeira-pessoa' : this.currentFloor == null ? 'geral' : `andar ${this.currentFloor}`,
+      desenho: { calls: render.calls, triangles: render.triangles, geometries: memory.geometries, textures: memory.textures, malhas, materiais: materiais.size },
+      modulo: { C: r2(this.C), P: r2(this.P), rows: this.grid?.rows, floors: this.grid?.floors, size: this.size, colisores: colisores.length },
+      rotas,
+    };
+  }
   // ---------- construção do cenário ----------
   setState(state) {
     this.state = state;
