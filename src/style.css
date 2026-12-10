@@ -228,3 +228,12 @@ button.danger { background: #fef2f2; border-color: #fecaca; color: #b91c1c; font
 button.link { background: none; border: 0; padding: 0; color: inherit; cursor: pointer; text-align: left; }
 button.link:hover b { text-decoration: underline; }
 .cerebro select { font-size: 12px; max-width: 200px; padding: 1px 4px; }
+
+/* Cotas */
+.cotas { display: grid; gap: 12px; }
+.cota { border: 1px solid #e5e7eb; border-radius: 10px; padding: 10px 12px; }
+.cota-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
+.cota-linha { margin-top: 8px; }
+.cota-rot { display: flex; justify-content: space-between; font-size: 13px; }
+.cota-barra { height: 10px; background: #f1f5f9; border-radius: 99px; overflow: hidden; margin: 4px 0; }
+.cota-barra > div { height: 100%; border-radius: 99px; transition: width .4s; }

@@ -6,7 +6,7 @@ import { spawn } from 'node:child_process';
 import { state, changed, bus, publicState, id, findAgent, findDept, findRoom, RANKS } from './store.js';
 import { chat, createTask, runTask, listDeliverables, readDeliverable, iniciarReuniao, encerrarReuniao, falarNaReuniao, atualizarRadar, radarInfo, rodarRotina, rotinasInfo, iniciarRotinas } from './agents.js';
 import { mudancasDeAgentes, reverterMudanca, escritoresCodigo } from './codigo.js';
-import { providers, refreshProviders, modelOptions, resolveModel, transcribe, testarCerebro, statusCerebros } from './providers.js';
+import { providers, refreshProviders, modelOptions, resolveModel, transcribe, testarCerebro, statusCerebros, cotas, amostrasUso } from './providers.js';
 
 const PORT = Number(process.env.PORT) || 5173;
 const PROD = process.argv.includes('--prod');
@@ -37,6 +37,15 @@ api.post('/codigo/reverter', async (req, res) => {
 api.post('/cerebro/testar', async (req, res) => {
   try { res.json(await testarCerebro(modeloValido(req.body?.spec))); } catch (e) { res.status(400).json({ ok: false, erro: e.message }); }
 });
+api.get('/cotas', (req, res) => res.json({ cotas: cotas(), orcamentos: state.settings.orcamentos ?? {} }));
+api.get('/cotas/amostras', (req, res) => res.json(amostrasUso()));
+api.put('/cotas/orcamentos', wrap((req, res) => {
+  const o = {};
+  for (const [k, v] of Object.entries(req.body ?? {})) if (/^(claude|copilot|agy):[a-z_]+$/.test(k) && Number(v) > 0) o[k] = Math.round(Number(v));
+  state.settings.orcamentos = o;
+  changed();
+  res.json({ ok: true, orcamentos: o });
+}));
 api.get('/models', async (req, res) => {
   await refreshProviders();
   const brains = {};

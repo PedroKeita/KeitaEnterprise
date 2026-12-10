@@ -183,12 +183,81 @@ function horaDeVolta(msg) {
 export function marcarLimite(provider, msg) {
   const ate = horaDeVolta(msg) ?? Date.now() + 60 * 60000;
   saude[provider] = { ...(saude[provider] ?? {}), bloqueadoAte: ate, ultimoErro: String(msg).slice(0, 200) };
+  salvarUso();
   console.log(`[ia] ${provider} sem cota até ${new Date(ate).toLocaleString('pt-BR')}`);
 }
 function marcarOk(provider) {
   const s = saude[provider] ?? {};
   saude[provider] = { ...s, bloqueadoAte: 0, ultimoOk: Date.now(), chamadas: (s.chamadas ?? 0) + 1 };
 }
+// ---------- uso e cotas (tela de Cotas) ----------
+// Cada pedido feito a um cérebro fica registrado (hora e tokens, quando a CLI informa) em data/uso-cerebros.json.
+// O Claude Code informa a porcentagem real do limite (janela de 5 h e semanal) nos eventos do modo stream-json.
+const USO_ARQ = path.resolve('data', 'uso-cerebros.json');
+let uso = { pedidos: [], limites: {}, amostras: {} };
+try { uso = { ...uso, ...JSON.parse(fs.readFileSync(USO_ARQ, 'utf8')) }; } catch { /* primeira vez */ }
+for (const [p, s] of Object.entries(uso.bloqueios ?? {})) if (s > Date.now()) saude[p] = { ...(saude[p] ?? {}), bloqueadoAte: s, ultimoErro: 'sem cota (antes de reiniciar)' };
+let salvarUsoTimer = null;
+function salvarUso() {
+  clearTimeout(salvarUsoTimer);
+  salvarUsoTimer = setTimeout(() => {
+    const limite = Date.now() - 31 * 86400000;
+    uso.pedidos = uso.pedidos.filter((x) => x.t > limite).slice(-8000);
+    uso.bloqueios = Object.fromEntries(Object.entries(saude).filter(([, s]) => s.bloqueadoAte > Date.now()).map(([p, s]) => [p, s.bloqueadoAte]));
+    try { fs.mkdirSync(path.dirname(USO_ARQ), { recursive: true }); fs.writeFileSync(USO_ARQ + '.tmp', JSON.stringify(uso)); fs.renameSync(USO_ARQ + '.tmp', USO_ARQ); } catch (e) { console.log('[ia] não salvei o uso:', e.message); }
+  }, 1500);
+}
+export function registrarUso(provider, tokens = 0) {
+  uso.pedidos.push({ p: provider, t: Date.now(), k: Math.round(Number(tokens) || 0) });
+  salvarUso();
+}
+/** Guarda o que o provedor disse sobre o limite (porcentagem usada e quando volta). */
+const emMs = (v) => (v == null ? null : typeof v === 'number' ? (v < 1e12 ? v * 1000 : v) : Date.parse(v) || null);
+function registrarLimite(provider, ev) {
+  const info0 = ev.rate_limit_info ?? ev.rateLimitInfo ?? ev.rate_limits ?? ev;
+  // o Claude Code manda as janelas em unifiedWindows: { five_hour: { utilization: 0.33, resetsAt }, seven_day: {...} }
+  const info = info0?.unifiedWindows ?? info0;
+  const lista = Array.isArray(info) ? info : info && typeof info === 'object' && !('utilization' in info) && !('used_percentage' in info) && !('status' in info) ? Object.entries(info).map(([k, v]) => ({ rateLimitType: k, ...v })) : [info];
+  for (const i of lista) {
+    if (!i || typeof i !== 'object') continue;
+    const tipo = i.rateLimitType ?? i.type ?? i.window ?? 'geral';
+    let pct = i.used_percentage ?? i.usedPercentage ?? i.utilization ?? null;
+    if (pct != null && i.utilization != null && i.utilization <= 1) pct *= 100;
+    uso.limites[provider] ??= {};
+    uso.limites[provider][tipo] = { pct: pct == null ? null : Math.round(pct), volta: emMs(i.resets_at ?? i.resetsAt ?? i.reset_at), status: i.status ?? null, em: Date.now() };
+  }
+  uso.amostras[provider + ':limite'] = JSON.stringify(ev).slice(0, 600);
+  salvarUso();
+}
+/** Para descobrir o formato de cada CLI: guarda um exemplo de cada tipo de evento. */
+function amostra(provider, ev) {
+  const k = `${provider}:${ev.type ?? ev.event ?? '?'}`;
+  if (!uso.amostras[k]) { uso.amostras[k] = JSON.stringify(ev).slice(0, 600); salvarUso(); }
+}
+const JANELAS = { claude: [['five_hour', '5 horas', 5 * 3600000], ['seven_day', 'Semana', 7 * 86400000]], agy: [['semana', 'Semana', 7 * 86400000]], copilot: [['mes', 'Mês', 30 * 86400000]] };
+/** Dados da tela de Cotas. Porcentagem real quando o provedor informa; senão, o uso medido pelo app contra o orçamento definido por você. */
+export function cotas() {
+  const orc = state.settings.orcamentos ?? {};
+  return ['claude', 'copilot', 'agy'].map((id) => {
+    const bloq = semCota(id) ? saude[id].bloqueadoAte : null;
+    const janelas = (JANELAS[id] ?? []).map(([tipo, nome, dur]) => {
+      const desde = Date.now() - dur;
+      const pedidos = uso.pedidos.filter((x) => x.p === id && x.t > desde);
+      const real = uso.limites[id]?.[tipo];
+      const realValido = real && real.pct != null && (!real.volta || real.volta > Date.now());
+      const limite = Number(orc[`${id}:${tipo}`]) || null;
+      let pct = null, fonte = 'sem dado';
+      if (realValido) { pct = real.pct; fonte = 'informado pelo provedor'; }
+      else if (limite) { pct = Math.round((pedidos.length / limite) * 100); fonte = `estimado: ${pedidos.length} de ${limite} pedidos`; }
+      if (bloq) { pct = 100; fonte = 'cota esgotada'; }
+      return { tipo, nome, pct: pct == null ? null : Math.min(100, pct), fonte, pedidos: pedidos.length, tokens: pedidos.reduce((s, x) => s + x.k, 0),
+        volta: bloq ?? (realValido ? real.volta : null), limite };
+    });
+    return { id, nome: NOMES[id], instalado: !!providers[id].available, estado: !providers[id].available ? 'desligado' : bloq ? 'sem_cota' : 'ok', janelas };
+  });
+}
+export function amostrasUso() { return { limites: uso.limites, amostras: uso.amostras }; }
+
 export function semCota(provider) { return (saude[provider]?.bloqueadoAte ?? 0) > Date.now(); }
 const NOMES = { claude: 'Claude', copilot: 'Copilot', agy: 'Antigravity', gemini: 'Gemini (API)', ollama: 'Local' };
 function disponivel(p) {
@@ -438,6 +507,8 @@ function spawnWarm(model, effort) {
       proc.buf = proc.buf.slice(i + 1);
       if (!line) continue;
       let ev; try { ev = JSON.parse(line); } catch { continue; }
+      if (ev.type === 'rate_limit_event' || ev.rate_limit_info) registrarLimite('claude', ev);
+      else if (ev.type !== 'assistant' && ev.type !== 'user') amostra('claude', ev);
       if (ev.type === 'result' && proc.waiter) { proc.waiter.resolve(ev); proc.waiter = null; }
     }
   });
@@ -543,6 +614,7 @@ async function claudeLoop({ agent, model, system, messages, tools, onTool, effor
       let data = null;
       try { data = JSON.parse(res.out.trim().split('\n').pop()); } catch { /* não veio JSON */ }
       const texto = (data?.result ?? '').toString();
+      if (res.code === 0 && data && !data.is_error) { const u = data.usage ?? {}; registrarUso('claude', (u.input_tokens ?? 0) + (u.output_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0)); }
       console.log(`[ia] ${agent.name} ← claude ${res.code === 0 ? 'ok' : 'erro ' + res.code} em ${((Date.now() - t0) / 1000).toFixed(1)}s`);
       if (res.code !== 0 || !data || data.is_error) {
         const msg = (texto || res.err || res.out).trim().slice(0, 300);
@@ -660,6 +732,8 @@ async function cliLoop({ agent, provider, model, system, messages, tools, onTool
     }
     console.log(`[ia] ${agent.name} ← ${provider} ${res.code === 0 ? 'ok' : 'erro ' + res.code} em ${((Date.now() - t0) / 1000).toFixed(1)}s`);
     const texto = textoCli(provider, res.out);
+    for (const l of res.out.split('\n')) { let ev; try { ev = JSON.parse(l.trim()); } catch { continue; } if (ev.rate_limit_info || ev.quota || ev.usage) amostra(provider, ev); }
+    if (res.code === 0 && texto) registrarUso(provider, 0);
     if (res.code === 0 && !texto && vazias < 2) {
       // o modelo tentou usar ferramentas nativas (negadas) e não respondeu: pede de novo, só com o protocolo
       vazias++;
