@@ -17,7 +17,7 @@ let pendingChat = new Set();
 const api = async (url, opts = {}) => {
   const res = await fetch('/api' + url, {
     method: opts.method || 'GET',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', 'X-Keita': '1' },
     body: opts.body ? JSON.stringify(opts.body) : undefined,
   });
   const ct = res.headers.get('content-type') || '';
@@ -89,14 +89,15 @@ $('#floors').addEventListener('click', (e) => {
 function connect() {
   const es = new EventSource('/api/events');
   es.onmessage = (m) => {
+    semConexao(false);
     const ev = JSON.parse(m.data);
-    if (ev.type === 'state') { state = ev.state; render(); }
+    if (ev.type === 'state') { state = ev.state; render(); atualizarTarefaAberta(); }
     if (ev.type === 'speech') office.speech(ev.agentId, ev.text);
     if (ev.type === 'visit') office.visit(ev.from, ev.to, ev.text);
     if (ev.type === 'toast') toast(ev.text, ev.kind);
     if (ev.type === 'reuniao') eventoReuniao(ev);
   };
-  es.onerror = () => { es.close(); setTimeout(connect, 2000); };
+  es.onerror = () => { semConexao(true); es.close(); setTimeout(connect, 2000); };
 }
 
 async function init() {
@@ -141,6 +142,7 @@ function render() {
   }
   if (!$('#board').classList.contains('hidden')) renderBoard();
   sincronizarReuniao();
+  barraReuniao();
 }
 
 // ---------- barra superior ----------
@@ -240,7 +242,9 @@ async function openAgent(id) {
   office.select(id);
   office.focus(id);
   $('#board').classList.add('hidden');
-  if (!chatCache[id]) chatCache[id] = await api(`/agents/${id}/chat`);
+  if (!chatCache[id]) {
+    try { chatCache[id] = await api(`/agents/${id}/chat`); } catch (err) { chatCache[id] = []; toast(`Não consegui carregar a conversa: ${err.message}`, 'erro'); }
+  }
   renderSidebar();
 }
 function closeSidebar() {
@@ -267,8 +271,8 @@ function renderSidebar(soft = false) {
           <div class="sub" style="font-size:12px">🏢 ${escape(d?.name)} · ${escape(room(a.roomId)?.name ?? 'Chefia')} · 📍 ${escape(ondeEsta(a))}</div>
           <div class="sub cerebro" style="font-size:12px">🧠 ${modelSelect(a.model ?? '', 'cerebro-agente')} <span title="IA em uso agora">${escape(models.brains[a.id] ?? '…')}</span></div>
         </div>
-        <button class="ghost" data-act="edit" title="Editar">✏️</button>
-        <button class="ghost" data-act="close" title="Fechar">✕</button>
+        <button class="ghost" data-act="edit" title="Editar" aria-label="Editar funcionário">✏️</button>
+        <button class="ghost" data-act="close" title="Fechar" aria-label="Fechar painel">✕</button>
       </div>
     </div>
     <div class="tabs">
@@ -292,7 +296,7 @@ function renderSidebar(soft = false) {
       <div class="panel-foot">
         <form class="chat-form">
           <textarea placeholder="Fale com ${escape(a.name)}… (Enter envia · Ctrl+M microfone)"></textarea>
-          <button type="button" class="mic${mic.on ? ' rec' : ''}" data-act="mic" title="Falar pelo microfone (Ctrl+M)">🎤</button>
+          <button type="button" class="mic${mic.on ? ' rec' : ''}" data-act="mic" title="Falar pelo microfone (Ctrl+M)" aria-label="Microfone (Ctrl+M)" aria-pressed="${mic.on}">🎤</button>
           <button class="primary">Enviar</button>
         </form>
         <div class="chat-tools">
@@ -329,11 +333,13 @@ function renderSidebar(soft = false) {
     $('.task-form', sb).addEventListener('submit', async (e) => {
       e.preventDefault();
       const f = new FormData(e.target);
+      const btn = e.target.querySelector('button.primary');
       try {
-        await api('/tasks', { method: 'POST', body: { agentId: a.id, title: f.get('title'), description: f.get('description'), modo: f.get('modo'), prazo: f.get('prazo'), model: f.get('model') } });
+        btn.disabled = true; btn.textContent = 'Enviando…';
+        const t = await api('/tasks', { method: 'POST', body: { agentId: a.id, title: f.get('title'), description: f.get('description'), modo: f.get('modo'), prazo: f.get('prazo'), model: f.get('model') } });
         e.target.reset();
-        toast(`Tarefa enviada para ${a.name}`);
-      } catch (err) { toast(err.message, 'erro'); }
+        toast(`Tarefa enviada para ${a.name}${rotuloModo(t)}`);
+      } catch (err) { toast(err.message, 'erro'); } finally { btn.disabled = false; btn.textContent = 'Atribuir tarefa'; }
     });
   }
 }
@@ -346,10 +352,13 @@ async function enviarMensagem(id, text, falado) {
   try {
     reply = (await api(`/agents/${id}/chat`, { method: 'POST', body: { message: text, falado } })).reply;
   } catch (err) {
-    toast(err.message, 'erro');
+    toast(`Mensagem não enviada: ${err.message}. O texto voltou para a caixa.`, 'erro');
+    // devolve o texto para você tentar de novo
+    const ta = selectedAgent === id && $('#sidebar .chat-form textarea');
+    if (ta && !ta.value.trim()) ta.value = text;
   }
   pendingChat.delete(id);
-  chatCache[id] = await api(`/agents/${id}/chat`);
+  try { chatCache[id] = await api(`/agents/${id}/chat`); } catch { chatCache[id] = chatCache[id].filter((m) => !(m.role === 'user' && m.content === text && !reply)); }
   if (selectedAgent === id) renderMsgs();
   // lê a resposta em voz alta, com a boca mexendo
   if (reply && selectedAgent === id && voz.ligada) {
@@ -364,7 +373,7 @@ async function enviarMensagem(id, text, falado) {
 // ---------- microfone ----------
 const mic = { on: false, busy: false, rec: null };
 function micUI(status = '') {
-  document.querySelectorAll('[data-act="mic"]').forEach((b) => { b.classList.toggle('rec', mic.on); b.classList.toggle('busy', mic.busy); });
+  document.querySelectorAll('[data-act="mic"]').forEach((b) => { b.setAttribute('aria-pressed', mic.on); b.classList.toggle('rec', mic.on); b.classList.toggle('busy', mic.busy); });
   document.querySelectorAll('.mic-status').forEach((st) => { st.textContent = status; });
 }
 async function iniciarMicrofone() {
@@ -391,7 +400,7 @@ async function pararMicrofone(descartar = false) {
   mic.busy = true;
   micUI('✍️ Transcrevendo…');
   try {
-    const r = await fetch('/api/transcrever', { method: 'POST', headers: { 'Content-Type': 'audio/wav' }, body: audio });
+    const r = await fetch('/api/transcrever', { method: 'POST', headers: { 'Content-Type': 'audio/wav', 'X-Keita': '1' }, body: audio });
     const j = await r.json();
     if (!r.ok) throw new Error(j.error || r.statusText);
     const texto = (j.texto || '').trim();
@@ -438,7 +447,7 @@ function sincronizarReuniao() {
 
 async function abrirReuniao() {
   if (!state.reuniao?.ativa) {
-    await api('/reuniao/iniciar', { method: 'POST' });
+    try { await api('/reuniao/iniciar', { method: 'POST' }); } catch (err) { return toast(`Não consegui começar a reunião: ${err.message}`, 'erro'); }
     toast('📣 Todo mundo foi chamado para a sala de reunião');
   }
   closeSidebar();
@@ -451,6 +460,7 @@ async function abrirReuniao() {
 function fecharPainelReuniao() {
   if (!reuniaoAberta) return;
   reuniaoAberta = false;
+  setTimeout(barraReuniao);
   pararMicrofone(true);
   $('#meeting').classList.add('hidden');
 }
@@ -517,7 +527,7 @@ function renderReuniao(soft = false) {
     <div class="panel-foot">
       <form class="chat-form">
         <textarea placeholder="Fale com a empresa… (Enter envia · Ctrl+M microfone)"></textarea>
-        <button type="button" class="mic${mic.on ? ' rec' : ''}" data-act="mic" title="Falar pelo microfone (Ctrl+M)">🎤</button>
+        <button type="button" class="mic${mic.on ? ' rec' : ''}" data-act="mic" title="Falar pelo microfone (Ctrl+M)" aria-label="Microfone (Ctrl+M)" aria-pressed="${mic.on}">🎤</button>
         <button class="primary">Falar</button>
       </form>
       <div class="chat-tools">
@@ -526,7 +536,7 @@ function renderReuniao(soft = false) {
           <option value="todos"${modo === 'todos' ? ' selected' : ''}>Respondem: todos</option>
           <option value="ninguem"${modo === 'ninguem' ? ' selected' : ''}>Só comunicar (ninguém responde)</option>
         </select>
-        <button type="button" class="ghost sub" data-act="voz">${voz.ligada ? '🔊' : '🔇'}</button>
+        <button type="button" class="ghost sub" data-act="voz" aria-label="Ler respostas em voz alta" aria-pressed="${voz.ligada}">${voz.ligada ? '🔊' : '🔇'}</button>
         <span class="mic-status sub"></span>
         <button type="button" class="danger" data-mt="encerrar">Encerrar</button>
       </div>
@@ -559,7 +569,7 @@ $('#meeting').addEventListener('click', async (e) => {
   if (mt === 'palco') office.goToMeeting(true);
   if (mt === 'encerrar') {
     if (!confirm('Encerrar a reunião? Todo mundo volta para a sua mesa (o que foi dito fica guardado como ata).')) return;
-    await api('/reuniao/encerrar', { method: 'POST' });
+    try { await api('/reuniao/encerrar', { method: 'POST' }); } catch (err) { return toast(`Não consegui encerrar: ${err.message}`, 'erro'); }
     fecharPainelReuniao();
     toast('Reunião encerrada. Todos voltando ao trabalho.');
   }
@@ -642,7 +652,12 @@ function renderBoard() {
 $('#board').addEventListener('click', async (e) => {
   const act = e.target.closest('[data-act]')?.dataset.act;
   if (act === 'close') $('#board').classList.add('hidden');
-  if (act === 'clear-done') await api('/tasks/clear-done', { method: 'POST' });
+  if (act === 'clear-done') {
+    const n = state.tasks.filter((t) => t.status === 'concluida').length;
+    if (!n) return toast('Não há tarefas concluídas para limpar');
+    if (!confirm(`Apagar ${n} tarefa(s) concluída(s)? As entregas em arquivo continuam.`)) return;
+    try { const r = await api('/tasks/clear-done', { method: 'POST' }); toast(`${r.removidas ?? n} tarefa(s) removida(s)`); } catch (err) { toast(err.message, 'erro'); }
+  }
   if (act === 'new-task') newTaskModal();
   const task = e.target.closest('[data-task]')?.dataset.task;
   if (task) taskModal(task);
@@ -651,18 +666,36 @@ $('#board').addEventListener('click', async (e) => {
 // ---------- modais ----------
 function modal({ title, body, foot = '', wide = false, onSubmit, onOpen }) {
   const root = $('#modal-root');
-  root.innerHTML = `<div class="modal-back"><form class="modal ${wide ? 'wide' : ''}">
-    <div class="modal-head"><h2>${title}</h2><button type="button" class="ghost" data-close>✕</button></div>
+  const antes = document.activeElement;
+  root.innerHTML = `<div class="modal-back"><form class="modal ${wide ? 'wide' : ''}" role="dialog" aria-modal="true" aria-labelledby="modal-titulo">
+    <div class="modal-head"><h2 id="modal-titulo">${title}</h2><button type="button" class="ghost" data-close aria-label="Fechar">✕</button></div>
     <div class="modal-body">${body}</div>
     ${foot ? `<div class="modal-foot">${foot}</div>` : ''}
   </form></div>`;
   const back = $('.modal-back', root), form = $('form', root);
-  const close = () => (root.innerHTML = '');
+  const close = () => { root.innerHTML = ''; if (antes?.isConnected) antes.focus?.(); };
+  // Tab fica dentro do modal
+  form.addEventListener('keydown', (e) => {
+    if (e.key !== 'Tab') return;
+    const focaveis = [...form.querySelectorAll('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])')].filter((el) => !el.disabled && el.offsetParent);
+    if (!focaveis.length) return;
+    const [primeiro, ultimo] = [focaveis[0], focaveis.at(-1)];
+    if (e.shiftKey && document.activeElement === primeiro) { e.preventDefault(); ultimo.focus(); } else if (!e.shiftKey && document.activeElement === ultimo) { e.preventDefault(); primeiro.focus(); }
+  });
   back.addEventListener('mousedown', (e) => { if (e.target === back) close(); });
   $('[data-close]', root).addEventListener('click', close);
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
-    try { await onSubmit?.(new FormData(form), e.submitter?.value); close(); } catch (err) { toast(err.message, 'erro'); }
+    // trava os botões enquanto envia (evita tarefa ou contratação em dobro)
+    const botoes = [...form.querySelectorAll('button[type=submit], .modal-foot button:not([type=button])')];
+    const quem = e.submitter, texto = quem?.textContent;
+    botoes.forEach((b) => (b.disabled = true));
+    if (quem) quem.textContent = 'Enviando…';
+    try { await onSubmit?.(new FormData(form), quem?.value); close(); } catch (err) {
+      if (err.message !== 'Exclusão cancelada') toast(err.message, 'erro');
+      botoes.forEach((b) => (b.disabled = false));
+      if (quem) quem.textContent = texto;
+    }
   });
   onOpen?.(form, close);
   $('input, textarea', form)?.focus();
@@ -671,7 +704,7 @@ function modal({ title, body, foot = '', wide = false, onSubmit, onOpen }) {
 addEventListener('keydown', (e) => { if (e.key === 'Escape') $('#modal-root').innerHTML = ''; });
 
 const colorPicker = (current) => `<div class="colors">${COLORS.map((c) =>
-  `<label><input type="radio" name="color" value="${c}" ${c === current ? 'checked' : ''}><span style="background:${c}"></span></label>`).join('')}</div>`;
+  `<label><input type="radio" name="color" value="${c}" aria-label="Cor ${c}" ${c === current ? 'checked' : ''}><span style="background:${c}"></span></label>`).join('')}</div>`;
 
 // Grupo = edifício do campus. O Central tem andares fixos: só a Diretoria fica nele.
 function grupoOptions(d) {
@@ -798,12 +831,31 @@ function newTaskModal() {
       <label class="f">Qual IA faz</label>${modelSelect('', 'model', 'Automática (pela urgência e pelo cargo)')}
       <div class="sub" style="margin-top:8px">Dica: tarefas amplas vão para a Isadora (Diretoria). Ela aciona os chefes, que passam para os braços direitos e para as salas.</div>`,
     foot: '<button class="primary">Atribuir</button>',
-    onSubmit: (f) => api('/tasks', { method: 'POST', body: Object.fromEntries(f) }),
+    onSubmit: async (f) => {
+      const t = await api('/tasks', { method: 'POST', body: Object.fromEntries(f) });
+      toast(`Tarefa enviada para ${agent(t.agentId)?.name ?? '?'}${rotuloModo(t)}`);
+    },
   });
 }
 
-async function taskModal(id) {
-  const t = await api(`/tasks/${id}`);
+let tarefaAberta = null; // { id, updatedAt } do detalhe aberto
+function atualizarTarefaAberta() {
+  if (!tarefaAberta || !document.querySelector('#modal-root .modal[data-tarefa]')) return (tarefaAberta = null);
+  const t = state.tasks.find((x) => x.id === tarefaAberta.id);
+  const ocupado = document.activeElement?.closest?.('#modal-root') && ['SELECT', 'INPUT', 'TEXTAREA'].includes(document.activeElement.tagName);
+  if (t && t.updatedAt !== tarefaAberta.updatedAt && !ocupado) taskModal(t.id, true);
+}
+const textoDoStatus = (t) => ({
+  pendente: '⏳ Na fila, ainda não começou.',
+  em_andamento: `⚙️ Trabalhando nisso… (última ação ${ago(t.log.at(-1)?.at ?? t.updatedAt)})`,
+  aguardando: '🤝 Esperando um colega terminar a parte dele.',
+  erro: '❌ Falhou: veja o motivo na linha do tempo e use "Tentar de novo".',
+  interrompida: '⏸️ Interrompida (o app foi fechado no meio). Use "Tentar de novo".',
+}[t.status] ?? 'Sem resultado.');
+async function taskModal(id, atualizando = false) {
+  let t;
+  try { t = await api(`/tasks/${id}`); } catch (err) { if (!atualizando) toast(`Não consegui abrir a tarefa: ${err.message}`, 'erro'); return; }
+  tarefaAberta = { id, updatedAt: t.updatedAt };
   const a = agent(t.agentId);
   modal({
     title: escape(t.title),
@@ -815,7 +867,7 @@ async function taskModal(id) {
       ${t.subtasks.length ? `<h3 style="font-size:14px">Colaborações</h3>${t.subtasks.map(taskCard).join('')}` : ''}
       ${t.files?.length ? `<h3 style="font-size:14px">Entregas</h3>${t.files.map((f) => `<button type="button" data-file="${escape(f)}">📄 ${escape(f)}</button> `).join('')}` : ''}
       <h3 style="font-size:14px">Resultado</h3>
-      <div class="md">${t.result ? md(t.result) : '<span class="sub">Ainda trabalhando nisso…</span>'}</div>
+      <div class="md">${t.result ? md(t.result) : `<span class="sub">${textoDoStatus(t)}</span>`}</div>
       ${['erro', 'interrompida'].includes(t.status) ? `<h3 style="font-size:14px">Tentar de novo com</h3>
         <div style="display:flex;gap:6px"><select name="agentId" style="flex:1">${state.agents.map((x) => `<option value="${x.id}" ${x.id === t.agentId ? 'selected' : ''}>${escape(x.name)} — ${escape(x.role)}</option>`).join('')}</select>
         <div style="flex:1">${modelSelect(t.model ?? '', 'model', 'IA: automática')}</div></div>` : ''}
@@ -826,10 +878,14 @@ async function taskModal(id) {
       ${['erro', 'interrompida'].includes(t.status) ? '<button type="submit" value="retry">Tentar de novo</button>' : ''}
       <button type="submit" value="ok" class="primary">Fechar</button>`,
     onSubmit: async (f, action) => {
-      if (action === 'delete') await api(`/tasks/${id}`, { method: 'DELETE' });
+      if (action === 'delete') {
+        if (!confirm(`Excluir a tarefa "${t.title}"${t.subtasks.length ? ` e as ${t.subtasks.length} colaborações dela` : ''}?`)) throw new Error('Exclusão cancelada');
+        await api(`/tasks/${id}`, { method: 'DELETE' });
+        toast('Tarefa excluída');
+      }
       if (action === 'retry') await api(`/tasks/${id}/retry`, { method: 'POST', body: { agentId: f.get('agentId') || undefined, model: f.get('model') ?? undefined } });
     },
-    onOpen: (form) => form.addEventListener('click', (e) => {
+    onOpen: (form) => (form.dataset.tarefa = id) && form.addEventListener('click', (e) => {
       const sub = e.target.closest('[data-task]')?.dataset.task || e.target.closest('[data-goto]')?.dataset.goto;
       if (sub) { e.preventDefault(); taskModal(sub); }
       const file = e.target.closest('[data-file]')?.dataset.file;
@@ -839,7 +895,8 @@ async function taskModal(id) {
 }
 
 async function entregasModal(open) {
-  const files = await api('/entregas');
+  let files;
+  try { files = await api('/entregas'); } catch (err) { return toast(`Não consegui listar as entregas: ${err.message}`, 'erro'); }
   modal({
     title: '📄 Entregas da equipe',
     wide: true,
@@ -852,8 +909,10 @@ async function entregasModal(open) {
     onOpen: (form) => {
       const show = async (p) => {
         form.querySelectorAll('[data-f]').forEach((b) => b.classList.toggle('on', b.dataset.f === p));
-        const txt = await api(`/entregas/arquivo?path=${encodeURIComponent(p)}`);
-        $('.viewer', form).innerHTML = md(txt);
+        $('.viewer', form).innerHTML = '<div class="sub">Carregando…</div>';
+        try { $('.viewer', form).innerHTML = md(await api(`/entregas/arquivo?path=${encodeURIComponent(p)}`)); } catch (err) {
+          $('.viewer', form).innerHTML = `<div class="sub">Não consegui carregar (${escape(err.message)}). <button type="button" data-f="${escape(p)}">Tentar de novo</button></div>`;
+        }
       };
       form.addEventListener('click', (e) => { const p = e.target.closest('[data-f]')?.dataset.f; if (p) show(p); });
       if (open || files[0]) show(open || files[0].path);
@@ -889,9 +948,57 @@ function settingsModal() {
 function toast(text, kind = '') {
   const el = document.createElement('div');
   el.className = 'toast ' + kind;
+  el.setAttribute('role', kind === 'erro' ? 'alert' : 'status');
   el.textContent = text;
+  // erro fica mais tempo e pode ser fechado
+  if (kind === 'erro') {
+    const x = document.createElement('button');
+    x.type = 'button'; x.className = 'toast-x'; x.textContent = '✕'; x.setAttribute('aria-label', 'Fechar aviso');
+    x.addEventListener('click', () => el.remove());
+    el.append(x);
+  }
   $('#toasts').append(el);
-  setTimeout(() => el.remove(), 5000);
+  setTimeout(() => el.remove(), kind === 'erro' ? 12000 : 5000);
+}
+const rotuloModo = (t) => (t?.modo === 'prazo' ? ' · 🐢 fila da IA local (sem custo)' : t?.modo === 'urgente' ? ' · ⚡ urgente' : '');
+
+/** Aviso fixo quando o servidor some (ou não abriu). */
+function semConexao(on, msg = '⚠️ Sem conexão com o servidor, tentando reconectar…', comBotao = false) {
+  let el = $('#sem-conexao');
+  if (!on) return el?.remove();
+  if (!el) { el = document.createElement('div'); el.id = 'sem-conexao'; el.setAttribute('role', 'alert'); document.body.append(el); }
+  el.innerHTML = `${escape(msg)}${comBotao ? ' <button type="button" onclick="location.reload()">Tentar de novo</button>' : ''}`;
+}
+
+// prazo de 2 dias ou mais com urgência "Normal": avisa que vai para a IA local
+document.addEventListener('input', (e) => {
+  const f = e.target.form;
+  if (!f || !['prazo', 'modo'].includes(e.target.name) || !f.querySelector('[name=prazo]')) return;
+  const prazo = f.querySelector('[name=prazo]').value, modo = f.querySelector('[name=modo]')?.value;
+  const dias = prazo ? (Date.parse(`${prazo}T23:59`) - Date.now()) / 86400000 : 0;
+  let dica = f.querySelector('.dica-prazo');
+  if (!dica) { dica = document.createElement('div'); dica.className = 'sub dica-prazo'; f.querySelector('[name=prazo]').insertAdjacentElement('afterend', dica); }
+  dica.textContent = modo === 'normal' && dias >= 2 ? '🐢 Com esse prazo, a tarefa vai para a IA local (sem custo, mais lenta). Marque "Urgente" se precisar logo.' : '';
+});
+
+// reunião rodando com o painel fechado: barra para voltar ou encerrar
+function barraReuniao() {
+  const mostrar = !!state?.reuniao?.ativa && !reuniaoAberta;
+  let el = $('#reuniao-barra');
+  if (!mostrar) return el?.remove();
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'reuniao-barra';
+    el.innerHTML = '📣 Reunião em andamento <button type="button" data-rb="voltar">Voltar</button> <button type="button" data-rb="encerrar" class="danger">Encerrar</button>';
+    el.addEventListener('click', async (e) => {
+      const b = e.target.closest('[data-rb]')?.dataset.rb;
+      if (b === 'voltar') abrirReuniao();
+      if (b === 'encerrar' && confirm('Encerrar a reunião? Todo mundo volta para a sua mesa.')) {
+        try { await api('/reuniao/encerrar', { method: 'POST' }); toast('Reunião encerrada.'); } catch (err) { toast(err.message, 'erro'); }
+      }
+    });
+    document.body.append(el);
+  }
 }
 
 /** Markdown simples (títulos, listas, tabelas, negrito, código). */
@@ -950,7 +1057,7 @@ function md(src = '') {
   return out.join('').replace(/<p>\u0000(\d+)\u0000<\/p>|\u0000(\d+)\u0000/g, (_, a, b) => `<pre><code>${blocks[a ?? b]}</code></pre>`);
 }
 
-init().catch((e) => toast('Não consegui falar com o servidor: ' + e.message, 'erro'));
+init().catch((e) => semConexao(true, `Não consegui falar com o servidor (${e.message}).`, true));
 
 // troca a IA do funcionário direto no cabeçalho do painel
 $('#sidebar').addEventListener('change', async (e) => {

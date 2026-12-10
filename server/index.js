@@ -6,6 +6,7 @@ import { spawn } from 'node:child_process';
 import { state, changed, bus, publicState, id, findAgent, findDept, findRoom, RANKS } from './store.js';
 import { chat, createTask, runTask, listDeliverables, readDeliverable, iniciarReuniao, encerrarReuniao, falarNaReuniao, atualizarRadar, radarInfo, rodarRotina, rotinasInfo, iniciarRotinas } from './agents.js';
 import { mudancasDeAgentes, reverterMudanca, escritoresCodigo } from './codigo.js';
+import { modeloValido, segundos, nomeValido, corValida, textoValido, guardaLocal } from './validacao.js';
 import { providers, refreshProviders, modelOptions, resolveModel, transcribe, testarCerebro, statusCerebros, cotas, amostrasUso } from './providers.js';
 
 const PORT = Number(process.env.PORT) || 5173;
@@ -15,17 +16,14 @@ const COLORS = ['#3b82f6', '#10b981', '#f59e0b', '#ec4899', '#8b7cf6', '#ef4444'
 const app = express();
 app.use(express.json({ limit: '2mb' }));
 const api = express.Router();
+// QA: só a tela do próprio app pode chamar a API (bloqueia sites externos e DNS rebinding)
+api.use(guardaLocal(PORT));
+// segundo plano: erro de tarefa nunca derruba o servidor
+const emSegundoPlano = (p) => Promise.resolve(p).catch((e) => console.error('[tarefa]', e?.message ?? e));
 const wrap = (fn) => async (req, res) => {
   try { await fn(req, res); } catch (e) { res.status(400).json({ error: e.message }); }
 };
 
-// Cérebro: só 'simulacao' ou provedor:modelo com caracteres simples (o valor vai para a linha de comando do Claude Code)
-const modeloValido = (m) => {
-  const v = String(m ?? '').trim();
-  if (v && !/^(simulacao|(ollama|gemini|claude|copilot|agy):[A-Za-z0-9._:\-/]+)$/.test(v)) throw new Error('Cérebro inválido');
-  return v;
-};
-const segundos = (v) => Math.min(600, Math.max(0, Math.round(Number(v) || 0)));
 
 api.get('/state', (req, res) => res.json(publicState()));
 
@@ -66,9 +64,9 @@ api.get('/events', (req, res) => {
 
 // Configurações
 api.patch('/settings', wrap((req, res) => {
-  const { ownerName, context, defaultModel, obsidianVault } = req.body;
+  const { ownerName, context, defaultModel, obsidianVault } = req.body ?? {};
   if (obsidianVault !== undefined) state.settings.obsidianVault = String(obsidianVault).trim();
-  if (defaultModel !== undefined) state.settings.defaultModel = String(defaultModel);
+  if (defaultModel !== undefined) state.settings.defaultModel = modeloValido(defaultModel);
   if (ownerName !== undefined) state.settings.ownerName = String(ownerName).trim() || 'Chefe';
   if (context !== undefined) state.settings.context = String(context);
   changed();
@@ -76,19 +74,6 @@ api.patch('/settings', wrap((req, res) => {
 }));
 
 // Validação dos campos de departamento e sala (erros viram 400 pelo wrap)
-const MAX_NOME = 60;
-const nomeValido = (v, oque) => {
-  const s = typeof v === 'string' ? v.trim() : '';
-  if (!s) throw new Error(`Dê um nome ${oque}`);
-  if (s.length > MAX_NOME) throw new Error(`O nome ${oque} pode ter no máximo ${MAX_NOME} caracteres`);
-  return s;
-};
-const corValida = (v) => {
-  const s = typeof v === 'string' ? v.trim() : '';
-  if (!/^#[0-9a-fA-F]{6}$/.test(s)) throw new Error('Escolha uma cor válida (formato #rrggbb)');
-  return s.toLowerCase();
-};
-const textoValido = (v) => (v == null ? '' : String(v));
 // Grupo = edifício do campus. Vazio = sem grupo (vai para a Expansão). O Central só aceita a Diretoria (andares fixos).
 const grupoValido = (v, depId) => {
   if (v == null || v === '') return null;
@@ -133,6 +118,7 @@ api.delete('/departments/:id', wrap((req, res) => {
   state.rooms = state.rooms.filter((r) => r.departmentId !== req.params.id);
   state.agents = state.agents.filter((a) => !gone.includes(a.id));
   for (const g of gone) delete state.chats[g];
+  cancelarTarefasDe(gone);
   changed();
   res.json({ ok: true });
 }));
@@ -167,12 +153,22 @@ api.delete('/rooms/:id', wrap((req, res) => {
 }));
 
 // Funcionários (agentes)
+/** Tarefas ainda não começadas de funcionários removidos viram erro (em vez de quebrar quando chegar a vez). */
+function cancelarTarefasDe(ids) {
+  for (const t of state.tasks) if (ids.includes(t.agentId) && ['pendente', 'aguardando'].includes(t.status)) {
+    t.status = 'erro';
+    t.result = 'Erro: o funcionário desta tarefa foi removido';
+    t.log.push({ at: Date.now(), text: 'Funcionário removido: tarefa cancelada' });
+  }
+}
+const salaDoDept = (roomId, depId) => (roomId && findRoom(roomId)?.departmentId === depId ? roomId : null);
 api.post('/agents', wrap((req, res) => {
-  const { name, role, departmentId, personality = '', model = '', rank = 'agente', roomId = null } = req.body;
-  if (!name?.trim() || !role?.trim()) throw new Error('Preencha nome e cargo');
+  const b = req.body ?? {};
+  const { departmentId, rank = 'agente' } = b;
   if (!findDept(departmentId)) throw new Error('Escolha um departamento');
   if (!RANKS[rank]) throw new Error('Nível inválido');
-  const ag = { id: id('ag'), name: name.trim(), role: role.trim(), departmentId, rank, roomId: roomId || null, personality, model: modeloValido(model), pensarMin: segundos(req.body.pensarMin), status: 'livre' };
+  const ag = { id: id('ag'), name: nomeValido(b.name, 'ao funcionário'), role: nomeValido(b.role, 'ao cargo', 120), departmentId, rank,
+    roomId: salaDoDept(b.roomId, departmentId), personality: textoValido(b.personality, 4000), model: modeloValido(b.model), pensarMin: segundos(b.pensarMin), status: 'livre' };
   state.agents.push(ag);
   changed();
   res.json(ag);
@@ -180,17 +176,25 @@ api.post('/agents', wrap((req, res) => {
 api.patch('/agents/:id', wrap((req, res) => {
   const ag = findAgent(req.params.id);
   if (!ag) throw new Error('Funcionário não encontrado');
-  for (const k of ['name', 'role', 'departmentId', 'personality', 'model', 'rank']) if (req.body[k] !== undefined) ag[k] = req.body[k];
-  if (req.body.model !== undefined) ag.model = modeloValido(req.body.model);
-  if (req.body.pensarMin !== undefined) ag.pensarMin = segundos(req.body.pensarMin);
-  if (req.body.roomId !== undefined) ag.roomId = req.body.roomId || null;
-  if (ag.roomId && findRoom(ag.roomId)?.departmentId !== ag.departmentId) ag.roomId = null;
+  const b = req.body ?? {};
+  // QA: valida tudo antes de mudar qualquer campo
+  const novo = {};
+  if (b.name !== undefined) novo.name = nomeValido(b.name, 'ao funcionário');
+  if (b.role !== undefined) novo.role = nomeValido(b.role, 'ao cargo', 120);
+  if (b.departmentId !== undefined) { if (!findDept(b.departmentId)) throw new Error('Departamento não encontrado'); novo.departmentId = b.departmentId; }
+  if (b.rank !== undefined) { if (!RANKS[b.rank]) throw new Error('Nível inválido'); novo.rank = b.rank; }
+  if (b.personality !== undefined) novo.personality = textoValido(b.personality, 4000);
+  if (b.model !== undefined) novo.model = modeloValido(b.model);
+  if (b.pensarMin !== undefined) novo.pensarMin = segundos(b.pensarMin);
+  novo.roomId = salaDoDept(b.roomId !== undefined ? b.roomId : ag.roomId, novo.departmentId ?? ag.departmentId);
+  Object.assign(ag, novo);
   changed();
   res.json(ag);
 }));
 api.delete('/agents/:id', wrap((req, res) => {
   state.agents = state.agents.filter((a) => a.id !== req.params.id);
   delete state.chats[req.params.id];
+  cancelarTarefasDe([req.params.id]);
   changed();
   res.json({ ok: true });
 }));
@@ -199,15 +203,18 @@ api.delete('/agents/:id', wrap((req, res) => {
 api.post('/reuniao/iniciar', (req, res) => { iniciarReuniao(); res.json({ ok: true }); });
 api.post('/reuniao/encerrar', (req, res) => { encerrarReuniao(); res.json({ ok: true }); });
 api.post('/reuniao/falar', wrap(async (req, res) => {
-  const texto = String(req.body.texto ?? '').trim();
+  const b = req.body ?? {};
+  const texto = String(b.texto ?? '').trim();
   if (!texto) return res.status(400).json({ error: 'Mensagem vazia' });
-  res.json(falarNaReuniao(texto, { falado: !!req.body.falado, modo: req.body.modo }));
+  res.json(falarNaReuniao(texto, { falado: !!b.falado, modo: b.modo }));
 }));
 
 // Conversa
 api.get('/agents/:id/chat', (req, res) => res.json(state.chats[req.params.id] ?? []));
 api.post('/agents/:id/chat', wrap(async (req, res) => {
-  const reply = await chat(req.params.id, String(req.body.message ?? '').trim(), { falado: !!req.body.falado });
+  const texto = String(req.body?.message ?? '').trim();
+  if (!texto) throw new Error('Escreva uma mensagem');
+  const reply = await chat(req.params.id, texto, { falado: !!req.body?.falado });
   res.json({ reply });
 }));
 // Microfone: recebe o áudio (WAV) e devolve o texto transcrito pelo Gemini
@@ -235,18 +242,20 @@ api.get('/tasks/:id', wrap((req, res) => {
   res.json({ ...t, subtasks: state.tasks.filter((x) => x.parentId === t.id) });
 }));
 api.post('/tasks', wrap((req, res) => {
-  const { agentId, title, description = '', modo = 'normal', prazo = '', model = '' } = req.body;
-  if (!title?.trim()) throw new Error('Dê um título à tarefa');
+  const { agentId, title, description = '', modo = 'normal', prazo = '', model = '' } = req.body ?? {};
+  if (typeof title !== 'string' || !title.trim()) throw new Error('Dê um título à tarefa');
   const quando = prazo ? Date.parse(/^\d{4}-\d{2}-\d{2}$/.test(prazo) ? `${prazo}T23:59` : prazo) : NaN; // data sem hora = fim do dia, no horário local
   // prazo de 2 dias ou mais sem urgência marcada: vai para a IA local (sem custo)
   const modoFinal = modo === 'normal' && Number.isFinite(quando) && quando - Date.now() >= 2 * 86400000 ? 'prazo' : modo;
-  const t = createTask({ agentId, title: title.trim(), description, modo: modoFinal, prazo: Number.isFinite(quando) ? quando : null, model: modeloValido(model) });
-  runTask(t.id); // roda em segundo plano
+  const t = createTask({ agentId, title: title.trim().slice(0, 200), description: textoValido(description, 20000), modo: modoFinal, prazo: Number.isFinite(quando) ? quando : null, model: modeloValido(model) });
+  emSegundoPlano(runTask(t.id)); // roda em segundo plano
   res.json(t);
 }));
 api.post('/tasks/:id/retry', wrap((req, res) => {
   const t = state.tasks.find((x) => x.id === req.params.id);
   if (!t) throw new Error('Tarefa não encontrada');
+  // QA: não roda a mesma tarefa duas vezes ao mesmo tempo
+  if (['em_andamento', 'aguardando', 'pendente'].includes(t.status)) return res.status(409).json({ error: 'Essa tarefa ainda está na fila ou rodando' });
   // ao tentar de novo dá para trocar a pessoa e a IA
   if (req.body?.agentId && req.body.agentId !== t.agentId) {
     if (!findAgent(req.body.agentId)) throw new Error('Funcionário não encontrado');
@@ -254,7 +263,7 @@ api.post('/tasks/:id/retry', wrap((req, res) => {
     t.agentId = req.body.agentId;
   }
   if (req.body?.model !== undefined) t.model = modeloValido(req.body.model);
-  runTask(t.id);
+  emSegundoPlano(runTask(t.id));
   res.json({ ok: true });
 }));
 api.delete('/tasks/:id', wrap((req, res) => {
@@ -265,9 +274,10 @@ api.delete('/tasks/:id', wrap((req, res) => {
   res.json({ ok: true });
 }));
 api.post('/tasks/clear-done', (req, res) => {
+  const antes = state.tasks.length;
   state.tasks = state.tasks.filter((t) => t.status !== 'concluida');
   changed();
-  res.json({ ok: true });
+  res.json({ ok: true, removidas: antes - state.tasks.length });
 });
 
 // Entregas (documentos que os agentes salvaram)

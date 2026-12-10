@@ -14,6 +14,7 @@ import {
 import { resolveModel, llmLoop, providers, GEMINI_BRACO } from './providers.js';
 import { seedSkills, readSkill, writeSkill, skillsResumo } from './skills.js';
 import { listarProjeto, lerProjeto, buscarProjeto, raizesProjetos } from './projetos.js';
+import { escaparRegex } from './validacao.js';
 import { escreverArquivo, editarArquivo, verificarProjeto, podeEscrever } from './codigo.js';
 
 const MAX_DEPTH = 4; // diretora → chefe → braço → agente
@@ -293,7 +294,10 @@ export function saveDeliverable(agent, nome, conteudo) {
   const dept = findDept(agent.departmentId);
   const dir = path.join(ENTREGAS_DIR, slug(dept?.name ?? 'geral'));
   fs.mkdirSync(dir, { recursive: true });
-  const file = slug(path.basename(nome).replace(/\.[a-z0-9]+$/i, '')) + (path.extname(nome) || '.md');
+  const base = slug(path.basename(nome).replace(/\.[a-z0-9]+$/i, '')), ext = path.extname(nome) || '.md';
+  // QA: nunca sobrescreve uma entrega anterior com o mesmo nome (vira -2, -3…)
+  let file = base + ext;
+  for (let n = 2; fs.existsSync(path.join(dir, file)); n++) file = `${base}-${n}${ext}`;
   fs.writeFileSync(path.join(dir, file), conteudo, 'utf8');
   const rel = `${path.basename(dir)}/${file}`;
   emit({ type: 'toast', kind: 'ok', text: `📄 ${agent.name} salvou ${rel}` });
@@ -436,7 +440,15 @@ function cerebroDaTarefa(agent, task) {
 
 async function runTaskAgora(taskId, depth = 0) {
   const task = state.tasks.find((t) => t.id === taskId);
+  if (!task) return null; // QA: apagada enquanto esperava na fila
   const agent = findAgent(task.agentId);
+  if (!agent) {
+    task.status = 'erro';
+    task.result = 'Erro: o funcionário desta tarefa foi removido';
+    log(task, 'Funcionário removido: tarefa cancelada');
+    changed();
+    return task.result;
+  }
   task.status = 'em_andamento';
   log(task, `${agent.name} começou a tarefa`);
   bump(agent.id, 'tasks', +1);
@@ -625,14 +637,15 @@ export async function chat(agentId, text, { falado = false } = {}) {
             if (alvo.id !== agent.id && !acionaveis(agent).some((s) => s.id === alvo.id)) return `${alvo.name} não pode receber tarefas suas.`;
             const t = createTask({ agentId: alvo.id, title: input.titulo, description: input.descricao, createdBy: agent.id });
             if (alvo.id !== agent.id) emit({ type: 'visit', from: agent.id, to: alvo.id, text: `${alvo.name}, tarefa nova: ${t.title}` });
-            setTimeout(() => runTask(t.id), alvo.id !== agent.id ? 4000 : 500);
+            setTimeout(() => Promise.resolve(runTask(t.id)).catch((e) => console.error('[tarefa]', e.message)), alvo.id !== agent.id ? 4000 : 500);
             return `Tarefa criada (${t.id}) para ${alvo.name}.`;
           }
           return (await commonTool(agent, name, input, null)) ?? 'Ferramenta desconhecida';
         },
       });
     }
-    history.push({ role: 'assistant', content: reply || '(sem resposta)', at: Date.now() });
+    reply = reply || '(sem resposta)';
+    history.push({ role: 'assistant', content: reply, at: Date.now() });
     emit({ type: 'speech', agentId, text: reply.slice(0, 80) + (reply.length > 80 ? '…' : '') });
     return reply;
   } catch (e) {
@@ -709,7 +722,7 @@ function quemResponde(texto, modo) {
   const ordem = { diretora: 0, chefe: 1, braco: 2, agente: 3 };
   const porRank = [...state.agents].sort((a, b) => (ordem[rankOf(a)] ?? 3) - (ordem[rankOf(b)] ?? 3));
   if (modo === 'ninguem') return [];
-  const citados = porRank.filter((a) => new RegExp(`\\b${semAcento(a.name.split(/\s+/)[0])}\\b`).test(t));
+  const citados = porRank.filter((a) => new RegExp(`\\b${escaparRegex(semAcento(a.name.split(/\s+/)[0]))}\\b`).test(t));
   if (citados.length) return citados;
   if (modo === 'todos') return porRank;
   return porRank.filter((a) => ['diretora', 'chefe'].includes(rankOf(a))).slice(0, 6);
@@ -779,12 +792,26 @@ const RADAR_FILE = path.join(path.dirname(ENTREGAS_DIR), 'radar.md');
 const ROTINAS_FILE = path.join(path.dirname(ENTREGAS_DIR), 'rotinas.json');
 const emAndamento = new Set();
 
-const lerRotinas = () => { try { return JSON.parse(fs.readFileSync(ROTINAS_FILE, 'utf8')); } catch { return {}; } };
+const lerRotinas = () => {
+  try { return JSON.parse(fs.readFileSync(ROTINAS_FILE, 'utf8')); } catch (e) {
+    if (e.code === 'ENOENT') return {};
+    // QA: arquivo corrompido não pode disparar todas as rotinas pagas de novo em silêncio
+    console.error(`[rotinas] ${ROTINAS_FILE} ilegível (${e.message}); guardei uma cópia .bak e as rotinas ficam marcadas como feitas agora`);
+    try { fs.copyFileSync(ROTINAS_FILE, ROTINAS_FILE + '.bak'); } catch { /* sem cópia */ }
+    const agora = Object.fromEntries(Object.keys(ROTINAS).map((k) => [k, Date.now()]));
+    gravarRotinas(agora);
+    return agora;
+  }
+};
+function gravarRotinas(r) {
+  fs.mkdirSync(path.dirname(ROTINAS_FILE), { recursive: true });
+  fs.writeFileSync(ROTINAS_FILE + '.tmp', JSON.stringify(r));
+  fs.renameSync(ROTINAS_FILE + '.tmp', ROTINAS_FILE);
+}
 const marcarRotina = (chave) => {
   const r = lerRotinas();
   r[chave] = Date.now();
-  fs.mkdirSync(path.dirname(ROTINAS_FILE), { recursive: true });
-  fs.writeFileSync(ROTINAS_FILE, JSON.stringify(r));
+  gravarRotinas(r);
 };
 
 function radarLer() {
@@ -873,6 +900,9 @@ export function rodarRotina(chave, foco = '') {
       } else {
         emit({ type: 'toast', kind: 'erro', text: `⚠️ ${rot.titulo} não ficou pronto: ${r.slice(0, 140)}` });
       }
+    } catch (e) {
+      console.error(`[rotina ${chave}]`, e.message);
+      emit({ type: 'toast', kind: 'erro', text: `⚠️ ${rot.titulo} falhou: ${e.message}` });
     } finally { emAndamento.delete(chave); changed(); }
   }, 300);
   return { ok: true, tarefa: t.id };

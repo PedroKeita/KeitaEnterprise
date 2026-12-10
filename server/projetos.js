@@ -67,7 +67,9 @@ export function buscarProjeto(texto, caminho) {
   const { real } = resolver(caminho || '.');
   const achados = [];
   const andar = (dir) => {
-    for (const d of fs.readdirSync(dir, { withFileTypes: true })) {
+    let itens;
+    try { itens = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; } // QA: pasta sem permissão não derruba a busca
+    for (const d of itens) {
       if (achados.length >= 60) return;
       if (IGNORAR.has(d.name) || SECRETO.test(d.name)) continue;
       const f = path.join(dir, d.name);
@@ -75,7 +77,8 @@ export function buscarProjeto(texto, caminho) {
       if (BINARIO.test(d.name)) continue;
       let st; try { st = fs.statSync(f); } catch { continue; }
       if (st.size > 400 * 1024) continue;
-      const linhas = fs.readFileSync(f, 'utf8').split('\n');
+      let linhas;
+      try { linhas = fs.readFileSync(f, 'utf8').split('\n'); } catch { continue; } // arquivo travado: pula
       for (let i = 0; i < linhas.length && achados.length < 60; i++) {
         if (linhas[i].toLowerCase().includes(termo)) achados.push(`${path.relative(RAIZ_APP, f).split(path.sep).join('/')}:${i + 1}: ${linhas[i].trim().slice(0, 160)}`);
       }

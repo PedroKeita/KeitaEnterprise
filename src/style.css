@@ -134,7 +134,9 @@ label.f { display: block; font-size: 13px; color: var(--muted); margin: 10px 0 4
 .modal-foot { display: flex; gap: 8px; justify-content: flex-end; padding: 12px 18px; border-top: 1px solid var(--line); }
 .colors { display: flex; gap: 6px; flex-wrap: wrap; }
 .colors label { width: 28px; height: 28px; border-radius: 8px; cursor: pointer; border: 3px solid transparent; }
-.colors input { display: none; }
+.colors label { position: relative; }
+.colors input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.colors input:focus-visible + span { outline: 3px solid var(--accent); outline-offset: 2px; }
 .colors input:checked + span { outline: 3px solid var(--ink); outline-offset: 2px; }
 .colors span { display: block; width: 100%; height: 100%; border-radius: 6px; }
 .md { font-size: 14px; line-height: 1.55; }
@@ -237,3 +239,15 @@ button.link:hover b { text-decoration: underline; }
 .cota-rot { display: flex; justify-content: space-between; font-size: 13px; }
 .cota-barra { height: 10px; background: #f1f5f9; border-radius: 99px; overflow: hidden; margin: 4px 0; }
 .cota-barra > div { height: 100%; border-radius: 99px; transition: width .4s; }
+
+/* acessibilidade e avisos (revisão de UX) */
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+button.badge { border: 0; cursor: pointer; font: inherit; font-size: 11px; }
+.toast { display: flex; align-items: flex-start; gap: 8px; }
+.toast-x { background: transparent; border: 0; color: #fff; cursor: pointer; padding: 0 2px; font-size: 13px; }
+#sem-conexao { position: fixed; top: 64px; left: 50%; transform: translateX(-50%); z-index: 40; background: #991b1b; color: #fff; padding: 8px 14px; border-radius: 10px; font-size: 13px; box-shadow: var(--shadow); }
+#sem-conexao button { margin-left: 8px; }
+#reuniao-barra { position: fixed; bottom: 44px; left: 50%; transform: translateX(-50%); z-index: 15; background: #4f46e5; color: #fff; padding: 8px 12px; border-radius: 12px; font-size: 13px; box-shadow: var(--shadow); display: flex; gap: 8px; align-items: center; }
+.dica-prazo { color: #b45309; margin-top: 4px; }
+#reuniao-barra button { background: #fff; color: #312e81; border: 0; border-radius: 8px; padding: 4px 10px; cursor: pointer; }
+#reuniao-barra button.danger { background: #fee2e2; color: #991b1b; }
