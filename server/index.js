@@ -66,11 +66,40 @@ api.patch('/settings', wrap((req, res) => {
   res.json(state.settings);
 }));
 
+// Validação dos campos de departamento e sala (erros viram 400 pelo wrap)
+const MAX_NOME = 60;
+const nomeValido = (v, oque) => {
+  const s = typeof v === 'string' ? v.trim() : '';
+  if (!s) throw new Error(`Dê um nome ${oque}`);
+  if (s.length > MAX_NOME) throw new Error(`O nome ${oque} pode ter no máximo ${MAX_NOME} caracteres`);
+  return s;
+};
+const corValida = (v) => {
+  const s = typeof v === 'string' ? v.trim() : '';
+  if (!/^#[0-9a-fA-F]{6}$/.test(s)) throw new Error('Escolha uma cor válida (formato #rrggbb)');
+  return s.toLowerCase();
+};
+const textoValido = (v) => (v == null ? '' : String(v));
+// Grupo = edifício do campus. Vazio = sem grupo (vai para a Expansão). O Central só aceita a Diretoria (andares fixos).
+const grupoValido = (v, depId) => {
+  if (v == null || v === '') return null;
+  const g = String(v);
+  if (!(state.grupos ?? []).some((x) => x.id === g)) throw new Error('Grupo desconhecido');
+  if (g === 'central' && depId !== 'dep_diretoria') throw new Error('O edifício Central já está cheio: escolha outro grupo ou "Sem grupo"');
+  return g;
+};
+
 // Departamentos
 api.post('/departments', wrap((req, res) => {
-  const { name, description = '', color } = req.body;
-  if (!name?.trim()) throw new Error('Dê um nome ao departamento');
-  const dep = { id: id('dep'), name: name.trim(), description, color: color || COLORS[state.departments.length % COLORS.length] };
+  const { name, description = '', color, grupo } = req.body ?? {};
+  const dep = {
+    id: id('dep'),
+    name: nomeValido(name, 'ao departamento'),
+    description: textoValido(description),
+    color: color === undefined || color === null ? COLORS[state.departments.length % COLORS.length] : corValida(color),
+    grupo: null,
+  };
+  dep.grupo = grupoValido(grupo, dep.id);
   state.departments.push(dep);
   changed();
   res.json(dep);
@@ -78,7 +107,14 @@ api.post('/departments', wrap((req, res) => {
 api.patch('/departments/:id', wrap((req, res) => {
   const dep = findDept(req.params.id);
   if (!dep) throw new Error('Departamento não encontrado');
-  for (const k of ['name', 'description', 'color']) if (req.body[k] !== undefined) dep[k] = req.body[k];
+  const b = req.body ?? {};
+  // valida tudo antes de mudar qualquer campo
+  const novo = {};
+  if (b.name !== undefined) novo.name = nomeValido(b.name, 'ao departamento');
+  if (b.color !== undefined) novo.color = corValida(b.color);
+  if (b.description !== undefined) novo.description = textoValido(b.description);
+  if (b.grupo !== undefined) novo.grupo = grupoValido(b.grupo, dep.id);
+  Object.assign(dep, novo);
   changed();
   res.json(dep);
 }));
