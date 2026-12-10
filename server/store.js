@@ -21,8 +21,24 @@ export const RANKS = {
   agente: { label: 'Agente', icon: '🔧' },
 };
 
+// Grupos = edifícios do campus (só dados; o layout fica em src/campus.js). O Central tem andares fixos.
+export const GRUPOS_PADRAO = Object.freeze([
+  Object.freeze({ id: 'central', nome: 'Central', fixo: Object.freeze(['recepcao', 'dep_diretoria', 'reuniao']) }),
+  Object.freeze({ id: 'vida', nome: 'Vida e Estudos' }),
+  Object.freeze({ id: 'trabalho', nome: 'Trabalho e Conhecimento' }),
+  Object.freeze({ id: 'qualidade', nome: 'Qualidade e Arquitetura' }),
+]);
+// grupo de cada departamento padrão (a ordem dentro do grupo = ordem dos andares)
+const GRUPO_DO_DEPT = Object.freeze({
+  diretoria: 'central',
+  faculdade: 'vida', estudos: 'vida', projetos: 'vida',
+  empresa: 'trabalho', docs: 'trabalho', pesquisa: 'trabalho',
+  ux: 'qualidade', qa: 'qualidade', arquitetura: 'qualidade',
+});
+const gruposPadrao = () => GRUPOS_PADRAO.map((g) => (g.fixo ? { ...g, fixo: [...g.fixo] } : { ...g }));
+
 function defaultStructure() {
-  const d = (key, name, color, description) => ({ id: `dep_${key}`, name, color, description });
+  const d = (key, name, color, description) => ({ id: `dep_${key}`, name, color, description, grupo: GRUPO_DO_DEPT[key] ?? null });
   const r = (key, dep, name, description) => ({ id: `sala_${key}`, departmentId: `dep_${dep}`, name, description });
   const a = (key, name, role, dep, rank, personality, room = null) => ({
     id: `ag_${key}`, name, role, departmentId: `dep_${dep}`, rank, roomId: room ? `sala_${room}` : null,
