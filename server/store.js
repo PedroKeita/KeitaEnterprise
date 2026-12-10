@@ -45,6 +45,7 @@ function defaultStructure() {
     personality, model: '', status: 'livre',
   });
   return {
+    grupos: gruposPadrao(),
     departments: [
       d('diretoria', 'Diretoria', '#8b7cf6', 'Visão geral da vida do dono: prioridades, agenda e coordenação de todos os departamentos.'),
       d('faculdade', 'Universidade X', '#10b981', 'Faculdade na Universidade X: faltas, conteúdos, matérias, trabalhos, provas e prazos.'),
