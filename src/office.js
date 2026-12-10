@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
 import { PointerLockControls } from 'three/addons/controls/PointerLockControls.js';
+import { planCampus, footprintDe, montarMalha, dijkstra } from './campus.js';
 
 const GAP = 3; // largura dos corredores
 const FH = 6; // altura de cada andar
@@ -81,6 +82,7 @@ export class Office {
     ground.position.y = -0.21;
     ground.receiveShadow = true;
     this.scene.add(ground);
+    this.ground = ground;
 
     this.world = new THREE.Group();
     this.scene.add(this.world);
@@ -148,23 +150,43 @@ export class Office {
     }
   }
   /** Elevador no núcleo: "out" é a frente dele no corredor, "in" é dentro da cabine. */
-  elevator(y) {
-    const P = this.P, x = P + this.C / 2;
-    return { out: V(x, y, 2 * P - GAP / 2), in: V(x, y, P + this.C - 1.3), line: ['h', 2 * P - GAP / 2] };
+  elevator(y, b = this.b0) {
+    const P = this.P, x = b.ox + P + this.C / 2, zl = b.oz + 2 * P - GAP / 2;
+    return { out: V(x, y, zl), in: V(x, y, b.oz + P + this.C - 1.3), line: ['h', zl] };
+  }
+  /** Edifício padrão (torre única na origem): usado sem campus (testes) e como reserva. */
+  get b0() {
+    return this.buildings?.[0] ?? { id: '_', ox: 0, oz: 0, rows: this.grid?.rows ?? 3 };
+  }
+  bOf(id) {
+    return this.buildings?.find((b) => b.id === id) ?? this.b0;
+  }
+  /** Linhas dos corredores de um edifício (horizontais h e verticais v), em coordenadas absolutas. */
+  linesOf(b = this.b0) {
+    const P = this.P;
+    return {
+      h: Array.from({ length: (b.rows ?? this.grid.rows) - 1 }, (_, i) => b.oz + (i + 1) * P - GAP / 2),
+      v: [b.ox + P - GAP / 2, b.ox + 2 * P - GAP / 2],
+    };
+  }
+  /** Edifício que contém o ponto (com a fachada), ou null se o ponto está do lado de fora. */
+  buildingOf(p) {
+    if (!this.buildings) return this.b0;
+    return this.buildings.find((b) => p.x >= b.x0 - 0.2 && p.x <= b.x1 + 0.2 && p.z >= b.z0 - 0.2 && p.z <= b.z1 + 0.2) ?? null;
   }
   get hLines() {
-    return Array.from({ length: this.grid.rows - 1 }, (_, i) => (i + 1) * this.P - GAP / 2);
+    return this.linesOf().h;
   }
   get vLines() {
-    return [this.P - GAP / 2, 2 * this.P - GAP / 2];
+    return this.linesOf().v;
   }
-  lineOf(p) {
-    for (const h of this.hLines) if (Math.abs(p.z - h) < 0.8) return ['h', h];
-    for (const v of this.vLines) if (Math.abs(p.x - v) < 0.8) return ['v', v];
+  lineOf(p, net = this.linesOf()) {
+    for (const h of net.h) if (Math.abs(p.z - h) < 0.8) return ['h', h];
+    for (const v of net.v) if (Math.abs(p.x - v) < 0.8) return ['v', v];
     return null;
   }
   /** Caminho pelos corredores de a (na linha la) até b (na linha lb). */
-  corridorPath(a, la, b, lb) {
+  corridorPath(a, la, b, lb, net = this.linesOf()) {
     const y = a.y, out = [];
     const near = (list, p, q) => list.reduce((best, v) => (Math.abs(p - v) + Math.abs(q - v) < Math.abs(p - best) + Math.abs(q - best) ? v : best));
     if (la[0] === lb[0] && Math.abs(la[1] - lb[1]) < 0.01) {
@@ -173,10 +195,10 @@ export class Office {
       const [h, v] = la[0] === 'h' ? [la[1], lb[1]] : [lb[1], la[1]];
       out.push(V(v, y, h));
     } else if (la[0] === 'h') {
-      const v = near(this.vLines, a.x, b.x);
+      const v = near(net.v, a.x, b.x);
       out.push(V(v, y, la[1]), V(v, y, lb[1]));
     } else {
-      const h = near(this.hLines, a.z, b.z);
+      const h = near(net.h, a.z, b.z);
       out.push(V(la[1], y, h), V(lb[1], y, h));
     }
     out.push(b.clone());
@@ -194,11 +216,13 @@ export class Office {
     }
     return null;
   }
-  route(from, to) {
-    const a = this.cellOfPoint(from), b = this.cellOfPoint(to);
-    if (a && a === b) return [to.clone()];
+  /** Rota por dentro de um edifício: corredores, elevador e portas das salas. */
+  routeInside(b, from, to) {
+    const net = this.linesOf(b);
+    const a = this.cellOfPoint(from), c = this.cellOfPoint(to);
+    if (a && a === c) return [to.clone()];
     const pts = [];
-    let cur = from.clone(), line = this.lineOf(from);
+    let cur = from.clone(), line = this.lineOf(from, net);
     if (a) {
       const d = this.doorInfo(a);
       pts.push(d.inner, d.outer);
@@ -206,25 +230,52 @@ export class Office {
       line = d.line;
     }
     const leg = (target, tline) => {
-      if (line && tline) pts.push(...this.corridorPath(cur, line, target, tline));
+      if (line && tline) pts.push(...this.corridorPath(cur, line, target, tline, net));
       else pts.push(target.clone());
       cur = target;
       line = tline;
     };
     if (Math.abs(cur.y - to.y) > 0.01) {
       // pega o elevador: vai até ele, entra, sobe/desce e sai no andar certo
-      const e1 = this.elevator(cur.y), e2 = this.elevator(to.y);
+      const e1 = this.elevator(cur.y, b), e2 = this.elevator(to.y, b);
       leg(e1.out, e1.line);
       pts.push(e1.in, e2.in, e2.out);
       cur = e2.out;
       line = e2.line;
     }
-    if (b) {
-      const d = this.doorInfo(b);
+    if (c) {
+      const d = this.doorInfo(c);
       leg(d.outer, d.line);
       pts.push(d.inner, to.clone());
-    } else leg(to.clone(), this.lineOf(to));
+    } else leg(to.clone(), this.lineOf(to, net));
     return pts;
+  }
+  /** Rota no campus: dentro do mesmo prédio, ou sai por uma porta/passarela, segue pelas calçadas e entra no outro. */
+  route(from, to) {
+    if (!this.buildings || !this.malha) return this.routeInside(this.b0, from, to);
+    const ba = this.buildingOf(from), bb = this.buildingOf(to);
+    if (ba && ba === bb) return this.routeInside(ba, from, to);
+    const comp = (start, pts) => pts.reduce((s, q, i) => s + q.distanceTo(i ? pts[i - 1] : start), 0);
+    const nos = [...this.malha.nos.values()];
+    const pontas = (b, p, saindo) => {
+      if (!b) {
+        // fora dos prédios (pátio, calçada): liga no ponto de calçada mais próximo
+        const d = (x) => Math.hypot(x.x - p.x, x.z - p.z);
+        const n = nos.filter((x) => !x.edificio && x.y < 0.5).reduce((m, x) => (d(x) < d(m) ? x : m));
+        return [{ no: n.id, custo: d(n), pts: [] }];
+      }
+      return nos.filter((x) => x.edificio === b.id).map((x) => {
+        const inner = V(x.entrada.x, x.entrada.y, x.entrada.z);
+        const pts = saindo ? this.routeInside(b, p, inner) : this.routeInside(b, inner, p);
+        return { no: x.id, custo: comp(saindo ? p : inner, pts), pts, inner };
+      });
+    };
+    const ini = pontas(ba, from, true), fim = pontas(bb, to, false);
+    const r = dijkstra(this.malha, ini, fim);
+    if (!r) return this.routeInside(ba ?? bb ?? this.b0, from, to);
+    const o = ini.find((x) => x.no === r.origem), d = fim.find((x) => x.no === r.destino);
+    const meio = r.caminho.map((id) => { const n = this.malha.nos.get(id); return V(n.x, n.y, n.z); });
+    return [...o.pts, ...meio, ...(bb ? [d.inner.clone(), ...d.pts] : [to.clone()])];
   }
   /**
    * Linha de base do campus (etapa 0): mede o custo de desenho do último quadro e grava as rotas de
@@ -299,7 +350,8 @@ export class Office {
     const maxRows = Math.max(2, ...[...perCell.values()].map((n) => Math.ceil(n / 2)));
     const sig = JSON.stringify([
       maxRows,
-      state.departments.map((d) => [d.id, d.name, d.color]),
+      state.departments.map((d) => [d.id, d.name, d.color, d.grupo]),
+      (state.grupos ?? []).map((g) => [g.id, g.nome]),
       (state.rooms ?? []).map((r) => [r.id, r.name, r.departmentId]),
       state.agents.map((a) => [a.id, a.name, a.departmentId, a.roomId, a.rank]),
     ]);
@@ -326,50 +378,86 @@ export class Office {
     }
     this.cells.clear();
     this.colliders = [];
+    this.passarelas = [];
+    this.copaSpots = {};
     this.C = Math.max(8.6, this.D);
     const P = this.P;
-    // diretoria na cobertura (com a copa), depois os outros departamentos descendo
-    const deps = [...state.departments].sort((a, b) => (a.id === 'dep_diretoria' ? -1 : b.id === 'dep_diretoria' ? 1 : 0));
-    this.floors = [];
+    const porId = new Map(state.departments.map((d) => [d.id, d]));
+    const salasDe = (d) => [
+      { key: `chefia:${d.id}`, name: d.id === 'dep_diretoria' ? d.name : `${d.name} · Chefia`, deptId: d.id, roomId: null },
+      ...(state.rooms ?? []).filter((r) => r.departmentId === d.id).map((r) => ({ key: r.id, name: r.name, deptId: d.id, roomId: r.id })),
+    ];
+    const celulasDo = (b, f) => {
+      const cells = f.kind === 'dept' ? salasDe(porId.get(f.deptId))
+        : f.kind === 'reuniao' ? [{ key: 'reuniao', reuniao: true, deptId: null }]
+        : [{ key: 'recepcao', recepcao: true, name: 'Recepção', deptId: null }];
+      if (f.copa) cells.splice(1, 0, { key: `copa:${b.id}`, copa: true, deptId: null }); // uma copa no térreo de cada prédio
+      return cells;
+    };
+    // a grade precisa de linhas para o andar mais cheio; depois o campus é montado com essa base
     let gridRows = 3;
-    const plans = deps.map((d, i) => {
-      const index = deps.length - 1 - i, y = index * FH;
-      this.floors.push({ index, y, name: d.name, color: d.color, deptId: d.id });
-      const cells = [{ key: `chefia:${d.id}`, name: d.id === 'dep_diretoria' ? d.name : `${d.name} · Chefia`, deptId: d.id, roomId: null }];
-      for (const r of (state.rooms ?? []).filter((r) => r.departmentId === d.id)) cells.push({ key: r.id, name: r.name, deptId: d.id, roomId: r.id });
-      if (i === 0) cells.push({ key: 'copa', copa: true, deptId: null }, { key: 'reuniao', reuniao: true, deptId: null });
-      const slots = this.slotsFor(cells.length);
-      cells.forEach((c, k) => {
-        const [col, row] = slots[k];
-        Object.assign(c, { col, row, x: col * P, y, z: row * P, color: d.color, side: Office.sideOf(col, row) });
-        gridRows = Math.max(gridRows, row + 1);
-      });
-      return { d, y, index, cells };
-    });
-    this.grid = { cols: 3, rows: gridRows, floors: Math.max(1, deps.length) };
-    this.size = { x: 3 * P - GAP, z: gridRows * P - GAP };
-    for (const { d, y, cells } of plans) {
-      for (const c of cells) {
-        this.cells.set(c.key, c);
-        if (c.copa) this.buildCopa(c); else if (c.reuniao) this.buildMeetingRoom(c); else this.buildRoom(c);
-      }
-      // espaços vazios viram sala de reunião ou lounge
-      const used = new Set(cells.map((c) => `${c.col},${c.row}`));
-      for (let row = 0; row < gridRows; row++) {
-        for (let col = 0; col < 3; col++) {
-          if ((col === 1 && row === 1) || used.has(`${col},${row}`)) continue;
-          const kind = hash(`${d.id}${col}${row}`) % 2 ? 'reuniao' : 'lounge';
-          this.buildDecor({ col, row, x: col * P, y, z: row * P, color: d.color, side: Office.sideOf(col, row) }, kind);
-        }
-      }
-      this.buildCore(y, d.color);
+    for (const b of planCampus(state, footprintDe(this.C, 3)).buildings) for (const f of b.floors) {
+      const n = celulasDo(b, f).length;
+      gridRows = Math.max(gridRows, ...this.slotsFor(n).slice(0, n).map(([, row]) => row + 1));
     }
-    this.floors.sort((a, b) => b.index - a.index);
-    this.buildBuilding();
-    this.buildRoof();
+    const campus = planCampus(state, footprintDe(this.C, gridRows));
+    this.campus = campus;
+    this.buildings = campus.buildings.map((b) => ({ ...b, rows: gridRows }));
+    this.malha = montarMalha({ ...campus, buildings: this.buildings });
+    this.grid = { cols: 3, rows: gridRows, floors: Math.max(1, ...this.buildings.map((b) => b.floors.length)) };
+    this.size = { x: 3 * P - GAP, z: gridRows * P - GAP };
+    // aberturas nas fachadas: portas no térreo e as duas pontas de cada passarela
+    this.furos = new Map();
+    const OPOSTA = { s: 'n', n: 's', e: 'w', w: 'e' };
+    const furo = (bid, face, y, p) => {
+      const b = this.bOf(bid);
+      const u = face === 's' || face === 'n' ? p.x - b.ox : p.z - b.oz;
+      this.furos.set(bid, [...(this.furos.get(bid) ?? []), { face, y, u }]);
+    };
+    const central = this.buildings[0];
+    for (const b of this.buildings) {
+      for (const pt of b.portas) furo(b.id, pt.face, 0, pt.inner);
+      if (b.ponte) { furo(b.id, b.ponte.face, FH, b.ponte.inner); furo(central.id, OPOSTA[b.ponte.face], FH, b.ponte.cInner); }
+    }
+    this.floors = [];
+    for (const b of this.buildings) {
+      for (const f of b.floors) {
+        const y = f.y;
+        this.floors.push({ key: f.key, index: f.level, level: f.level, y, name: f.name, color: f.color, deptId: f.deptId, b: b.id, bname: b.name });
+        const cells = celulasDo(b, f);
+        const slots = this.slotsFor(cells.length);
+        cells.forEach((c, k) => {
+          const [col, row] = slots[k];
+          Object.assign(c, { col, row, x: b.ox + col * P, y, z: b.oz + row * P, b: b.id, color: f.color, side: Office.sideOf(col, row) });
+          this.cells.set(c.key, c);
+          if (c.copa) this.buildCopa(c);
+          else if (c.reuniao) this.buildMeetingRoom(c);
+          else if (c.recepcao) this.buildDecor(c, 'recepcao');
+          else this.buildRoom(c);
+        });
+        // espaços vazios viram sala de reunião ou lounge
+        const used = new Set(cells.map((c) => `${c.col},${c.row}`));
+        for (let row = 0; row < gridRows; row++) {
+          for (let col = 0; col < 3; col++) {
+            if ((col === 1 && row === 1) || used.has(`${col},${row}`)) continue;
+            const kind = hash(`${f.key}${col}${row}`) % 2 ? 'reuniao' : 'lounge';
+            this.buildDecor({ col, row, x: b.ox + col * P, y, z: b.oz + row * P, b: b.id, color: f.color, side: Office.sideOf(col, row) }, kind);
+          }
+        }
+        this.buildCore(b, y, f.color);
+      }
+      this.buildBuilding(b);
+      this.buildRoof(b, b === central);
+    }
+    for (const pa of campus.passarelas) this.buildPassarela(pa);
     this.buildOutdoors();
+    // o que não disse de qual prédio é (salas, mesas) herda pela posição
+    for (const child of this.world.children) if (!('buildingId' in child.userData) && !child.userData.allFloors) child.userData.buildingId = this.buildingOf(child.position)?.id ?? null;
+    if (this.currentFloor && !this.floors.some((f) => f.key === this.currentFloor)) this.currentFloor = null;
+    if (this.currentBuilding && !this.buildings.some((b) => b.id === this.currentBuilding)) this.currentBuilding = null;
     this.onLayout?.(this.floors);
-    this.setCut(this.currentFloor);
+    if (this.fp.on) this.setFpY(this.floorY ?? 0);
+    else this.setCut(this.currentFloor, this.currentBuilding);
 
     // funcionários
     const alive = new Set(state.agents.map((a) => a.id));
@@ -407,23 +495,27 @@ export class Office {
       if (!actor.meeting && !actor.queue.length && actor.group.position.distanceTo(home) > 0.05) actor.queue.push({ walk: this.route(actor.group.position, home) });
     }
 
-    // câmera e sombras centralizadas no prédio
-    const { x: sx, z: sz } = this.size;
-    const top = this.grid.floors * FH;
-    const center = V(sx / 2, top / 2 + 2.5, sz / 2);
-    this.span = Math.max(sx * 1.9, (top + sx * 0.9) * 1.25);
+    // câmera e sombras no campus todo
+    const bbox = campus.bbox;
+    const W = bbox.x1 - bbox.x0, Dz = bbox.z1 - bbox.z0;
+    const center = V((bbox.x0 + bbox.x1) / 2, (this.grid.floors * FH) / 2 + 2, (bbox.z0 + bbox.z1) / 2);
+    const { x: sx } = this.size;
+    this.towerSpan = Math.max(sx * 1.9, (this.grid.floors * FH + sx * 0.9) * 1.25);
+    this.span = Math.max(this.towerSpan, Math.max(W, Dz) * 1.1);
+    this.controls.maxZoom = Math.max(4, (3 * this.span) / this.towerSpan);
     if (!this.centered) {
       this.controls.target.copy(center);
       this.camera.position.copy(center).add(V(40, 30, 40));
       this.home = { target: center.clone(), cam: this.camera.position.clone() };
       this.centered = true;
-    }
+    } else if (this.home.target.distanceTo(center) > 0.5) this.home = { target: center.clone(), cam: center.clone().add(V(40, 30, 40)) };
     this.resize();
     this.sun.position.copy(center).add(V(35, 45, 55));
     this.sun.target.position.copy(center);
-    const s = this.span * 0.9;
+    const s = this.span * 0.8;
     Object.assign(this.sun.shadow.camera, { left: -s, right: s, top: s, bottom: -s, near: 1, far: 400 });
     this.sun.shadow.camera.updateProjectionMatrix();
+    this.ground.scale.setScalar(Math.max(1, (Math.max(W, Dz) / 2 + 60) / 140));
   }
 
   // ---------- peças do cenário ----------
@@ -537,7 +629,7 @@ export class Office {
     g.add(this.plant(0.7, C / 2), this.pendant(C / 2, C / 2, '#f59e0b'));
     this.roomSign(g, cell, '☕ Copa', 'dept-sign copa');
     this.world.add(g);
-    this.copaSpots = [
+    this.copaSpots[cell.b ?? '_'] = [
       V(1.2, 0, 1.6), V(2.8, 0, 1.7),
       V(C - 4.2, 0, C / 2 + 0.3), V(C - 1, 0, C / 2 + 0.3),
       V(C - 2.6, 0, C / 2 + 1.9), V(C - 2.6, 0, C / 2 - 1.3),
@@ -574,17 +666,18 @@ export class Office {
   meetingSpots(n) {
     const cell = this.cells.get('reuniao');
     if (!cell) return [];
-    const C = this.C, gap = 1.15, perRow = Math.max(3, Math.floor((C - 1) / gap));
+    // cabe todo mundo dentro da sala: até 8 por fileira, espaçamento encolhe se precisar
+    const C = this.C, perRow = Math.max(3, Math.min(8, n)), rows = Math.ceil(n / perRow);
+    const gx = Math.min(1.15, (C - 1) / perRow), gz = Math.min(1.15, (C - 4.2) / Math.max(1, rows));
     const spots = [];
     for (let k = 0; k < n; k++) {
       const row = Math.floor(k / perRow), col = k % perRow;
       const inRow = Math.min(perRow, n - row * perRow);
-      const x = C / 2 + (col - (inRow - 1) / 2) * gap;
-      spots.push(V(cell.x + x, cell.y, cell.z + 3.4 + row * gap));
+      const x = C / 2 + (col - (inRow - 1) / 2) * gx;
+      spots.push(V(cell.x + x, cell.y, cell.z + 3.4 + row * gz));
     }
     return spots;
   }
-
   /** Chama todo mundo para a sala de reunião. ids já em ordem de importância. */
   startMeeting(ids) {
     const spots = this.meetingSpots(ids.length);
@@ -615,14 +708,14 @@ export class Office {
   goToMeeting(firstPerson = false) {
     const cell = this.cells.get('reuniao');
     if (!cell) return;
-    const f = this.floors.find((x) => Math.abs(x.y - cell.y) < 0.5);
+    const f = this.floors.find((x) => x.b === cell.b && Math.abs(x.y - cell.y) < 0.5);
+    if (!f) return;
     if (firstPerson) {
-      this.enterFirstPerson(f.index);
+      this.enterFirstPerson(f.key);
       this.fp.cam.position.set(this.meetingCEO.x, cell.y + 2.05, cell.z + 0.75);
       this.fp.cam.rotation.set(-0.18, Math.PI, 0, 'YXZ'); // do palco, olhando para a plateia
-    } else this.focusFloor(f.index);
+    } else this.focusFloor(f.key);
   }
-
   /** Salas sem departamento: reunião (mesa grande e TV) ou lounge (sofás e estante). */
   buildDecor(cell, kind) {
     const g = new THREE.Group();
@@ -651,18 +744,19 @@ export class Office {
       g.add(rug);
       g.add(this.shelf(C - 0.35, C / 2, -Math.PI / 2, hash(cell.x + '' + cell.z + cell.y)));
       g.add(this.plant(C - 0.8, C - 0.8), this.plant(0.8, C - 0.8), this.plant(0.8, 0.8));
-      this.roomSign(g, cell, '🛋️ Lounge', 'dept-sign sala');
+      this.roomSign(g, cell, kind === 'recepcao' ? '🛎️ Recepção' : '🛋️ Lounge', kind === 'recepcao' ? 'dept-sign' : 'dept-sign sala');
     }
     g.add(this.pendant(C / 2, C / 2, cell.color));
     this.world.add(g);
   }
 
   /** Núcleo central: elevador de vidro, escada e paredes de concreto. */
-  buildCore(y, color) {
-    const P = this.P, C = this.C;
-    const cell = { x: P, y, z: P, side: 's' };
+  buildCore(b, y, color) {
+    const P = this.P, C = this.C, ox = b.ox + P, oz = b.oz + P;
+    const cell = { x: ox, y, z: oz, side: 's' };
     const g = new THREE.Group();
-    g.position.set(P, y, P);
+    g.position.set(ox, y, oz);
+    g.userData.buildingId = b.id;
     g.add(box(C, 0.12, C, '#cbd5e1', C / 2, 0.06, C / 2));
     this.roomWalls(g, cell, color, '#e2e8f0');
     // poço do elevador (vidro, com cabine)
@@ -685,71 +779,101 @@ export class Office {
     wc.position.set(C - 1.5, 2.9, 2.9);
     wc.userData.decor = true;
     g.add(wc);
-    this.colliders.push({ y, x0: P + C - 2.8, x1: P + C - 0.2, z0: P + 0.2, z1: P + 2.8 }, { y, x0: P + 0.5, x1: P + 2, z0: P + 0.3, z1: P + 4.2 });
+    this.colliders.push({ y, x0: ox + C - 2.8, x1: ox + C - 0.2, z0: oz + 0.2, z1: oz + 2.8 }, { y, x0: ox + 0.5, x1: ox + 2, z0: oz + 0.3, z1: oz + 4.2 });
     this.world.add(g);
   }
-
-  buildBuilding() {
+  buildBuilding(b) {
     const { x: sx, z: sz } = this.size;
     const m = MARGIN, x0 = -m, x1 = sx + m, z0 = -m, z1 = sz + m;
     const bw = x1 - x0, bd = z1 - z0, cx = (x0 + x1) / 2, cz = (z0 + z1) / 2;
-    const H = FH - 0.4;
-    for (const f of this.floors) {
+    const H = FH - 0.4, ox = b.ox, oz = b.oz;
+    const L = this.linesOf({ ox: 0, oz: 0, rows: this.grid.rows });
+    const W = 1.5; // meia largura das aberturas (porta e passarela)
+    const furos = (face, y) => (this.furos?.get(b.id) ?? []).filter((h) => h.face === face && Math.abs(h.y - y) < 0.5).map((h) => h.u);
+    const partes = (a, c, us) => {
+      let out = [[a, c]];
+      for (const u of us) out = out.flatMap(([s, e]) => (u + W <= s || u - W >= e ? [[s, e]] : [[s, u - W], [u + W, e]].filter(([p, q]) => q - p > 0.05)));
+      return out;
+    };
+    const livre = (v, us, folga = 0.9) => us.every((u) => Math.abs(v - u) > W + folga);
+    const ext = (s, e, a, c) => [s === a ? s - 1 : s, e === c ? e + 1 : e]; // colisores passam dos cantos
+    const moldura = (fr, face, u) => {
+      // batentes e verga de uma abertura na fachada
+      const along = face === 's' || face === 'n';
+      const zf = face === 's' ? z1 : face === 'n' ? z0 : null, xf = face === 'e' ? x1 : face === 'w' ? x0 : null;
+      const post = (d) => (along ? box(0.25, 3, 0.4, '#1f2937', u + d, 1.5, zf) : box(0.4, 3, 0.25, '#1f2937', xf, 1.5, u + d));
+      fr.add(post(-W), post(W), along ? box(2 * W + 0.25, 0.3, 0.4, '#1f2937', u, 3, zf) : box(0.4, 0.3, 2 * W + 0.25, '#1f2937', xf, 3, u));
+    };
+    for (const f of b.floors) {
       const g = new THREE.Group();
-      g.position.y = f.y;
-      g.userData.floorY = f.y;
-      g.userData.slab = true;
+      g.position.set(ox, f.y, oz);
+      Object.assign(g.userData, { floorY: f.y, slab: true, buildingId: b.id });
       g.add(box(bw, 0.4, bd, '#e7e5e4', cx, -0.2, cz)); // laje (piso dos corredores)
       // passadeira colorida nos corredores
-      for (const h of this.hLines) { const r = box(sx, 0.02, 1.2, tint(f.color, 0.72).getStyle(), sx / 2, 0.01, h); r.castShadow = false; g.add(r); }
-      for (const v of this.vLines) { const r = box(1.2, 0.025, sz, tint(f.color, 0.72).getStyle(), v, 0.012, sz / 2); r.castShadow = false; g.add(r); }
+      for (const h of L.h) { const r = box(sx, 0.02, 1.2, tint(f.color, 0.72).getStyle(), sx / 2, 0.01, h); r.castShadow = false; g.add(r); }
+      for (const v of L.v) { const r = box(1.2, 0.025, sz, tint(f.color, 0.72).getStyle(), v, 0.012, sz / 2); r.castShadow = false; g.add(r); }
       // faixa colorida na borda da laje
       g.add(box(bw + 0.08, 0.36, 0.1, f.color, cx, -0.2, z1 + 0.02), box(0.1, 0.36, bd + 0.08, f.color, x1 + 0.02, -0.2, cz));
       g.add(box(bw + 0.08, 0.36, 0.1, f.color, cx, -0.2, z0 - 0.02), box(0.1, 0.36, bd + 0.08, f.color, x0 - 0.02, -0.2, cz));
-      // fachadas do fundo: parede com janelas
-      g.add(box(bw, H, 0.3, '#e2e8f0', cx, H / 2, z0 + 0.15), box(0.3, H, bd, '#e2e8f0', x0 + 0.15, H / 2, cz));
-      for (let x = x0 + 2; x < x1 - 1.5; x += 2.6) g.add(box(1.7, 2.4, 0.34, '#60a5fa', x, 2.1, z0 + 0.15));
-      for (let z = z0 + 2; z < z1 - 1.5; z += 2.6) g.add(box(0.34, 2.4, 1.7, '#60a5fa', x0 + 0.15, 2.1, z));
+      // fachadas do fundo (norte e oeste): parede com janelas, aberta onde há porta ou passarela
+      const fN = furos('n', f.y), fW = furos('w', f.y);
+      for (const [s0, e0] of partes(x0, x1, fN)) {
+        g.add(box(e0 - s0, H, 0.3, '#e2e8f0', (s0 + e0) / 2, H / 2, z0 + 0.15));
+        const [s, e] = ext(s0, e0, x0, x1);
+        this.colliders.push({ y: f.y, x0: ox + s, x1: ox + e, z0: oz + z0 - 1, z1: oz + z0 + 0.35 });
+      }
+      for (const [s0, e0] of partes(z0, z1, fW)) {
+        g.add(box(0.3, H, e0 - s0, '#e2e8f0', x0 + 0.15, H / 2, (s0 + e0) / 2));
+        const [s, e] = ext(s0, e0, z0, z1);
+        this.colliders.push({ y: f.y, x0: ox + x0 - 1, x1: ox + x0 + 0.35, z0: oz + s, z1: oz + e });
+      }
+      for (let x = x0 + 2; x < x1 - 1.5; x += 2.6) if (livre(x, fN)) g.add(box(1.7, 2.4, 0.34, '#60a5fa', x, 2.1, z0 + 0.15));
+      for (let z = z0 + 2; z < z1 - 1.5; z += 2.6) if (livre(z, fW)) g.add(box(0.34, 2.4, 1.7, '#60a5fa', x0 + 0.15, 2.1, z));
+      for (const u of fN) moldura(g, 'n', u);
+      for (const u of fW) moldura(g, 'w', u);
       // pilares de canto
       for (const [px, pz] of [[x0, z0], [x1, z0], [x0, z1], [x1, z1]]) g.add(box(0.8, FH, 0.8, '#475569', px, FH / 2 - 0.4, pz));
       // forro com luminárias (é o teto do andar de baixo)
-      if (f.index > 0) this.ceilingLights(g, -0.42);
+      if (f.level > 0) this.ceilingLights(g, -0.42);
       this.world.add(g);
-      this.colliders.push({ y: f.y, x0: x0 - 1, x1: x0 + 0.35, z0: z0 - 1, z1: z1 + 1 }, { y: f.y, x0: x0 - 1, x1: x1 + 1, z0: z0 - 1, z1: z0 + 0.35 });
 
-      // fachadas da frente: pele de vidro com caixilhos e brise (some quando o andar está em foco)
+      // fachadas da frente (sul e leste): pele de vidro com caixilhos e brise (some quando o andar está em foco)
       const fr = new THREE.Group();
-      fr.position.y = f.y;
-      fr.userData.floorY = f.y;
-      fr.userData.front = true;
-      const gs = new THREE.Mesh(new THREE.BoxGeometry(bw, H, 0.08), this.glass);
-      gs.position.set(cx, H / 2, z1);
-      const ge = new THREE.Mesh(new THREE.BoxGeometry(0.08, H, bd), this.glass);
-      ge.position.set(x1, H / 2, cz);
-      fr.add(gs, ge);
-      for (let x = x0 + 2.6; x < x1 - 0.5; x += 2.6) fr.add(box(0.12, H, 0.16, '#334155', x, H / 2, z1));
-      for (let z = z0 + 2.6; z < z1 - 0.5; z += 2.6) fr.add(box(0.16, H, 0.12, '#334155', x1, H / 2, z));
-      fr.add(box(bw, 0.1, 0.16, '#334155', cx, 1.1, z1), box(0.16, 0.1, bd, '#334155', x1, 1.1, cz));
-      fr.add(box(bw + 0.6, 0.12, 0.7, tint(f.color, 0.15).getStyle(), cx + 0.3, H - 0.1, z1 + 0.35), box(0.7, 0.12, bd, tint(f.color, 0.15).getStyle(), x1 + 0.35, H - 0.1, cz));
-      if (f.index === 0) {
-        // porta de entrada
-        fr.add(box(3, 2.8, 0.2, '#1f2937', sx / 2, 1.4, z1 + 0.05));
-        fr.add(box(1.3, 2.5, 0.22, '#7dd3fc', sx / 2 - 0.7, 1.3, z1 + 0.06), box(1.3, 2.5, 0.22, '#7dd3fc', sx / 2 + 0.7, 1.3, z1 + 0.06));
+      fr.position.set(ox, f.y, oz);
+      Object.assign(fr.userData, { floorY: f.y, front: true, buildingId: b.id });
+      const fS = furos('s', f.y), fE = furos('e', f.y);
+      for (const [s0, e0] of partes(x0, x1, fS)) {
+        const gs = new THREE.Mesh(new THREE.BoxGeometry(e0 - s0, H, 0.08), this.glass);
+        gs.position.set((s0 + e0) / 2, H / 2, z1);
+        fr.add(gs, box(e0 - s0, 0.1, 0.16, '#334155', (s0 + e0) / 2, 1.1, z1));
+        const [s, e] = ext(s0, e0, x0, x1);
+        this.colliders.push({ y: f.y, x0: ox + s, x1: ox + e, z0: oz + z1 - 0.35, z1: oz + z1 + 1 });
       }
+      for (const [s0, e0] of partes(z0, z1, fE)) {
+        const ge = new THREE.Mesh(new THREE.BoxGeometry(0.08, H, e0 - s0), this.glass);
+        ge.position.set(x1, H / 2, (s0 + e0) / 2);
+        fr.add(ge, box(0.16, 0.1, e0 - s0, '#334155', x1, 1.1, (s0 + e0) / 2));
+        const [s, e] = ext(s0, e0, z0, z1);
+        this.colliders.push({ y: f.y, x0: ox + x1 - 0.35, x1: ox + x1 + 1, z0: oz + s, z1: oz + e });
+      }
+      for (let x = x0 + 2.6; x < x1 - 0.5; x += 2.6) if (livre(x, fS, 0.1)) fr.add(box(0.12, H, 0.16, '#334155', x, H / 2, z1));
+      for (let z = z0 + 2.6; z < z1 - 0.5; z += 2.6) if (livre(z, fE, 0.1)) fr.add(box(0.16, H, 0.12, '#334155', x1, H / 2, z));
+      fr.add(box(bw + 0.6, 0.12, 0.7, tint(f.color, 0.15).getStyle(), cx + 0.3, H - 0.1, z1 + 0.35), box(0.7, 0.12, bd, tint(f.color, 0.15).getStyle(), x1 + 0.35, H - 0.1, cz));
+      for (const u of fS) moldura(fr, 's', u);
+      for (const u of fE) moldura(fr, 'e', u);
       this.world.add(fr);
-      this.colliders.push({ y: f.y, x0: x1 - 0.35, x1: x1 + 1, z0: z0 - 1, z1: z1 + 1 }, { y: f.y, x0: x0 - 1, x1: x1 + 1, z0: z1 - 0.35, z1: z1 + 1 });
 
-      const n = f.index === 0 ? 'Térreo' : `${f.index}º andar`;
+      const n = f.level === 0 ? 'Térreo' : `${f.level}º andar`;
       const sign = label(`<b>${n}</b> · ${escape(f.name)}`, 'floor-sign');
-      sign.position.set(x0 - 0.6, f.y + FH / 2, z1 + 0.6);
-      sign.userData.floorY = f.y;
+      sign.position.set(ox + x0 - 0.6, f.y + FH / 2, oz + z1 + 0.6);
+      Object.assign(sign.userData, { floorY: f.y, buildingId: b.id });
       this.world.add(sign);
     }
   }
-
   ceilingLights(g, y) {
-    for (const h of this.hLines) for (let x = 2; x < this.size.x; x += 4) g.add(this.lightPanel(x, y, h, 1.4, 0.5));
-    for (const v of this.vLines) for (let z = 2; z < this.size.z; z += 4) g.add(this.lightPanel(v, y, z, 0.5, 1.4));
+    const L = this.linesOf({ ox: 0, oz: 0, rows: this.grid.rows }); // dentro do grupo do prédio (coordenadas locais)
+    for (const h of L.h) for (let x = 2; x < this.size.x; x += 4) g.add(this.lightPanel(x, y, h, 1.4, 0.5));
+    for (const v of L.v) for (let z = 2; z < this.size.z; z += 4) g.add(this.lightPanel(v, y, z, 0.5, 1.4));
   }
   lightPanel(x, y, z, w, d) {
     const m = new THREE.Mesh(new THREE.BoxGeometry(w, 0.05, d), new THREE.MeshBasicMaterial({ color: '#fef9c3' }));
@@ -757,35 +881,21 @@ export class Office {
     return m;
   }
 
-  buildRoof() {
+  buildRoof(b, central = false) {
     const { x: sx, z: sz } = this.size;
     const m = MARGIN, x0 = -m, x1 = sx + m, z0 = -m, z1 = sz + m;
     const bw = x1 - x0, bd = z1 - z0, cx = (x0 + x1) / 2, cz = (z0 + z1) / 2;
-    const top = this.grid.floors * FH;
+    const top = b.floors.length * FH;
     const g = new THREE.Group();
-    g.userData.roof = true;
-    g.userData.floorY = top;
-    g.userData.slab = true;
-    g.position.y = top;
+    Object.assign(g.userData, { roof: true, floorY: top, slab: true, buildingId: b.id });
+    g.position.set(b.ox, top, b.oz);
     g.add(box(bw + 0.4, 0.5, bd + 0.4, '#94a3b8', cx, -0.2, cz));
     g.add(box(bw - 0.4, 0.04, bd - 0.4, '#a8a29e', cx, 0.07, cz));
     this.ceilingLights(g, -0.47);
     // platibanda
-    for (const [w, d, x, z] of [[bw + 0.4, 0.4, cx, z0 - 0.0], [bw + 0.4, 0.4, cx, z1], [0.4, bd + 0.4, x0, cz], [0.4, bd + 0.4, x1, cz]]) {
+    for (const [w, d, x, z] of [[bw + 0.4, 0.4, cx, z0], [bw + 0.4, 0.4, cx, z1], [0.4, bd + 0.4, x0, cz], [0.4, bd + 0.4, x1, cz]]) {
       g.add(box(w, 1, d, '#e2e8f0', x, 0.5, z), box(w + 0.1, 0.12, d + 0.1, '#475569', x, 1.05, z));
     }
-    // heliponto
-    const hx = sx * 0.72, hz = sz * 0.72, r = Math.min(sx, sz) * 0.2;
-    const pad = new THREE.Mesh(new THREE.CylinderGeometry(r, r, 0.12, 24), mat('#334155'));
-    pad.position.set(hx, 0.12, hz);
-    pad.receiveShadow = true;
-    const ring = new THREE.Mesh(new THREE.RingGeometry(r * 0.78, r * 0.88, 32), new THREE.MeshBasicMaterial({ color: '#facc15' }));
-    ring.rotation.x = -Math.PI / 2;
-    ring.position.set(hx, 0.19, hz);
-    g.add(pad, ring);
-    const hw = r * 0.18, hh = r * 0.9;
-    for (const dx of [-hh / 3, hh / 3]) { const b = box(hw, 0.03, hh, '#f8fafc', hx + dx, 0.2, hz); b.castShadow = false; g.add(b); }
-    { const b = box(hh * 0.66, 0.03, hw, '#f8fafc', hx, 0.2, hz); b.castShadow = false; g.add(b); }
     // placas solares
     for (let i = 0; i < 3; i++) for (let j = 0; j < 4; j++) {
       const p = new THREE.Group();
@@ -794,21 +904,34 @@ export class Office {
       p.rotation.x = -0.45;
       g.add(p, box(0.1, 0.6, 0.1, '#64748b', 2 + i * 2.6, 0.35, 1.5 + j * 1.9));
     }
-    // casa de máquinas do elevador sobre o núcleo + caixa d'água
+    // casa de máquinas do elevador sobre o núcleo
     const P = this.P, C = this.C;
     g.add(box(C - 1, 2.6, C - 1, '#e2e8f0', P + C / 2, 1.3, P + C / 2), box(C - 0.6, 0.25, C - 0.6, '#475569', P + C / 2, 2.7, P + C / 2));
     g.add(box(1.2, 2, 0.1, '#64748b', P + C / 2, 1, P + C - 0.45));
-    const tank = new THREE.Mesh(new THREE.CylinderGeometry(1.3, 1.3, 2.2, 14), mat('#38bdf8'));
-    tank.position.set(P + C / 2 - 1.6, 4.3, P + C / 2);
-    tank.castShadow = true;
-    const lid = new THREE.Mesh(new THREE.ConeGeometry(1.4, 0.5, 14), mat('#0284c7'));
-    lid.position.set(P + C / 2 - 1.6, 5.65, P + C / 2);
-    g.add(tank, lid);
-    // antena
-    g.add(box(0.12, 4, 0.12, '#475569', P + C / 2 + 2, 4.8, P + C / 2 + 1));
-    const tip = new THREE.Mesh(new THREE.SphereGeometry(0.18, 8, 6), new THREE.MeshBasicMaterial({ color: '#ef4444' }));
-    tip.position.set(P + C / 2 + 2, 6.9, P + C / 2 + 1);
-    g.add(tip);
+    if (central) {
+      // heliponto, caixa d'água e antena: só no prédio Central
+      const hx = sx * 0.72, hz = sz * 0.72, r = Math.min(sx, sz) * 0.2;
+      const pad = new THREE.Mesh(new THREE.CylinderGeometry(r, r, 0.12, 24), mat('#334155'));
+      pad.position.set(hx, 0.12, hz);
+      pad.receiveShadow = true;
+      const ring = new THREE.Mesh(new THREE.RingGeometry(r * 0.78, r * 0.88, 32), new THREE.MeshBasicMaterial({ color: '#facc15' }));
+      ring.rotation.x = -Math.PI / 2;
+      ring.position.set(hx, 0.19, hz);
+      g.add(pad, ring);
+      const hw = r * 0.18, hh = r * 0.9;
+      for (const dx of [-hh / 3, hh / 3]) { const bx = box(hw, 0.03, hh, '#f8fafc', hx + dx, 0.2, hz); bx.castShadow = false; g.add(bx); }
+      { const bx = box(hh * 0.66, 0.03, hw, '#f8fafc', hx, 0.2, hz); bx.castShadow = false; g.add(bx); }
+      const tank = new THREE.Mesh(new THREE.CylinderGeometry(1.3, 1.3, 2.2, 14), mat('#38bdf8'));
+      tank.position.set(P + C / 2 - 1.6, 4.3, P + C / 2);
+      tank.castShadow = true;
+      const lid = new THREE.Mesh(new THREE.ConeGeometry(1.4, 0.5, 14), mat('#0284c7'));
+      lid.position.set(P + C / 2 - 1.6, 5.65, P + C / 2);
+      g.add(tank, lid);
+      g.add(box(0.12, 4, 0.12, '#475569', P + C / 2 + 2, 4.8, P + C / 2 + 1));
+      const tip = new THREE.Mesh(new THREE.SphereGeometry(0.18, 8, 6), new THREE.MeshBasicMaterial({ color: '#ef4444' }));
+      tip.position.set(P + C / 2 + 2, 6.9, P + C / 2 + 1);
+      g.add(tip);
+    }
     // ar-condicionado
     for (let i = 0; i < 3; i++) {
       const ax = sx * 0.15 + i * 2.2, az = sz - 1.5;
@@ -817,50 +940,127 @@ export class Office {
       fan.position.set(ax, 1.18, az);
       g.add(fan);
     }
-    const nome = label('🏢 Keita Enterprise', 'floor-sign roof');
-    nome.position.set(P + C / 2, 7.6, P + C / 2);
+    const nome = label(central ? '🏢 Keita Enterprise' : `🏢 ${escape(b.name)}`, 'floor-sign roof');
+    nome.position.set(P + C / 2, central ? 7.6 : 4.2, P + C / 2);
     g.add(nome);
     this.world.add(g);
   }
 
-  buildOutdoors() {
+  /** Passarela de vidro no 1º andar, ligando um prédio ao Central. */
+  buildPassarela(p) {
     const g = new THREE.Group();
-    g.userData.allFloors = true;
-    const { x: sx, z: sz } = this.size;
-    const m = MARGIN, z1 = sz + m;
-    // calçada / praça em volta do prédio
-    g.add(box(sx + 16, 0.14, sz + 14, '#d6d3d1', sx / 2, -0.15, sz / 2 + 1));
-    for (let x = -7; x < sx + 8; x += 2) { const l = box(0.04, 0.02, sz + 14, '#c4bfba', x, -0.07, sz / 2 + 1); l.castShadow = false; g.add(l); }
-    // degraus e marquise da entrada
-    g.add(box(6, 0.12, 2, '#e7e5e4', sx / 2, -0.04, z1 + 1));
-    g.add(box(7, 0.25, 4, '#334155', sx / 2, 3.4, z1 + 2));
-    g.add(box(7.1, 0.08, 4.1, '#f59e0b', sx / 2, 3.25, z1 + 2));
-    for (const dx of [-3.2, 3.2]) g.add(box(0.2, 3.4, 0.2, '#475569', sx / 2 + dx, 1.6, z1 + 3.8));
-    for (const dx of [-4.5, 4.5]) { g.add(box(1.2, 0.6, 1.2, '#78716c', sx / 2 + dx, 0.15, z1 + 2.5)); g.add(this.plant(sx / 2 + dx, z1 + 2.5)); }
-    // rua na frente
-    const ry = z1 + 11;
-    g.add(box(220, 0.1, 9, '#374151', sx / 2, -0.12, ry));
-    g.add(box(220, 0.25, 0.4, '#9ca3af', sx / 2, -0.08, ry - 4.6), box(220, 0.25, 0.4, '#9ca3af', sx / 2, -0.08, ry + 4.6));
-    for (let x = -100; x < 110; x += 5) { const d = box(2.4, 0.02, 0.25, '#f8fafc', sx / 2 + x, -0.06, ry); d.castShadow = false; g.add(d); }
-    // faixa de pedestres
-    for (let i = 0; i < 6; i++) { const f = box(0.6, 0.02, 8, '#f8fafc', sx / 2 - 3 + i * 1.2, -0.06, ry); f.castShadow = false; g.add(f); }
-    // postes
-    for (let x = -6; x <= sx + 8; x += 9) g.add(this.lamp(x, ry - 5.3));
-    // carros
-    const cars = ['#ef4444', '#3b82f6', '#f8fafc', '#facc15', '#10b981'];
-    [-14, -4, sx + 6, sx + 16, sx + 28].forEach((x, i) => g.add(this.car(x, ry + (i % 2 ? 2.2 : -2.2), cars[i], i % 2 ? Math.PI : 0)));
-    // árvores (atrás e dos lados)
-    for (let i = 0; i < 26; i++) {
-      const ang = (i / 26) * Math.PI * 2 + 0.3;
-      const r = Math.max(sx, sz) * 0.75 + 10 + (hash('t' + i) % 12);
-      const x = sx / 2 + Math.cos(ang) * r, z = sz / 2 + Math.sin(ang) * r;
-      if (z > z1 + 4 && z < ry + 7) continue;
-      g.add(this.tree(x, z, 0.8 + (hash('s' + i) % 5) / 6));
+    Object.assign(g.userData, { floorY: FH, bridge: true, buildingId: null });
+    g.position.y = FH;
+    const alongX = Math.abs(p.a.x - p.b.x) > Math.abs(p.a.z - p.b.z);
+    const lo = (alongX ? Math.min(p.a.x, p.b.x) : Math.min(p.a.z, p.b.z)) - 1.6;
+    const hi = (alongX ? Math.max(p.a.x, p.b.x) : Math.max(p.a.z, p.b.z)) + 1.6;
+    const len = hi - lo, mid = (lo + hi) / 2, c = alongX ? p.a.z : p.a.x, w = p.largura ?? 3;
+    // B(comprimento, altura, largura, cor, posição ao longo, y, posição de lado)
+    const B = (Lx, h, Wd, color, u, y, v) => (alongX ? box(Lx, h, Wd, color, u, y, v) : box(Wd, h, Lx, color, v, y, u));
+    g.add(B(len, 0.35, w + 0.4, '#cbd5e1', mid, -0.18, c), B(len, 0.04, 1.2, '#93c5fd', mid, 0.02, c));
+    for (const sgn of [-1, 1]) {
+      const side = c + (sgn * w) / 2;
+      const vg = new THREE.Mesh(alongX ? new THREE.BoxGeometry(len, 1.1, 0.06) : new THREE.BoxGeometry(0.06, 1.1, len), this.glass);
+      vg.position.set(alongX ? mid : side, 0.6, alongX ? side : mid);
+      g.add(vg, B(len, 0.08, 0.12, '#475569', mid, 1.18, side));
+      this.colliders.push(alongX ? { y: FH, x0: lo, x1: hi, z0: side - 0.1, z1: side + 0.1 } : { y: FH, x0: side - 0.1, x1: side + 0.1, z0: lo, z1: hi });
     }
-    for (let x = -4; x < sx + 6; x += 6) g.add(this.tree(x, -m - 4, 0.75));
+    g.add(B(len, 0.12, w + 0.8, '#e2e8f0', mid, 3.1, c));
+    for (const t of [0.3, 0.7]) {
+      const u = lo + len * t;
+      g.add(B(0.5, FH, 0.5, '#64748b', u, -FH / 2, c));
+      this.colliders.push(alongX ? { y: 0, x0: u - 0.3, x1: u + 0.3, z0: c - 0.3, z1: c + 0.3 } : { y: 0, x0: c - 0.3, x1: c + 0.3, z0: u - 0.3, z1: u + 0.3 });
+    }
+    this.passarelas = [...(this.passarelas ?? []), { alongX, lo, hi, c, w }];
     this.world.add(g);
   }
-
+  naPassarela(p) {
+    return (this.passarelas ?? []).some(({ alongX, lo, hi, c, w }) => {
+      const u = alongX ? p.x : p.z, v = alongX ? p.z : p.x;
+      return u >= lo && u <= hi && Math.abs(v - c) <= w / 2;
+    });
+  }
+  buildOutdoors() {
+    const g = new THREE.Group();
+    Object.assign(g.userData, { allFloors: true, buildingId: null });
+    const { nos, arestas } = this.malha;
+    const pa = this.campus.patio, half = pa.size / 2, bb = this.campus.bbox;
+    // calçadas sobre a malha de ruas (as rotas dos funcionários andam por elas)
+    const segs = [];
+    const calcada = (a, b, w = 3) => {
+      const len = Math.hypot(b.x - a.x, b.z - a.z);
+      if (len < 0.05) return;
+      segs.push([a, b]);
+      const s = Math.abs(b.x - a.x) >= Math.abs(b.z - a.z)
+        ? box(len + w, 0.14, w, '#d6d3d1', (a.x + b.x) / 2, -0.15, a.z)
+        : box(w, 0.14, len + w, '#d6d3d1', a.x, -0.15, (a.z + b.z) / 2);
+      s.castShadow = false;
+      g.add(s);
+    };
+    const feitas = new Set();
+    for (const [id, lista] of arestas) for (const { para } of lista) {
+      const k = [id, para].sort().join('|');
+      if (feitas.has(k)) continue;
+      feitas.add(k);
+      const a = nos.get(id), b = nos.get(para);
+      if (a.y > 0.5 || b.y > 0.5) continue; // passarela
+      if (Math.abs(a.x - b.x) > 0.05 && Math.abs(a.z - b.z) > 0.05) { const q = { x: b.x, z: a.z }; calcada(a, q); calcada(q, b); } else calcada(a, b);
+    }
+    // pátio com chafariz, bancos e plantas
+    g.add(box(pa.size, 0.16, pa.size, '#e7e5e4', pa.cx, -0.13, pa.cz));
+    for (let d = -half + 3; d < half; d += 3) {
+      const l1 = box(0.05, 0.02, pa.size, '#d6d3d1', pa.cx + d, -0.04, pa.cz), l2 = box(pa.size, 0.02, 0.05, '#d6d3d1', pa.cx, -0.04, pa.cz + d);
+      l1.castShadow = l2.castShadow = false;
+      g.add(l1, l2);
+    }
+    const fonte = new THREE.Mesh(new THREE.CylinderGeometry(2.4, 2.6, 0.6, 20), mat('#94a3b8'));
+    fonte.position.set(pa.cx, 0.1, pa.cz);
+    const agua = new THREE.Mesh(new THREE.CylinderGeometry(2.1, 2.1, 0.1, 20), new THREE.MeshStandardMaterial({ color: '#38bdf8', emissive: '#0ea5e9', emissiveIntensity: 0.25 }));
+    agua.position.set(pa.cx, 0.42, pa.cz);
+    g.add(fonte, agua, box(0.3, 1.6, 0.3, '#bae6fd', pa.cx, 1.1, pa.cz));
+    this.colliders.push({ y: 0, x0: pa.cx - 2.7, x1: pa.cx + 2.7, z0: pa.cz - 2.7, z1: pa.cz + 2.7 });
+    for (const [dx, dz, rot] of [[0, -5, 0], [0, 5, 0], [-5, 0, 1], [5, 0, 1]]) {
+      g.add(rot ? box(0.7, 0.45, 2.4, '#a16207', pa.cx + dx, 0.25, pa.cz + dz) : box(2.4, 0.45, 0.7, '#a16207', pa.cx + dx, 0.25, pa.cz + dz));
+    }
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) g.add(this.plant(pa.cx + sx * (half - 1.5), pa.cz + sz * (half - 1.5)));
+    // marquise na porta principal do Central
+    const d0 = this.buildings[0].portas[0].outer;
+    g.add(box(7, 0.25, 4, '#334155', d0.x, 3.4, d0.z + 1.5), box(7.1, 0.08, 4.1, '#f59e0b', d0.x, 3.25, d0.z + 1.5));
+    for (const dx of [-3.2, 3.2]) {
+      g.add(box(0.2, 3.4, 0.2, '#475569', d0.x + dx, 1.6, d0.z + 3.3));
+      this.colliders.push({ y: 0, x0: d0.x + dx - 0.2, x1: d0.x + dx + 0.2, z0: d0.z + 3.1, z1: d0.z + 3.5 });
+    }
+    // rua ao sul do pátio
+    const ry = pa.cz + half + 9, rx = (bb.x0 + bb.x1) / 2, rw = bb.x1 - bb.x0 + 120;
+    calcada({ x: pa.cx, z: pa.cz + half }, { x: pa.cx, z: ry - 4.6 });
+    g.add(box(rw, 0.1, 9, '#374151', rx, -0.12, ry));
+    g.add(box(rw, 0.25, 0.4, '#9ca3af', rx, -0.08, ry - 4.6), box(rw, 0.25, 0.4, '#9ca3af', rx, -0.08, ry + 4.6));
+    for (let x = -rw / 2; x < rw / 2; x += 5) { const d = box(2.4, 0.02, 0.25, '#f8fafc', rx + x, -0.06, ry); d.castShadow = false; g.add(d); }
+    for (let i = 0; i < 6; i++) { const f = box(0.6, 0.02, 8, '#f8fafc', pa.cx - 3 + i * 1.2, -0.06, ry); f.castShadow = false; g.add(f); }
+    for (let x = bb.x0; x <= bb.x1; x += 12) g.add(this.lamp(x, ry - 5.3));
+    const cars = ['#ef4444', '#3b82f6', '#f8fafc', '#facc15', '#10b981'];
+    [bb.x0 - 12, bb.x0 + 6, pa.cx + 14, bb.x1 - 8, bb.x1 + 14].forEach((x, i) => g.add(this.car(x, ry + (i % 2 ? 2.2 : -2.2), cars[i], i % 2 ? Math.PI : 0)));
+    // árvores longe dos prédios, das calçadas, do pátio e da rua
+    const distSeg = (x, z, [a, b]) => {
+      const dx = b.x - a.x, dz = b.z - a.z, l2 = dx * dx + dz * dz || 1;
+      const t = Math.max(0, Math.min(1, ((x - a.x) * dx + (z - a.z) * dz) / l2));
+      return Math.hypot(x - (a.x + t * dx), z - (a.z + t * dz));
+    };
+    const livre = (x, z) => !this.buildings.some((b) => x > b.x0 - 3 && x < b.x1 + 3 && z > b.z0 - 3 && z < b.z1 + 3)
+      && !(Math.abs(x - pa.cx) < half + 2 && Math.abs(z - pa.cz) < half + 2)
+      && !(z > ry - 7.5 && z < ry + 7.5)
+      && segs.every((sg) => distSeg(x, z, sg) > 3.5);
+    const cx = (bb.x0 + bb.x1) / 2, cz = (bb.z0 + bb.z1) / 2, R = Math.max(bb.x1 - bb.x0, bb.z1 - bb.z0) / 2;
+    for (let i = 0; i < 44; i++) {
+      const ang = (i / 44) * Math.PI * 2 + 0.3, r = R + 8 + (hash('t' + i) % 14);
+      const x = cx + Math.cos(ang) * r, z = cz + Math.sin(ang) * r;
+      if (livre(x, z)) g.add(this.tree(x, z, 0.8 + (hash('s' + i) % 5) / 6));
+    }
+    for (let x = bb.x0; x <= bb.x1; x += 7) for (let z = bb.z0; z <= bb.z1; z += 7) {
+      if (hash(`a${x | 0}:${z | 0}`) % 3 === 0 && livre(x, z)) g.add(this.tree(x, z, 0.7 + (hash(`b${x | 0}`) % 4) / 6));
+    }
+    this.world.add(g);
+  }
   lamp(x, z) {
     const g = new THREE.Group();
     const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.12, 4.4, 6), mat('#334155'));
@@ -925,13 +1125,27 @@ export class Office {
   }
 
   /** Centraliza a câmera num andar (ou no prédio todo, com null). */
-  focusFloor(index) {
-    if (this.fp.on) return this.enterFirstPerson(index);
-    const f = this.floors?.find((x) => x.index === index);
-    this.setCut(f ? index : null);
-    const target = f ? V(this.home.target.x, f.y + 1.5, this.home.target.z) : this.home.target.clone();
+  focusFloor(key) {
+    if (this.fp.on) return key == null ? undefined : this.enterFirstPerson(key);
+    const f = key != null ? this.floors?.find((x) => x.key === key) : null;
+    this.setCut(f ? f.key : null);
+    this.panToBuilding(f ? this.bOf(f.b) : null, f ? f.y + 1.5 : null, 'andar');
+  }
+  /** Mostra um prédio inteiro (todos os andares); os outros somem. */
+  focusBuilding(id) {
+    if (this.fp.on) return;
+    const b = this.buildings?.find((x) => x.id === id);
+    this.setCut(null, b?.id ?? null);
+    this.panToBuilding(b ?? null, null, 'edificio');
+  }
+  panToBuilding(b, y, modo) {
+    let target, zoom;
+    if (!b) { target = this.home.target.clone(); zoom = 1; } else {
+      target = V(b.cx, y ?? (b.floors.length * FH) / 2 + 1, b.cz);
+      zoom = (modo === 'andar' ? 1.35 : 0.95) * (this.span / this.towerSpan);
+    }
     const delta = target.sub(this.controls.target);
-    this.panTo = { delta, t: 0, start: this.controls.target.clone(), cam: this.camera.position.clone(), zoom: [this.camera.zoom, f ? 1.9 : 1] };
+    this.panTo = { delta, t: 0, start: this.controls.target.clone(), cam: this.camera.position.clone(), zoom: [this.camera.zoom, zoom] };
   }
   plant(x, z) {
     const g = new THREE.Group();
@@ -1059,12 +1273,14 @@ export class Office {
     const a = this.actors.get(agentId);
     if (!a) return;
     if (this.fp.on) return;
-    const fl = this.floors?.find((f) => Math.abs(f.y - (a.home?.y ?? a.group.position.y)) < 1);
-    if (fl) this.setCut(fl.index);
+    const p = a.home ?? a.group.position;
+    const b = this.buildingOf(p);
+    const fl = b && this.floors?.find((f) => f.b === b.id && Math.abs(f.y - p.y) < 1);
+    if (fl) this.setCut(fl.key);
+    const zoom = Math.max(this.camera.zoom, (1.35 * this.span) / (this.towerSpan ?? this.span));
     const delta = a.group.position.clone().sub(this.controls.target);
-    this.panTo = { delta, t: 0, start: this.controls.target.clone(), cam: this.camera.position.clone() };
+    this.panTo = { delta, t: 0, start: this.controls.target.clone(), cam: this.camera.position.clone(), zoom: [this.camera.zoom, zoom] };
   }
-
   /** Boca mexendo enquanto a voz do funcionário toca. */
   setSpeaking(agentId, on) {
     const a = this.actors.get(agentId);
@@ -1102,72 +1318,98 @@ export class Office {
   }
 
   // ---------- corte por andar ----------
-  setCut(index) {
-    const f = this.floors?.find((x) => x.index === index);
-    this.currentFloor = f ? index : null;
+  setCut(key, buildingId = null) {
+    const f = key != null ? this.floors?.find((x) => x.key === key) : null;
+    this.currentFloor = f ? f.key : null;
+    this.currentBuilding = f ? f.b : this.buildings?.some((b) => b.id === buildingId) ? buildingId : null;
     this.floorY = f ? f.y : null;
     this.applyVisibility();
-    this.onFloorChange?.(this.currentFloor, this.fp.on, this.fp.controls.isLocked);
+    this.onFloorChange?.(this.currentFloor, this.fp.on, this.fp.controls.isLocked, this.currentBuilding);
   }
-
-  /** Prédio todo: tudo aparece. Andar escolhido: só ele (e, na 1ª pessoa, a laje de cima como teto). */
   /** Prédio todo: tudo aparece. Andar escolhido: só ele, sem a fachada da frente (e, na 1ª pessoa, a laje de cima como teto). */
   applyVisibility() {
-    const fy = this.floorY;
-    const all = fy === null || fy === undefined;
+    const fy = this.floorY, bid = this.currentBuilding;
+    const all = !this.fp.on && fy == null && bid == null;
     for (const child of this.world.children) {
-      const y = child.userData.floorY ?? child.position.y;
-      if (all) child.visible = true;
-      else if (child.userData.allFloors) child.visible = true;
-      else if (Math.abs(y - fy) < 0.5) child.visible = !child.userData.roof && !(child.userData.front && !this.fp.on);
-      else if (this.fp.on && child.userData.slab && Math.abs(y - (fy + FH)) < 0.5) child.visible = true; // teto
-      else child.visible = false;
+      const u = child.userData, y = u.floorY ?? child.position.y, cb = u.buildingId ?? null;
+      if (all || u.allFloors) child.visible = true;
+      else if (this.fp.on) {
+        // 1ª pessoa: o nível onde você está, em todos os prédios, mais a laje de cima como teto
+        const f = fy ?? 0;
+        child.visible = u.bridge || (Math.abs(y - f) < 0.5 ? !u.roof : !!u.slab && Math.abs(y - (f + FH)) < 0.5);
+      } else if (fy == null) child.visible = cb === bid && !u.bridge; // um prédio inteiro
+      else child.visible = cb === bid && Math.abs(y - fy) < 0.5 && !u.roof && !u.front; // um andar, sem a fachada da frente
     }
-    // luminárias pendentes só aparecem com o andar aberto (no prédio todo atravessariam a laje de cima)
-    for (const child of this.world.children) child.traverse?.((o) => { if (o.userData?.pendant) o.visible = !all; });
-    this.labels.domElement.classList.toggle('overview', all && !this.fp.on);
+    // luminárias pendentes só aparecem com um andar aberto (no prédio todo atravessariam a laje de cima)
+    const aberto = this.fp.on || fy != null;
+    for (const child of this.world.children) child.traverse?.((o) => { if (o.userData?.pendant) o.visible = aberto; });
+    this.labels.domElement.classList.toggle('overview', !aberto);
   }
-  onFloor(y) {
-    return this.floorY === null || this.floorY === undefined || Math.abs(y - this.floorY) < 0.5;
+  /** O funcionário aparece? Depende do modo: campus (todos), prédio, andar ou 1ª pessoa. */
+  visibleAt(p) {
+    if (this.fp.on) return Math.abs(p.y - (this.floorY ?? 0)) < 0.5;
+    if (this.floorY == null && this.currentBuilding == null) return true;
+    const b = this.buildingOf(p);
+    if (b?.id !== this.currentBuilding) return false;
+    return this.floorY == null || Math.abs(p.y - this.floorY) < 0.5;
   }
   // ---------- 1ª pessoa ----------
   setupFirstPerson() {
     const cam = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.05, 400);
     const controls = new PointerLockControls(cam, this.labels.domElement);
     this.fp = { on: false, cam, controls, keys: new Set(), vel: new THREE.Vector3() };
-    controls.addEventListener('lock', () => this.onFloorChange?.(this.currentFloor, true, true));
-    controls.addEventListener('unlock', () => this.onFloorChange?.(this.currentFloor, true, false));
+    controls.addEventListener('lock', () => this.onFloorChange?.(this.currentFloor, true, true, this.currentBuilding));
+    controls.addEventListener('unlock', () => this.onFloorChange?.(this.currentFloor, true, false, this.currentBuilding));
     const isTyping = () => ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName);
     addEventListener('keydown', (e) => {
       if (!this.fp.on || isTyping()) return;
       const k = e.key.toLowerCase();
       if (k === 'e' || k === 'pageup') this.changeFloor(+1);
       else if (k === 'q' || k === 'pagedown') this.changeFloor(-1);
+      else if (k === 'p') this.toPatio();
       else this.fp.keys.add(k);
     });
     addEventListener('keyup', (e) => this.fp.keys.delete(e.key.toLowerCase()));
     addEventListener('blur', () => this.fp.keys.clear());
   }
 
-  enterFirstPerson(index = this.currentFloor ?? this.floors?.at(-1)?.index ?? 0) {
-    const f = this.floors.find((x) => x.index === index) ?? this.floors.at(-1);
+  enterFirstPerson(key = this.currentFloor ?? (this.currentBuilding ? `${this.currentBuilding}:0` : null)) {
+    const f = key != null ? this.floors?.find((x) => x.key === key) : null;
     const fp = this.fp;
     const first = !fp.on;
     fp.on = true;
     this.activeCam = fp.cam;
     this.controls.enabled = false;
-    if (first) {
-      // sai do elevador, olhando para o corredor
-      const e = this.elevator(f.y);
-      fp.cam.position.set(e.out.x, f.y + 1.65, e.out.z + 0.4);
-      fp.cam.rotation.set(0, Math.PI, 0, 'YXZ');
+    if (!f) {
+      this.toPatio();
     } else {
-      fp.cam.position.y = f.y + 1.65;
+      if (first || this.buildingOf(fp.cam.position)?.id !== f.b) {
+        // sai do elevador do prédio, olhando para o corredor
+        const e = this.elevator(f.y, this.bOf(f.b));
+        fp.cam.position.set(e.out.x, f.y + 1.65, e.out.z + 0.4);
+        fp.cam.rotation.set(0, Math.PI, 0, 'YXZ');
+      } else fp.cam.position.y = f.y + 1.65;
+      this.setFpY(f.y);
     }
-    this.setCut(f.index);
     this.resize();
   }
-
+  /** Tecla P: volta ao pátio, olhando para o prédio Central. */
+  toPatio() {
+    if (!this.fp.on || !this.campus) return;
+    const pa = this.campus.patio;
+    this.fp.cam.position.set(pa.cx, 1.65, pa.cz + 6);
+    this.fp.cam.rotation.set(0, 0, 0, 'YXZ');
+    this.setFpY(0);
+  }
+  /** Na 1ª pessoa: guarda o nível e descobre em que prédio e andar você está. */
+  setFpY(y) {
+    this.floorY = y;
+    const b = this.buildingOf(this.fp.cam.position);
+    this.currentBuilding = b?.id ?? null;
+    this.currentFloor = (b && this.floors?.find((x) => x.b === b.id && Math.abs(x.y - y) < 0.5)?.key) ?? null;
+    this.applyVisibility();
+    this.onFloorChange?.(this.currentFloor, true, this.fp.controls.isLocked, this.currentBuilding);
+  }
   exitFirstPerson() {
     const fp = this.fp;
     if (!fp.on) return;
@@ -1176,16 +1418,19 @@ export class Office {
     if (fp.controls.isLocked) fp.controls.unlock();
     this.activeCam = this.camera;
     this.controls.enabled = true;
-    this.setCut(this.currentFloor);
+    this.setCut(this.currentFloor, this.currentBuilding);
     this.resize();
   }
 
   changeFloor(dir) {
-    const idx = (this.currentFloor ?? 0) + dir;
-    if (!this.floors?.some((f) => f.index === idx)) return;
-    this.enterFirstPerson(idx);
+    const b = this.buildingOf(this.fp.cam.position);
+    if (!b) return; // fora dos prédios não há elevador
+    const lvl = Math.round((this.floorY ?? 0) / FH) + dir;
+    const f = this.floors?.find((x) => x.b === b.id && x.level === lvl);
+    if (!f) return;
+    this.fp.cam.position.y = f.y + 1.65;
+    this.setFpY(f.y);
   }
-
   moveFirstPerson(dt) {
     const fp = this.fp, k = fp.keys;
     const dir = V(
@@ -1195,10 +1440,11 @@ export class Office {
     const speed = k.has('shift') ? 9 : 4.5;
     const target = dir.lengthSq() ? dir.normalize().applyAxisAngle(V(0, 1, 0), fp.cam.rotation.y).multiplyScalar(speed) : V(0, 0, 0);
     fp.vel.lerp(target, Math.min(1, dt * 10));
+    const prev = fp.cam.position.clone();
     const p = fp.cam.position.addScaledVector(fp.vel, dt);
-    const m = MARGIN - 0.4;
-    p.x = THREE.MathUtils.clamp(p.x, -m, this.size.x + m);
-    p.z = THREE.MathUtils.clamp(p.z, -m, this.size.z + m);
+    const bb = this.campus?.bbox ?? { x0: -MARGIN, x1: this.size.x + MARGIN, z0: -MARGIN, z1: this.size.z + MARGIN };
+    p.x = THREE.MathUtils.clamp(p.x, bb.x0 - 8, bb.x1 + 8);
+    p.z = THREE.MathUtils.clamp(p.z, bb.z0 - 8, bb.z1 + 14);
     // não atravessa paredes: empurra para fora pelo lado mais próximo
     const r = 0.3, fy = this.floorY ?? 0;
     for (const c of this.colliders ?? []) {
@@ -1209,6 +1455,9 @@ export class Office {
       p.x += dx;
       p.z += dz;
     }
+      // acima do térreo só há chão dentro dos prédios e nas passarelas
+    if ((this.floorY ?? 0) > 0.5 && !this.buildingOf(p) && !this.naPassarela(p)) { p.x = prev.x; p.z = prev.z; }
+    if ((this.buildingOf(p)?.id ?? null) !== this.currentBuilding) this.setFpY(this.floorY ?? 0);
   }
   // ---------- animação ----------
   resize() {
@@ -1238,7 +1487,7 @@ export class Office {
     }
     for (const a of this.actors.values()) {
       this.updateActor(a, dt, t);
-      a.group.visible = this.onFloor(a.group.position.y);
+      a.group.visible = this.visibleAt(a.group.position);
       if (this.fp.on) a.labelEl.style.opacity = a.group.position.distanceTo(this.fp.cam.position) < 16 && Math.abs(a.group.position.y + 1.6 - this.fp.cam.position.y) < 2 ? '1' : '0';
       else a.labelEl.style.opacity = '';
     }
@@ -1340,8 +1589,9 @@ export class Office {
         a.idleTimer -= dt;
         if (a.idleTimer <= 0) {
           a.idleTimer = 25 + Math.random() * 50;
-          if (Math.random() < 0.45 && this.copaSpots) {
-            const spot = this.copaSpots[Math.floor(Math.random() * this.copaSpots.length)];
+          const spots = this.copaSpots?.[this.buildingOf(a.home)?.id ?? '_'];
+          if (Math.random() < 0.45 && spots?.length) {
+            const spot = spots[Math.floor(Math.random() * spots.length)];
             a.queue = [{ walk: this.route(pos, spot) }, { wait: 6 + Math.random() * 8 }, { walkHome: true }];
           }
         }

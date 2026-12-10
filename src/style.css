@@ -181,6 +181,8 @@ label.f { display: block; font-size: 13px; color: var(--muted); margin: 10px 0 4
 }
 #floors .ftitle { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: #64748b; padding: 0 4px 2px; }
 #floors button { display: flex; align-items: center; gap: 6px; text-align: left; font-size: 13px; padding: 5px 8px; }
+#floors button.sub { margin-left: 14px; }
+#floors button.bld { font-weight: 600; }
 #floors button.on { background: var(--accent); border-color: var(--accent); color: #fff; }
 #floors .fn { display: inline-grid; place-items: center; min-width: 20px; height: 20px; border-radius: 6px; background: #0f172a; color: #fff; font-size: 11px; font-weight: 700; }
 #floors .sw { width: 8px; height: 8px; border-radius: 2px; flex: none; }

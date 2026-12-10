@@ -46,33 +46,43 @@ const office = new Office($('#scene'), {
 });
 office.onSelectMeeting = () => abrirReuniao();
 window.__office = office;
-office.onFloorChange = (current, fp, locked) => {
-  document.querySelectorAll('#floors [data-floor]').forEach((b) => b.classList.toggle('on', b.dataset.floor === String(current ?? 'all')));
+let painelPredio; // prédio aberto no painel (para redesenhar só quando muda)
+office.onFloorChange = (current, fp, locked, building = null) => {
+  if (building !== painelPredio) return renderFloors(office.floors ?? []);
+  document.querySelectorAll('#floors [data-floor]').forEach((b) => b.classList.toggle('on', b.dataset.floor === String(current)));
+  document.querySelectorAll('#floors [data-building]').forEach((b) => b.classList.toggle('on', !current && b.dataset.building === building));
+  $('#floors [data-campus]')?.classList.toggle('on', !current && !building && !fp);
   $('#floors [data-fp]').classList.toggle('on', fp);
   $('#floors [data-fp]').textContent = fp ? '🚪 Sair da 1ª pessoa' : '🚶 1ª pessoa';
   document.body.classList.toggle('fp', fp);
   document.body.classList.toggle('fp-locked', !!locked);
   $('.hint').textContent = fp
-    ? (locked ? 'WASD anda · Shift corre · E sobe / Q desce de andar · mire e clique num funcionário · Esc solta o mouse'
+    ? (locked ? 'WASD anda · Shift corre · E sobe / Q desce de andar · P volta ao pátio · mire e clique num funcionário · Esc solta o mouse'
       : 'Clique na cena para andar em 1ª pessoa')
-    : 'Arraste para girar · botão direito move · roda dá zoom · escolha um andar para ver por dentro';
+    : 'Arraste para girar · botão direito move · roda dá zoom · escolha um prédio e um andar para ver por dentro';
 };
 
-// painel do elevador: um botão por andar
+// painel do campus: prédios e, no prédio aberto, um botão por andar
 function renderFloors(floors) {
   const el = $('#floors');
-  el.innerHTML = `<div class="ftitle">Andares</div>
-    <button data-floor="all">🏢 Prédio todo</button>
-    ${floors.map((f) => `<button data-floor="${f.index}"><span class="fn">${f.index === 0 ? 'T' : f.index}</span><span class="sw" style="background:${f.color}"></span>${escape(f.name)}</button>`).join('')}
+  const cur = office.currentBuilding ?? null;
+  painelPredio = cur;
+  const predios = office.buildings ?? [];
+  el.innerHTML = `<div class="ftitle">Campus</div>
+    <button data-campus>🏙️ Campus todo</button>
+    ${predios.map((b) => `<button data-building="${escape(b.id)}" class="bld">🏢 ${escape(b.name)}</button>
+      ${b.id === cur ? floors.filter((f) => f.b === b.id).sort((x, y) => y.level - x.level)
+        .map((f) => `<button data-floor="${escape(f.key)}" class="sub"><span class="fn">${f.level === 0 ? 'T' : f.level}</span><span class="sw" style="background:${f.color}"></span>${escape(f.name)}</button>`).join('') : ''}`).join('')}
     <button data-fp>🚶 1ª pessoa</button>`;
-  office.onFloorChange?.(office.currentFloor, office.fp.on, office.fp.controls.isLocked);
+  office.onFloorChange?.(office.currentFloor, office.fp.on, office.fp.controls.isLocked, cur);
 }
 $('#floors').addEventListener('click', (e) => {
   const b = e.target.closest('button');
   if (!b) return;
   if (b.dataset.fp !== undefined) return office.fp.on ? office.exitFirstPerson() : office.enterFirstPerson();
-  const f = b.dataset.floor;
-  office.focusFloor(f === 'all' ? null : Number(f));
+  if (b.dataset.campus !== undefined) return office.fp.on ? office.exitFirstPerson() : office.focusFloor(null);
+  if (b.dataset.building) return office.fp.on ? office.enterFirstPerson(`${b.dataset.building}:0`) : office.focusBuilding(b.dataset.building);
+  office.focusFloor(b.dataset.floor);
 });
 
 // ---------- eventos ao vivo ----------
