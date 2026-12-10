@@ -628,7 +628,7 @@ function deptModal(d) {
         return api(`/departments/${d.id}`, { method: 'DELETE' });
       }
       if (action === 'room') return setTimeout(() => roomModal(null, d.id), 50);
-      const body = { name: f.get('name'), description: f.get('description'), color: f.get('color') || color };
+      const body = { name: f.get('name'), description: f.get('description'), color: f.get('color') || color, grupo: f.get('grupo') || null };
       const saved = d ? await api(`/departments/${d.id}`, { method: 'PATCH', body }) : await api('/departments', { method: 'POST', body });
       if (action === 'hire' || !d) setTimeout(() => agentModal(null, saved.id), 50);
     },
