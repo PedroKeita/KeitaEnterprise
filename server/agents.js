@@ -430,10 +430,10 @@ function cerebroDaTarefa(agent, task) {
     return { ag: { ...agent, model: task.model, _soGratis: task.modo === 'prazo' && gratis }, effort: task.modo === 'urgente' ? 'low' : ['diretora', 'chefe'].includes(rankOf(agent)) ? 'medium' : 'low', refletir: task.modo !== 'urgente' };
   }
   if (task.modo === 'urgente') return { ag: providers.claude.available ? { ...agent, model: 'claude:sonnet' } : agent, effort: 'low', refletir: false };
-  if (task.modo === 'prazo' && !pesquisa) {
+  if (task.modo === 'prazo') { // com prazo é sem custo para todos, inclusive a Pesquisa (fica sem busca na internet)
     const local = providers.ollama.models.length ? `ollama:${process.env.OLLAMA_MODEL || providers.ollama.models[0].id}` : null;
     const gratis = local ?? (process.env.GEMINI_API_KEY ? `gemini:${GEMINI_BRACO}` : null);
-    if (gratis) return { ag: { ...agent, model: gratis, _soGratis: true }, effort: 'low', refletir: true };
+    if (gratis) return { ag: { ...agent, model: gratis, _soGratis: true }, effort: 'low', refletir: true, semWeb: pesquisa };
   }
   return { ag: agent, effort: ['diretora', 'chefe'].includes(rankOf(agent)) ? 'medium' : 'low', refletir: true };
 }
@@ -562,7 +562,7 @@ async function realTask(task, agent, depth) {
     agent: modo.ag,
     system: systemPrompt(agent, 'task'),
     effort: modo.effort, // esforço alto só na revisão final
-    web: agent.departmentId === 'dep_pesquisa', maxTurns: podeEscrever(agent) ? 40 : undefined,
+    web: agent.departmentId === 'dep_pesquisa' && !modo.semWeb, maxTurns: podeEscrever(agent) ? 40 : undefined,
     messages,
     tools: toolsFor(agent, 'task'),
     onTool,
