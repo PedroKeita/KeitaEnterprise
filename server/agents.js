@@ -384,7 +384,7 @@ function writeDoc(agent, rel, conteudo) {
 
 // ---------- tarefas ----------
 export const MODOS = ['urgente', 'normal', 'prazo'];
-export function createTask({ agentId, title, description, parentId = null, createdBy = 'dono', modo, prazo = null }) {
+export function createTask({ agentId, title, description, parentId = null, createdBy = 'dono', modo, prazo = null, model = '' }) {
   const agent = findAgent(agentId);
   if (!agent) throw new Error(`Funcionário ${agentId} não existe`);
   const now = Date.now();
@@ -393,6 +393,7 @@ export function createTask({ agentId, title, description, parentId = null, creat
     // urgente: Claude em esforço baixo · prazo: só IA local/gratuita, uma por vez · normal: cérebro do cargo
     modo: MODOS.includes(modo) ? modo : (parentId && state.tasks.find((t) => t.id === parentId)?.modo) || 'normal',
     prazo: prazo || (parentId && state.tasks.find((t) => t.id === parentId)?.prazo) || null,
+    model: model || '', // IA escolhida à mão para esta tarefa ('' = automático)
     status: 'pendente', result: null, files: [], log: [], createdAt: now, updatedAt: now,
   };
   state.tasks.push(task);
@@ -419,6 +420,11 @@ export function runTask(taskId, depth = 0) {
 /** Cérebro e esforço conforme o modo da tarefa. */
 function cerebroDaTarefa(agent, task) {
   const pesquisa = agent.departmentId === 'dep_pesquisa'; // pesquisa precisa da busca web do Claude
+  if (task.model) {
+    // IA escolhida à mão na tarefa: vale acima da regra de urgência
+    const gratis = /^(ollama|gemini):/.test(task.model);
+    return { ag: { ...agent, model: task.model, _soGratis: task.modo === 'prazo' && gratis }, effort: task.modo === 'urgente' ? 'low' : ['diretora', 'chefe'].includes(rankOf(agent)) ? 'medium' : 'low', refletir: task.modo !== 'urgente' };
+  }
   if (task.modo === 'urgente') return { ag: providers.claude.available ? { ...agent, model: 'claude:sonnet' } : agent, effort: 'low', refletir: false };
   if (task.modo === 'prazo' && !pesquisa) {
     const local = providers.ollama.models.length ? `ollama:${process.env.OLLAMA_MODEL || providers.ollama.models[0].id}` : null;
@@ -436,6 +442,7 @@ async function runTaskAgora(taskId, depth = 0) {
   bump(agent.id, 'tasks', +1);
   emit({ type: 'speech', agentId: agent.id, text: `Mãos à obra: ${task.title}` });
   try {
+    if (task.model) log(task, `IA escolhida para esta tarefa: ${task.model}`);
     if (task.modo && task.modo !== 'normal') log(task, task.modo === 'urgente' ? 'Modo urgente: Claude, resposta rápida' : `Modo com prazo${task.prazo ? ` (até ${new Date(task.prazo).toLocaleDateString('pt-BR')})` : ''}: IA local, sem custo`);
     task.result = (await resolveModel(agent)).mock ? await mockTask(task, agent, depth) : await realTask(task, agent, depth);
     task.status = 'concluida';

@@ -217,3 +217,14 @@ body.fp .hint { background: rgba(15,23,42,.8); color: #fff; }
 .btn-reuniao { font-weight: 600; }
 .btn-reuniao.ativa { background: #fee2e2; border-color: #ef4444; color: #991b1b; animation: pulso 1.6s infinite; }
 button.danger { background: #fef2f2; border-color: #fecaca; color: #b91c1c; font-size: 12px; }
+
+/* Equipe (Ctrl+K) */
+.equipe { max-height: 60vh; overflow: auto; margin-top: 8px; }
+.equipe table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.equipe th { text-align: left; font-size: 11px; text-transform: uppercase; color: #64748b; position: sticky; top: 0; background: #fff; padding: 6px; }
+.equipe td { padding: 6px; border-top: 1px solid #e5e7eb; vertical-align: top; }
+.equipe td select { max-width: 220px; font-size: 12px; }
+.equipe .sw { display: inline-block; width: 8px; height: 8px; border-radius: 2px; }
+button.link { background: none; border: 0; padding: 0; color: inherit; cursor: pointer; text-align: left; }
+button.link:hover b { text-decoration: underline; }
+.cerebro select { font-size: 12px; max-width: 200px; padding: 1px 4px; }

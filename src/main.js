@@ -122,12 +122,12 @@ async function loadModels() {
     `\n\nLocal (Ollama): ${ollama.online ? 'ligado' : 'desligado'} · Gemini API: ${gemini.configured ? 'configurado' : 'sem chave'}`;
 }
 
-const modelSelect = (current = '') => {
+const modelSelect = (current = '', name = 'model', auto = 'Automático') => {
   const groups = {};
   for (const o of models.options) (groups[o.group ?? ''] ??= []).push(o);
-  const opt = (o) => `<option value="${escape(o.id)}" ${o.id === current ? 'selected' : ''}>${escape(o.label)}</option>`;
+  const opt = (o) => `<option value="${escape(o.id)}" ${o.id === current ? 'selected' : ''}>${escape(o.id ? o.label : auto)}</option>`;
   const known = models.options.some((o) => o.id === current);
-  return `<select name="model">${!known && current ? `<option value="${escape(current)}" selected>${escape(current)} (indisponível)</option>` : ''}${
+  return `<select name="${name}">${!known && current ? `<option value="${escape(current)}" selected>${escape(current)} (indisponível)</option>` : ''}${
     Object.entries(groups).map(([g, os]) => (g ? `<optgroup label="${g}">${os.map(opt).join('')}</optgroup>` : os.map(opt).join(''))).join('')}</select>`;
 };
 
@@ -147,6 +147,7 @@ function render() {
 document.querySelector('.topbar nav').addEventListener('click', (e) => {
   const a = e.target.closest('button')?.dataset.action;
   if (a === 'reuniao') abrirReuniao();
+  if (a === 'equipe') equipeModal();
   if (a === 'radar') {
     api('/rotinas/radar', { method: 'POST', body: {} })
       .then((r) => toast(r.ok ? '🔎 Pesquisa começou: acompanhe em Tarefas' : r.motivo, r.ok ? 'ok' : 'erro'))
@@ -167,6 +168,67 @@ document.querySelector('.topbar nav').addEventListener('click', (e) => {
   if (a === 'tasks') toggleBoard();
   if (a === 'entregas') entregasModal();
   if (a === 'settings') settingsModal();
+});
+
+// ---------- rastreabilidade: onde está cada funcionário ----------
+function ondeEsta(a) {
+  const f = office.floors?.find((x) => x.deptId === a.departmentId);
+  if (!f) return dept(a.departmentId)?.name ?? '—';
+  return `${f.bname} · ${f.level === 0 ? 'Térreo' : `${f.level}º andar`}`;
+}
+function tarefaAtual(a) {
+  return state.tasks.filter((t) => t.agentId === a.id && ['em_andamento', 'aguardando', 'pendente'].includes(t.status)).sort((x, y) => y.updatedAt - x.updatedAt)[0];
+}
+async function trocarCerebro(agentId, spec) {
+  await api(`/agents/${agentId}`, { method: 'PATCH', body: { model: spec } });
+  await loadModels();
+  toast(`${agent(agentId)?.name}: agora com ${models.brains[agentId] ?? 'automático'}`);
+}
+
+/** Equipe (Ctrl+K): busca rápida por nome, cargo, departamento ou prédio; troca de IA na hora. */
+function equipeModal() {
+  const linhas = () => state.agents.map((a) => {
+    const d = dept(a.departmentId), t = tarefaAtual(a);
+    const feitas = state.tasks.filter((x) => x.agentId === a.id && x.status === 'concluida').length;
+    const busca = `${a.name} ${a.role} ${d?.name ?? ''} ${ondeEsta(a)} ${models.brains[a.id] ?? ''}`.toLowerCase();
+    return `<tr data-busca="${escape(busca)}">
+      <td><button type="button" class="link" data-abrir="${a.id}"><b>${escape(a.name)}</b></button><div class="sub">${RANKS[a.rank] ?? ''} · ${escape(a.role)}</div></td>
+      <td><span class="sw" style="background:${d?.color}"></span> ${escape(d?.name ?? '—')}<div class="sub">📍 ${escape(ondeEsta(a))}</div></td>
+      <td><span class="chip">${escape(a.status)}</span><div class="sub">${t ? `📋 ${escape(t.title)}` : `${feitas} concluída(s)`}</div></td>
+      <td>${modelSelect(a.model ?? '', `cerebro:${a.id}`)}<div class="sub">agora: ${escape(models.brains[a.id] ?? '…')}</div></td>
+    </tr>`;
+  }).join('');
+  modal({
+    title: '👥 Equipe',
+    wide: true,
+    body: `<input name="q" placeholder="Buscar por nome, cargo, departamento, prédio ou IA… (Ctrl+K abre esta tela)" autocomplete="off">
+      <div class="equipe"><table><thead><tr><th>Funcionário</th><th>Onde</th><th>Agora</th><th>IA</th></tr></thead><tbody>${linhas()}</tbody></table></div>`,
+    onOpen: (form, close) => {
+      const q = $('input[name=q]', form);
+      q.addEventListener('input', () => {
+        const v = q.value.toLowerCase().trim();
+        form.querySelectorAll('tbody tr').forEach((tr) => (tr.style.display = !v || tr.dataset.busca.includes(v) ? '' : 'none'));
+      });
+      q.addEventListener('keydown', (e) => {
+        if (e.key !== 'Enter') return;
+        e.preventDefault();
+        const primeiro = [...form.querySelectorAll('tbody tr')].find((tr) => tr.style.display !== 'none');
+        primeiro?.querySelector('[data-abrir]')?.click();
+      });
+      form.addEventListener('click', (e) => {
+        const id = e.target.closest('[data-abrir]')?.dataset.abrir;
+        if (id) { close(); openAgent(id); }
+      });
+      form.addEventListener('change', async (e) => {
+        const n = e.target.name ?? '';
+        if (!n.startsWith('cerebro:')) return;
+        try { await trocarCerebro(n.slice(8), e.target.value); e.target.closest('td').querySelector('.sub').textContent = `agora: ${models.brains[n.slice(8)] ?? '…'}`; } catch (err) { toast(err.message, 'erro'); }
+      });
+    },
+  });
+}
+addEventListener('keydown', (e) => {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); equipeModal(); }
 });
 
 // ---------- painel do funcionário ----------
@@ -201,8 +263,8 @@ function renderSidebar(soft = false) {
         <div style="flex:1">
           <h2>${escape(a.name)}</h2>
           <div class="sub">${RANKS[a.rank] ?? ''} · ${escape(a.role)} · <span class="chip">${a.status}</span></div>
-          <div class="sub" style="font-size:12px">🏢 ${escape(d?.name)} · ${escape(room(a.roomId)?.name ?? 'Chefia')}</div>
-          <div class="sub" style="font-size:12px">🧠 ${escape(models.brains[a.id] ?? '…')}</div>
+          <div class="sub" style="font-size:12px">🏢 ${escape(d?.name)} · ${escape(room(a.roomId)?.name ?? 'Chefia')} · 📍 ${escape(ondeEsta(a))}</div>
+          <div class="sub cerebro" style="font-size:12px">🧠 ${modelSelect(a.model ?? '', 'cerebro-agente')} <span title="IA em uso agora">${escape(models.brains[a.id] ?? '…')}</span></div>
         </div>
         <button class="ghost" data-act="edit" title="Editar">✏️</button>
         <button class="ghost" data-act="close" title="Fechar">✕</button>
@@ -257,6 +319,7 @@ function renderSidebar(soft = false) {
           <input name="title" placeholder="Título (ex.: Montar cronograma de provas)" required>
           <textarea name="description" placeholder="Detalhes, contexto, prazos…" style="margin-top:6px"></textarea>
           <div style="display:flex;gap:6px;margin-top:6px"><select name="modo" style="flex:1"><option value="urgente">⚡ Urgente (Claude)</option><option value="normal" selected>Normal</option><option value="prazo">🐢 Com prazo (local, grátis)</option></select><input type="date" name="prazo" style="flex:1"></div>
+          <div style="margin-top:6px">${modelSelect('', 'model', 'IA: automática (pela urgência)')}</div>
           <div style="text-align:right;margin-top:8px"><button class="primary">Atribuir tarefa</button></div>
         </form>
         <h3 style="font-size:14px;margin:18px 0 8px">Histórico</h3>
@@ -266,7 +329,7 @@ function renderSidebar(soft = false) {
       e.preventDefault();
       const f = new FormData(e.target);
       try {
-        await api('/tasks', { method: 'POST', body: { agentId: a.id, title: f.get('title'), description: f.get('description'), modo: f.get('modo'), prazo: f.get('prazo') } });
+        await api('/tasks', { method: 'POST', body: { agentId: a.id, title: f.get('title'), description: f.get('description'), modo: f.get('modo'), prazo: f.get('prazo'), model: f.get('model') } });
         e.target.reset();
         toast(`Tarefa enviada para ${a.name}`);
       } catch (err) { toast(err.message, 'erro'); }
@@ -513,6 +576,7 @@ $('#sidebar').addEventListener('click', async (e) => {
     return;
   }
   if (act === 'close') closeSidebar();
+  if (act === 'equipe') equipeModal();
   if (act === 'edit') agentModal(agent(selectedAgent));
   if (act === 'clear-chat' && confirm('Apagar o histórico desta conversa?')) {
     await api(`/agents/${selectedAgent}/chat`, { method: 'DELETE' });
@@ -730,6 +794,7 @@ function newTaskModal() {
       <label class="f">Urgência</label>
       <select name="modo"><option value="urgente">⚡ Urgente: Claude, rápido (gasta cota)</option><option value="normal" selected>Normal: cérebro do cargo</option><option value="prazo">🐢 Tem prazo: IA local, sem custo (uma por vez)</option></select>
       <label class="f">Prazo (opcional)</label><input type="date" name="prazo">
+      <label class="f">Qual IA faz</label>${modelSelect('', 'model', 'Automática (pela urgência e pelo cargo)')}
       <div class="sub" style="margin-top:8px">Dica: tarefas amplas vão para a Isadora (Diretoria). Ela aciona os chefes, que passam para os braços direitos e para as salas.</div>`,
     foot: '<button class="primary">Atribuir</button>',
     onSubmit: (f) => api('/tasks', { method: 'POST', body: Object.fromEntries(f) }),
@@ -750,6 +815,10 @@ async function taskModal(id) {
       ${t.files?.length ? `<h3 style="font-size:14px">Entregas</h3>${t.files.map((f) => `<button type="button" data-file="${escape(f)}">📄 ${escape(f)}</button> `).join('')}` : ''}
       <h3 style="font-size:14px">Resultado</h3>
       <div class="md">${t.result ? md(t.result) : '<span class="sub">Ainda trabalhando nisso…</span>'}</div>
+      ${['erro', 'interrompida'].includes(t.status) ? `<h3 style="font-size:14px">Tentar de novo com</h3>
+        <div style="display:flex;gap:6px"><select name="agentId" style="flex:1">${state.agents.map((x) => `<option value="${x.id}" ${x.id === t.agentId ? 'selected' : ''}>${escape(x.name)} — ${escape(x.role)}</option>`).join('')}</select>
+        <div style="flex:1">${modelSelect(t.model ?? '', 'model', 'IA: automática')}</div></div>` : ''}
+      <div class="sub">🧠 ${t.model ? `IA escolhida: ${escape(t.model)}` : 'IA automática'}${t.modo && t.modo !== 'normal' ? ` · ${t.modo === 'urgente' ? '⚡ urgente' : '🐢 com prazo'}` : ''}${t.prazo ? ` · prazo ${new Date(t.prazo).toLocaleDateString('pt-BR')}` : ''}</div>
       <h3 style="font-size:14px">Linha do tempo</h3>
       <div class="log">${t.log.map((l) => `<div>${new Date(l.at).toLocaleTimeString('pt-BR')} — ${escape(l.text)}</div>`).join('')}</div>`,
     foot: `<button type="submit" value="delete" class="danger" style="margin-right:auto">Excluir</button>
@@ -757,7 +826,7 @@ async function taskModal(id) {
       <button type="submit" value="ok" class="primary">Fechar</button>`,
     onSubmit: async (f, action) => {
       if (action === 'delete') await api(`/tasks/${id}`, { method: 'DELETE' });
-      if (action === 'retry') await api(`/tasks/${id}/retry`, { method: 'POST' });
+      if (action === 'retry') await api(`/tasks/${id}/retry`, { method: 'POST', body: { agentId: f.get('agentId') || undefined, model: f.get('model') ?? undefined } });
     },
     onOpen: (form) => form.addEventListener('click', (e) => {
       const sub = e.target.closest('[data-task]')?.dataset.task || e.target.closest('[data-goto]')?.dataset.goto;
@@ -881,3 +950,9 @@ function md(src = '') {
 }
 
 init().catch((e) => toast('Não consegui falar com o servidor: ' + e.message, 'erro'));
+
+// troca a IA do funcionário direto no cabeçalho do painel
+$('#sidebar').addEventListener('change', async (e) => {
+  if (e.target.name !== 'cerebro-agente' || !selectedAgent) return;
+  try { await trocarCerebro(selectedAgent, e.target.value); renderSidebar(true); } catch (err) { toast(err.message, 'erro'); }
+});

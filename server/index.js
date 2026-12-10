@@ -226,18 +226,25 @@ api.get('/tasks/:id', wrap((req, res) => {
   res.json({ ...t, subtasks: state.tasks.filter((x) => x.parentId === t.id) });
 }));
 api.post('/tasks', wrap((req, res) => {
-  const { agentId, title, description = '', modo = 'normal', prazo = '' } = req.body;
+  const { agentId, title, description = '', modo = 'normal', prazo = '', model = '' } = req.body;
   if (!title?.trim()) throw new Error('Dê um título à tarefa');
   const quando = prazo ? Date.parse(/^\d{4}-\d{2}-\d{2}$/.test(prazo) ? `${prazo}T23:59` : prazo) : NaN; // data sem hora = fim do dia, no horário local
   // prazo de 2 dias ou mais sem urgência marcada: vai para a IA local (sem custo)
   const modoFinal = modo === 'normal' && Number.isFinite(quando) && quando - Date.now() >= 2 * 86400000 ? 'prazo' : modo;
-  const t = createTask({ agentId, title: title.trim(), description, modo: modoFinal, prazo: Number.isFinite(quando) ? quando : null });
+  const t = createTask({ agentId, title: title.trim(), description, modo: modoFinal, prazo: Number.isFinite(quando) ? quando : null, model: modeloValido(model) });
   runTask(t.id); // roda em segundo plano
   res.json(t);
 }));
 api.post('/tasks/:id/retry', wrap((req, res) => {
   const t = state.tasks.find((x) => x.id === req.params.id);
   if (!t) throw new Error('Tarefa não encontrada');
+  // ao tentar de novo dá para trocar a pessoa e a IA
+  if (req.body?.agentId && req.body.agentId !== t.agentId) {
+    if (!findAgent(req.body.agentId)) throw new Error('Funcionário não encontrado');
+    t.log.push({ at: Date.now(), text: `Passada de ${findAgent(t.agentId)?.name ?? '?'} para ${findAgent(req.body.agentId).name}` });
+    t.agentId = req.body.agentId;
+  }
+  if (req.body?.model !== undefined) t.model = modeloValido(req.body.model);
   runTask(t.id);
   res.json({ ok: true });
 }));
