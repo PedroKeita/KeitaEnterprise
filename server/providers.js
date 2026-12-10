@@ -161,23 +161,114 @@ const toolDefs = (tools) => tools.map((t) => ({
 const clean = (txt) => String(txt ?? '').replace(/<think>[\s\S]*?<\/think>/g, '').trim();
 
 /** Loop de conversa com ferramentas: o modelo pede ferramentas até dar a resposta final. */
-export async function llmLoop({ agent, system, messages, tools, onTool, effort, web = false, maxTurns = MAX_TURNS }) {
-  const r = await resolveModel(agent);
-  if (r.provider === 'claude') {
-    try { return await claudeLoop({ agent, model: r.model, system, messages, tools, onTool, effort, web, maxTurns }); } catch (e) {
-      // limite de 5 h do plano Pro: troca de cérebro (Gemini do plano Google > Gemini da API > modelo local) em vez de falhar a tarefa
-      if (/Limite do plano Pro/.test(e.message) && !agent.fallbackLimite && !web) {
-        const alt = providers.agy.available ? `agy:${providers.agy.models.find((m) => /high/.test(m)) ?? 'default'}`
-          : GEMINI_KEY ? `gemini:${GEMINI_DEFAULT}`
-          : providers.ollama.models.length ? `ollama:${process.env.OLLAMA_MODEL || providers.ollama.models[0].id}` : null;
-        if (alt) {
-          console.log(`[ia] ${agent.name}: limite do Claude Pro atingido, usando ${alt}`);
-          return llmLoop({ agent: { ...agent, model: alt, fallbackLimite: true }, system, messages, tools, onTool, effort, web, maxTurns });
-        }
-      }
-      throw e;
-    }
+// ---------- saúde dos cérebros (cota) ----------
+// Quando um provedor avisa que a cota acabou, ele fica bloqueado até a hora de volta (ou 1 h se não disser).
+// Nenhuma tarefa gasta tentativas nele enquanto estiver bloqueado, e a tela mostra o estado.
+export const saude = {};
+function horaDeVolta(msg) {
+  const t = String(msg);
+  const rel = /resets?\s+in\s*(?:(\d+)\s*h)?\s*(?:(\d+)\s*m)?/i.exec(t);
+  if (rel && (rel[1] || rel[2])) return Date.now() + ((+rel[1] || 0) * 60 + (+rel[2] || 0)) * 60000;
+  const ep = /\|(\d{10})\b/.exec(t);
+  if (ep) return +ep[1] * 1000;
+  const hr = /resets?\s+(?:at\s+)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)/i.exec(t);
+  if (hr) {
+    let h = +hr[1] % 12 + (/pm/i.test(hr[3]) ? 12 : 0);
+    const d = new Date(); d.setHours(h, +hr[2] || 0, 0, 0);
+    if (d.getTime() <= Date.now()) d.setDate(d.getDate() + 1);
+    return d.getTime();
   }
+  return null;
+}
+export function marcarLimite(provider, msg) {
+  const ate = horaDeVolta(msg) ?? Date.now() + 60 * 60000;
+  saude[provider] = { ...(saude[provider] ?? {}), bloqueadoAte: ate, ultimoErro: String(msg).slice(0, 200) };
+  console.log(`[ia] ${provider} sem cota até ${new Date(ate).toLocaleString('pt-BR')}`);
+}
+function marcarOk(provider) {
+  const s = saude[provider] ?? {};
+  saude[provider] = { ...s, bloqueadoAte: 0, ultimoOk: Date.now(), chamadas: (s.chamadas ?? 0) + 1 };
+}
+export function semCota(provider) { return (saude[provider]?.bloqueadoAte ?? 0) > Date.now(); }
+const NOMES = { claude: 'Claude', copilot: 'Copilot', agy: 'Antigravity', gemini: 'Gemini (API)', ollama: 'Local' };
+function disponivel(p) {
+  if (semCota(p)) return false;
+  if (p === 'claude') return providers.claude.available;
+  if (p === 'copilot' || p === 'agy') return providers[p].available;
+  if (p === 'gemini') return !!GEMINI_KEY;
+  if (p === 'ollama') return providers.ollama.models.length > 0;
+  return false;
+}
+/** Próximo cérebro com cota, na ordem: Claude, Antigravity, Gemini (API), Copilot, local. */
+function alternativa(tentados) {
+  for (const p of ['claude', 'agy', 'gemini', 'copilot', 'ollama']) {
+    if (tentados.includes(p) || !disponivel(p)) continue;
+    if (p === 'claude') return 'claude:sonnet';
+    if (p === 'agy') return `agy:${providers.agy.models.find((m) => /high/.test(m)) ?? 'default'}`;
+    if (p === 'gemini') return `gemini:${GEMINI_DEFAULT}`;
+    if (p === 'copilot') return 'copilot:default';
+    return `ollama:${process.env.OLLAMA_MODEL || providers.ollama.models[0].id}`;
+  }
+  return null;
+}
+function msgSemCota() {
+  const partes = ['claude', 'copilot', 'agy'].filter(semCota)
+    .map((p) => `${NOMES[p]} volta ${new Date(saude[p].bloqueadoAte).toLocaleString('pt-BR', { weekday: 'short', hour: '2-digit', minute: '2-digit' })}`);
+  return `Sem cota em nenhum cérebro disponível agora${partes.length ? ` (${partes.join('; ')})` : ''}. A tarefa parou sem gastar mais.`;
+}
+/** Estado para o indicador da tela. */
+export function statusCerebros() {
+  return ['claude', 'copilot', 'agy'].map((id) => {
+    const s = saude[id] ?? {};
+    const instalado = !!providers[id].available;
+    const bloq = semCota(id);
+    return { id, nome: NOMES[id], instalado, versao: providers[id].version || '', estado: !instalado ? 'desligado' : bloq ? 'sem_cota' : 'ok',
+      volta: bloq ? s.bloqueadoAte : null, ultimoErro: s.ultimoErro || '', ultimoOk: s.ultimoOk || null, chamadas: s.chamadas || 0 };
+  });
+}
+
+/** Corta resultados de ferramenta antigos (leituras grandes) para não reenviar tudo a cada passo. */
+const MANTER_RESULTADOS = 3, CORTE = 1500;
+function podar(transcript) {
+  const idx = transcript.map((t, i) => (t.startsWith('[RESULTADO DE ') ? i : -1)).filter((i) => i >= 0);
+  for (const i of idx.slice(0, -MANTER_RESULTADOS)) {
+    const t = transcript[i];
+    if (t.length > CORTE && !t.includes('(resultado antigo cortado')) transcript[i] = t.slice(0, 400) + '\n…(resultado antigo cortado para economizar; chame a ferramenta de novo se precisar)';
+  }
+}
+function podarMsgs(msgs) {
+  const idx = msgs.map((m, i) => (m.role === 'tool' ? i : -1)).filter((i) => i >= 0);
+  for (const i of idx.slice(0, -MANTER_RESULTADOS)) {
+    const c = String(msgs[i].content);
+    if (c.length > CORTE && !c.includes('(resultado antigo cortado')) msgs[i].content = c.slice(0, 400) + '\n…(resultado antigo cortado para economizar; chame a ferramenta de novo se precisar)';
+  }
+}
+
+export async function llmLoop(opts) {
+  const agent = opts.agent;
+  const tentados = agent._tentados ?? [];
+  const r = await resolveModel(agent);
+  const comCota = ['claude', 'copilot', 'agy'].includes(r.provider);
+  const trocar = () => {
+    const alt = opts.web ? null : alternativa([...tentados, r.provider]);
+    if (!alt) throw new Error(msgSemCota());
+    console.log(`[ia] ${agent.name}: ${NOMES[r.provider]} sem cota, usando ${alt}`);
+    return llmLoop({ ...opts, agent: { ...agent, model: alt, _tentados: [...tentados, r.provider] } });
+  };
+  if (comCota && semCota(r.provider)) return trocar();
+  try {
+    const out = await llmLoopBruto(opts, r);
+    if (comCota) marcarOk(r.provider);
+    return out;
+  } catch (e) {
+    if (comCota && /^Limite d/.test(e.message)) { marcarLimite(r.provider, e.message); return trocar(); }
+    if (comCota) saude[r.provider] = { ...(saude[r.provider] ?? {}), ultimoErro: e.message.slice(0, 200) };
+    throw e;
+  }
+}
+
+async function llmLoopBruto({ agent, system, messages, tools, onTool, effort, web = false, maxTurns = MAX_TURNS }, r) {
+  if (r.provider === 'claude') return claudeLoop({ agent, model: r.model, system, messages, tools, onTool, effort, web, maxTurns });
   if (r.provider === 'copilot' || r.provider === 'agy') return cliLoop({ agent, provider: r.provider, model: r.model, system, messages, tools, onTool, maxTurns });
   let url, headers = { 'Content-Type': 'application/json' };
   if (r.provider === 'ollama') {
@@ -195,6 +286,7 @@ export async function llmLoop({ agent, system, messages, tools, onTool, effort, 
   const msgs = [{ role: 'system', content: system }, ...messages];
   for (let turn = 0; turn < maxTurns; turn++) {
     let res;
+    podarMsgs(msgs);
     const t0 = Date.now();
     console.log(`[ia] ${agent.name} → ${r.spec} (passo ${turn + 1})`);
     try {
@@ -426,8 +518,9 @@ async function claudeLoop({ agent, model, system, messages, tools, onTool, effor
     for (let turn = 0; turn < maxTurns; turn++) {
       const t0 = Date.now();
       console.log(`[ia] ${agent.name} → claude:${model} (passo ${turn + 1})`);
+      podar(transcript);
       const prompt = transcript.join('\n\n') + `\n\n[Responda agora como ${agent.name}.]`;
-      const limite = web || effort === 'high' ? 12 * 60 * 1000 : 5 * 60 * 1000; // raciocínio alto e prompts grandes demoram mais
+      const limite = web || effort !== 'low' ? 12 * 60 * 1000 : 5 * 60 * 1000; // raciocínio alto e prompts grandes demoram mais
       const call = () => (web
         ? runClaude(claudeArgs(model, sysFile, effort, true), prompt, 12 * 60 * 1000) // com busca na web: processo próprio (o aquecido não tem ferramentas)
         : warmBroken || !fastFlags
@@ -558,6 +651,7 @@ async function cliLoop({ agent, provider, model, system, messages, tools, onTool
   for (let turn = 0; turn < maxTurns; turn++) {
     const t0 = Date.now();
     console.log(`[ia] ${agent.name} → ${provider}:${model} (passo ${turn + 1})`);
+    podar(transcript);
     const prompt = `[INSTRUÇÕES DO SISTEMA]\n${instr}\n[FIM DAS INSTRUÇÕES DO SISTEMA]\n\n${transcript.join('\n\n')}\n\n[Responda agora como ${agent.name}.]`;
     let res;
     try { res = await runCli(provider, model, prompt); } catch (e) {

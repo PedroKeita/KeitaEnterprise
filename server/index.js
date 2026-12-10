@@ -6,7 +6,7 @@ import { spawn } from 'node:child_process';
 import { state, changed, bus, publicState, id, findAgent, findDept, findRoom, RANKS } from './store.js';
 import { chat, createTask, runTask, listDeliverables, readDeliverable, iniciarReuniao, encerrarReuniao, falarNaReuniao, atualizarRadar, radarInfo, rodarRotina, rotinasInfo, iniciarRotinas } from './agents.js';
 import { mudancasDeAgentes, reverterMudanca, escritoresCodigo } from './codigo.js';
-import { providers, refreshProviders, modelOptions, resolveModel, transcribe, testarCerebro } from './providers.js';
+import { providers, refreshProviders, modelOptions, resolveModel, transcribe, testarCerebro, statusCerebros } from './providers.js';
 
 const PORT = Number(process.env.PORT) || 5173;
 const PROD = process.argv.includes('--prod');
@@ -41,7 +41,7 @@ api.get('/models', async (req, res) => {
   await refreshProviders();
   const brains = {};
   for (const a of state.agents) brains[a.id] = (await resolveModel(a)).label;
-  res.json({ providers, options: modelOptions(), brains });
+  res.json({ providers, options: modelOptions(), brains, cerebros: statusCerebros() });
 });
 
 // Eventos ao vivo (Server-Sent Events)

@@ -101,11 +101,15 @@ async function loadModels() {
   models = await api('/models');
   const { ollama, gemini } = models.providers;
   const badge = $('#mode-badge');
-  const ok = ollama.online || gemini.configured;
-  badge.textContent = `💻 Local ${ollama.online ? '✓' : '✗'} · ✨ Gemini ${gemini.configured ? '✓' : '✗'}`;
-  badge.className = 'badge ' + (ok ? 'live' : 'mock');
-  badge.title = (ollama.online ? `Ollama: ${ollama.models.map((m) => m.id).join(', ')}` : 'Ollama não está rodando') +
-    '\n' + (gemini.configured ? 'Gemini configurado' : 'Gemini: coloque GEMINI_API_KEY no .env e rode reiniciar.bat');
+  // indicador dos cérebros que rendem: Claude, Copilot e Antigravity (verde = conectado, amarelo = sem cota, cinza = desligado)
+  const ic = { ok: '🟢', sem_cota: '🟡', desligado: '⚫' };
+  const falta = (t) => { const h = Math.max(0, Math.round((t - Date.now()) / 3600000)); return h >= 24 ? `${Math.round(h / 24)}d` : `${h}h`; };
+  const cb = models.cerebros ?? [];
+  badge.textContent = cb.map((c) => `${ic[c.estado] ?? '⚫'} ${c.nome}${c.estado === 'sem_cota' ? ` (volta ${falta(c.volta)})` : ''}`).join(' · ');
+  badge.className = 'badge ' + (cb.some((c) => c.estado === 'ok') ? 'live' : 'mock');
+  badge.title = cb.map((c) => `${c.nome}: ${c.estado === 'ok' ? `conectado${c.versao ? ` (${c.versao})` : ''}${c.chamadas ? ` · ${c.chamadas} tarefas ok desde que abriu` : ''}`
+    : c.estado === 'sem_cota' ? `sem cota, volta ${new Date(c.volta).toLocaleString('pt-BR')}` : 'não instalado ou não logado'}${c.ultimoErro && c.estado === 'ok' ? `\n   último erro: ${c.ultimoErro}` : ''}`).join('\n') +
+    `\n\nLocal (Ollama): ${ollama.online ? 'ligado' : 'desligado'} · Gemini API: ${gemini.configured ? 'configurado' : 'sem chave'}`;
 }
 
 const modelSelect = (current = '') => {

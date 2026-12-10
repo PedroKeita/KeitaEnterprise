@@ -513,8 +513,8 @@ async function realTask(task, agent, depth) {
   const resultado = await llmLoop({
     agent,
     system: systemPrompt(agent, 'task'),
-    effort: minMs ? 'high' : ['diretora', 'chefe'].includes(rankOf(agent)) ? 'medium' : 'low',
-    web: agent.departmentId === 'dep_pesquisa', maxTurns: podeEscrever(agent) ? 60 : undefined,
+    effort: ['diretora', 'chefe'].includes(rankOf(agent)) ? 'medium' : 'low', // esforço alto só na revisão final
+    web: agent.departmentId === 'dep_pesquisa', maxTurns: podeEscrever(agent) ? 40 : undefined,
     messages,
     tools: toolsFor(agent, 'task'),
     onTool,
@@ -525,7 +525,7 @@ async function realTask(task, agent, depth) {
 // ---------- TEMPO MÍNIMO PARA PENSAR ----------
 // Agentes com "pensarMin" (segundos) não entregam na primeira resposta: revisam o próprio rascunho
 // (crítica + versão melhor, até 2 vezes) e, se ainda não deu o tempo mínimo, esperam o resto antes de entregar.
-const MAX_REFLEXOES = 2;
+const MAX_REFLEXOES = 1; // uma revisão em esforço alto basta (cada uma reenvia a tarefa inteira)
 async function refletir({ agent, task, pedido, resultado, t0, minMs }) {
   let atual = resultado;
   const tools = toolsFor(agent, 'task').filter((t) => !['delegar_tarefas', 'escrever_arquivo', 'editar_arquivo'].includes(t.name)); // a revisão não reescreve código
@@ -579,7 +579,7 @@ export async function chat(agentId, text, { falado = false } = {}) {
         agent,
         system: systemPrompt(agent, 'chat'),
         effort: 'low', // conversa: resposta rápida
-        web: agent.departmentId === 'dep_pesquisa', maxTurns: podeEscrever(agent) ? 60 : undefined,
+        web: agent.departmentId === 'dep_pesquisa', maxTurns: podeEscrever(agent) ? 40 : undefined,
         messages,
         tools: toolsFor(agent, 'chat'),
         onTool: async (name, input) => {
