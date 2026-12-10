@@ -228,7 +228,7 @@ api.get('/tasks/:id', wrap((req, res) => {
 api.post('/tasks', wrap((req, res) => {
   const { agentId, title, description = '', modo = 'normal', prazo = '' } = req.body;
   if (!title?.trim()) throw new Error('Dê um título à tarefa');
-  const quando = prazo ? Date.parse(prazo) : NaN;
+  const quando = prazo ? Date.parse(/^\d{4}-\d{2}-\d{2}$/.test(prazo) ? `${prazo}T23:59` : prazo) : NaN; // data sem hora = fim do dia, no horário local
   // prazo de 2 dias ou mais sem urgência marcada: vai para a IA local (sem custo)
   const modoFinal = modo === 'normal' && Number.isFinite(quando) && quando - Date.now() >= 2 * 86400000 ? 'prazo' : modo;
   const t = createTask({ agentId, title: title.trim(), description, modo: modoFinal, prazo: Number.isFinite(quando) ? quando : null });
