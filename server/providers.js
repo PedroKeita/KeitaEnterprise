@@ -234,14 +234,17 @@ function amostra(provider, ev) {
   const k = `${provider}:${ev.type ?? ev.event ?? '?'}`;
   if (!uso.amostras[k]) { uso.amostras[k] = JSON.stringify(ev).slice(0, 600); salvarUso(); }
 }
-const JANELAS = { claude: [['five_hour', '5 horas', 5 * 3600000], ['seven_day', 'Semana', 7 * 86400000]], agy: [['semana', 'Semana', 7 * 86400000]], copilot: [['mes', 'Mês', 30 * 86400000]] };
+const JANELAS = { claude: [['five_hour', '5 horas', 5 * 3600000], ['seven_day', 'Semana', 7 * 86400000]], agy: [['semana', 'Semana', 7 * 86400000]], copilot: [['mes', 'Mês (plano, zera dia 1º)', 30 * 86400000]] };
 /** Dados da tela de Cotas. Porcentagem real quando o provedor informa; senão, o uso medido pelo app contra o orçamento definido por você. */
 export function cotas() {
   const orc = state.settings.orcamentos ?? {};
   return ['claude', 'copilot', 'agy'].map((id) => {
     const bloq = semCota(id) ? saude[id].bloqueadoAte : null;
     const janelas = (JANELAS[id] ?? []).map(([tipo, nome, dur]) => {
-      const desde = Date.now() - dur;
+      // Copilot (plano): a franquia de créditos zera no dia 1º de cada mês, 00:00 UTC
+      const agora = new Date(), mesUTC = id === 'copilot' ? Date.UTC(agora.getUTCFullYear(), agora.getUTCMonth(), 1) : null;
+      const desde = mesUTC ?? Date.now() - dur;
+      const viraMes = mesUTC ? Date.UTC(agora.getUTCFullYear(), agora.getUTCMonth() + 1, 1) : null;
       const pedidos = uso.pedidos.filter((x) => x.p === id && x.t > desde);
       const real = uso.limites[id]?.[tipo];
       const realValido = real && real.pct != null && (!real.volta || real.volta > Date.now());
@@ -251,7 +254,7 @@ export function cotas() {
       else if (limite) { pct = Math.round((pedidos.length / limite) * 100); fonte = `estimado: ${pedidos.length} de ${limite} pedidos`; }
       if (bloq) { pct = 100; fonte = 'cota esgotada'; }
       return { tipo, nome, pct: pct == null ? null : Math.min(100, pct), fonte, pedidos: pedidos.length, tokens: pedidos.reduce((s, x) => s + x.k, 0),
-        volta: bloq ?? (realValido ? real.volta : null), limite };
+        volta: bloq ?? (realValido ? real.volta : viraMes), limite };
     });
     return { id, nome: NOMES[id], instalado: !!providers[id].available, estado: !providers[id].available ? 'desligado' : bloq ? 'sem_cota' : 'ok', janelas };
   });
