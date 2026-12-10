@@ -165,6 +165,19 @@ function load() {
       if (novos.length) { s[k].push(...novos); console.log(`📦 Novidades em ${k}: ${novos.map((x) => x.name).join(', ')}`); }
     }
     }
+    // campus: grupos (edifícios) e grupo em cada departamento; só preenche o que está vazio, nada é apagado
+    if ((s.version ?? 1) < 6) {
+      s.version = 6;
+      if (!Array.isArray(s.grupos) || !s.grupos.length) s.grupos = gruposPadrao();
+      const preenchidos = [];
+      for (const dep of s.departments) {
+        if (dep.grupo) continue;
+        dep.grupo = GRUPO_DO_DEPT[String(dep.id).replace(/^dep_/, '')] ?? null;
+        if (dep.grupo) preenchidos.push(dep.name);
+      }
+      console.log(`📦 Campus: grupos definidos para ${preenchidos.length} departamento(s)`);
+    }
+    if (!Array.isArray(s.grupos) || !s.grupos.length) s.grupos = gruposPadrao();
     return s;
   } catch {
     return defaultState();
