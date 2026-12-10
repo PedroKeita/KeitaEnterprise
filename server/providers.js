@@ -163,7 +163,21 @@ const clean = (txt) => String(txt ?? '').replace(/<think>[\s\S]*?<\/think>/g, ''
 /** Loop de conversa com ferramentas: o modelo pede ferramentas até dar a resposta final. */
 export async function llmLoop({ agent, system, messages, tools, onTool, effort, web = false, maxTurns = MAX_TURNS }) {
   const r = await resolveModel(agent);
-  if (r.provider === 'claude') return claudeLoop({ agent, model: r.model, system, messages, tools, onTool, effort, web, maxTurns });
+  if (r.provider === 'claude') {
+    try { return await claudeLoop({ agent, model: r.model, system, messages, tools, onTool, effort, web, maxTurns }); } catch (e) {
+      // limite de 5 h do plano Pro: troca de cérebro (Gemini do plano Google > Gemini da API > modelo local) em vez de falhar a tarefa
+      if (/Limite do plano Pro/.test(e.message) && !agent.fallbackLimite && !web) {
+        const alt = providers.agy.available ? `agy:${providers.agy.models.find((m) => /high/.test(m)) ?? 'default'}`
+          : GEMINI_KEY ? `gemini:${GEMINI_DEFAULT}`
+          : providers.ollama.models.length ? `ollama:${process.env.OLLAMA_MODEL || providers.ollama.models[0].id}` : null;
+        if (alt) {
+          console.log(`[ia] ${agent.name}: limite do Claude Pro atingido, usando ${alt}`);
+          return llmLoop({ agent: { ...agent, model: alt, fallbackLimite: true }, system, messages, tools, onTool, effort, web, maxTurns });
+        }
+      }
+      throw e;
+    }
+  }
   if (r.provider === 'copilot' || r.provider === 'agy') return cliLoop({ agent, provider: r.provider, model: r.model, system, messages, tools, onTool, maxTurns });
   let url, headers = { 'Content-Type': 'application/json' };
   if (r.provider === 'ollama') {
