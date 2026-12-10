@@ -256,6 +256,7 @@ function renderSidebar(soft = false) {
           <label class="f">Nova tarefa para ${escape(a.name)}</label>
           <input name="title" placeholder="Título (ex.: Montar cronograma de provas)" required>
           <textarea name="description" placeholder="Detalhes, contexto, prazos…" style="margin-top:6px"></textarea>
+          <div style="display:flex;gap:6px;margin-top:6px"><select name="modo" style="flex:1"><option value="urgente">⚡ Urgente (Claude)</option><option value="normal" selected>Normal</option><option value="prazo">🐢 Com prazo (local, grátis)</option></select><input type="date" name="prazo" style="flex:1"></div>
           <div style="text-align:right;margin-top:8px"><button class="primary">Atribuir tarefa</button></div>
         </form>
         <h3 style="font-size:14px;margin:18px 0 8px">Histórico</h3>
@@ -265,7 +266,7 @@ function renderSidebar(soft = false) {
       e.preventDefault();
       const f = new FormData(e.target);
       try {
-        await api('/tasks', { method: 'POST', body: { agentId: a.id, title: f.get('title'), description: f.get('description') } });
+        await api('/tasks', { method: 'POST', body: { agentId: a.id, title: f.get('title'), description: f.get('description'), modo: f.get('modo'), prazo: f.get('prazo') } });
         e.target.reset();
         toast(`Tarefa enviada para ${a.name}`);
       } catch (err) { toast(err.message, 'erro'); }
@@ -726,6 +727,9 @@ function newTaskModal() {
         .map((a) => `<option value="${a.id}">${escape(a.name)} — ${escape(a.role)}</option>`).join('')}</optgroup>`).join('')}</select>
       <label class="f">Título</label><input name="title" required>
       <label class="f">Detalhes</label><textarea name="description"></textarea>
+      <label class="f">Urgência</label>
+      <select name="modo"><option value="urgente">⚡ Urgente: Claude, rápido (gasta cota)</option><option value="normal" selected>Normal: cérebro do cargo</option><option value="prazo">🐢 Tem prazo: IA local, sem custo (uma por vez)</option></select>
+      <label class="f">Prazo (opcional)</label><input type="date" name="prazo">
       <div class="sub" style="margin-top:8px">Dica: tarefas amplas vão para a Isadora (Diretoria). Ela aciona os chefes, que passam para os braços direitos e para as salas.</div>`,
     foot: '<button class="primary">Atribuir</button>',
     onSubmit: (f) => api('/tasks', { method: 'POST', body: Object.fromEntries(f) }),

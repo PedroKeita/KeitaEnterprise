@@ -200,8 +200,8 @@ function disponivel(p) {
   return false;
 }
 /** Próximo cérebro com cota, na ordem: Claude, Antigravity, Gemini (API), Copilot, local. */
-function alternativa(tentados) {
-  for (const p of ['claude', 'agy', 'gemini', 'copilot', 'ollama']) {
+function alternativa(tentados, soGratis = false) {
+  for (const p of soGratis ? ['ollama', 'gemini'] : ['claude', 'agy', 'gemini', 'copilot', 'ollama']) {
     if (tentados.includes(p) || !disponivel(p)) continue;
     if (p === 'claude') return 'claude:sonnet';
     if (p === 'agy') return `agy:${providers.agy.models.find((m) => /high/.test(m)) ?? 'default'}`;
@@ -250,7 +250,7 @@ export async function llmLoop(opts) {
   const r = await resolveModel(agent);
   const comCota = ['claude', 'copilot', 'agy'].includes(r.provider);
   const trocar = () => {
-    const alt = opts.web ? null : alternativa([...tentados, r.provider]);
+    const alt = opts.web ? null : alternativa([...tentados, r.provider], !!agent._soGratis);
     if (!alt) throw new Error(msgSemCota());
     console.log(`[ia] ${agent.name}: ${NOMES[r.provider]} sem cota, usando ${alt}`);
     return llmLoop({ ...opts, agent: { ...agent, model: alt, _tentados: [...tentados, r.provider] } });
@@ -315,7 +315,7 @@ async function llmLoopBruto({ agent, system, messages, tools, onTool, effort, we
     const body = await res.text();
     console.log(`[ia] ${agent.name} ← ${res.status} em ${((Date.now() - t0) / 1000).toFixed(1)}s`);
     if (!res.ok) {
-      if (res.status === 429 && r.provider === 'gemini' && providers.agy.available && !agent.fallbackLocal) {
+      if (res.status === 429 && r.provider === 'gemini' && providers.agy.available && !agent.fallbackLocal && !agent._soGratis) {
         // cota da API esgotada: tenta o Gemini do plano Google (agy) antes do modelo local
         console.log(`[ia] ${agent.name}: cota do Gemini (API) esgotada, usando o Gemini do plano Google`);
         return llmLoop({ agent: { ...agent, model: 'agy:default', fallbackLocal: true }, system, messages, tools, onTool, effort, web, maxTurns });

@@ -226,9 +226,12 @@ api.get('/tasks/:id', wrap((req, res) => {
   res.json({ ...t, subtasks: state.tasks.filter((x) => x.parentId === t.id) });
 }));
 api.post('/tasks', wrap((req, res) => {
-  const { agentId, title, description = '' } = req.body;
+  const { agentId, title, description = '', modo = 'normal', prazo = '' } = req.body;
   if (!title?.trim()) throw new Error('Dê um título à tarefa');
-  const t = createTask({ agentId, title: title.trim(), description });
+  const quando = prazo ? Date.parse(prazo) : NaN;
+  // prazo de 2 dias ou mais sem urgência marcada: vai para a IA local (sem custo)
+  const modoFinal = modo === 'normal' && Number.isFinite(quando) && quando - Date.now() >= 2 * 86400000 ? 'prazo' : modo;
+  const t = createTask({ agentId, title: title.trim(), description, modo: modoFinal, prazo: Number.isFinite(quando) ? quando : null });
   runTask(t.id); // roda em segundo plano
   res.json(t);
 }));

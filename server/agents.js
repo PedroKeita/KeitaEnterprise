@@ -11,7 +11,7 @@ import path from 'node:path';
 import {
   state, changed, emit, id, findAgent, findDept, findRoom, slug, ENTREGAS_DIR, RANKS,
 } from './store.js';
-import { resolveModel, llmLoop } from './providers.js';
+import { resolveModel, llmLoop, providers, GEMINI_BRACO } from './providers.js';
 import { seedSkills, readSkill, writeSkill, skillsResumo } from './skills.js';
 import { listarProjeto, lerProjeto, buscarProjeto, raizesProjetos } from './projetos.js';
 import { escreverArquivo, editarArquivo, verificarProjeto, podeEscrever } from './codigo.js';
@@ -383,12 +383,16 @@ function writeDoc(agent, rel, conteudo) {
 }
 
 // ---------- tarefas ----------
-export function createTask({ agentId, title, description, parentId = null, createdBy = 'dono' }) {
+export const MODOS = ['urgente', 'normal', 'prazo'];
+export function createTask({ agentId, title, description, parentId = null, createdBy = 'dono', modo, prazo = null }) {
   const agent = findAgent(agentId);
   if (!agent) throw new Error(`Funcionário ${agentId} não existe`);
   const now = Date.now();
   const task = {
     id: id('tsk'), agentId, title, description, parentId, createdBy,
+    // urgente: Claude em esforço baixo · prazo: só IA local/gratuita, uma por vez · normal: cérebro do cargo
+    modo: MODOS.includes(modo) ? modo : (parentId && state.tasks.find((t) => t.id === parentId)?.modo) || 'normal',
+    prazo: prazo || (parentId && state.tasks.find((t) => t.id === parentId)?.prazo) || null,
     status: 'pendente', result: null, files: [], log: [], createdAt: now, updatedAt: now,
   };
   state.tasks.push(task);
@@ -401,7 +405,30 @@ function log(task, text) {
   task.updatedAt = Date.now();
 }
 
-export async function runTask(taskId, depth = 0) {
+// tarefas com prazo usam a IA local, que roda uma de cada vez no PC: entram numa fila
+let filaLocal = Promise.resolve();
+export function runTask(taskId, depth = 0) {
+  const task = state.tasks.find((t) => t.id === taskId);
+  if (task?.modo !== 'prazo' || depth > 0 || task.parentId) return runTaskAgora(taskId, depth); // subtarefas não entram na fila (o pai já está nela)
+  if (task.status === 'pendente') log(task, 'Na fila da IA local (tarefa com prazo, sem custo)');
+  const vez = filaLocal.then(() => runTaskAgora(taskId, depth));
+  filaLocal = vez.catch(() => {});
+  return vez;
+}
+
+/** Cérebro e esforço conforme o modo da tarefa. */
+function cerebroDaTarefa(agent, task) {
+  const pesquisa = agent.departmentId === 'dep_pesquisa'; // pesquisa precisa da busca web do Claude
+  if (task.modo === 'urgente') return { ag: providers.claude.available ? { ...agent, model: 'claude:sonnet' } : agent, effort: 'low', refletir: false };
+  if (task.modo === 'prazo' && !pesquisa) {
+    const local = providers.ollama.models.length ? `ollama:${process.env.OLLAMA_MODEL || providers.ollama.models[0].id}` : null;
+    const gratis = local ?? (process.env.GEMINI_API_KEY ? `gemini:${GEMINI_BRACO}` : null);
+    if (gratis) return { ag: { ...agent, model: gratis, _soGratis: true }, effort: 'low', refletir: true };
+  }
+  return { ag: agent, effort: ['diretora', 'chefe'].includes(rankOf(agent)) ? 'medium' : 'low', refletir: true };
+}
+
+async function runTaskAgora(taskId, depth = 0) {
   const task = state.tasks.find((t) => t.id === taskId);
   const agent = findAgent(task.agentId);
   task.status = 'em_andamento';
@@ -409,6 +436,7 @@ export async function runTask(taskId, depth = 0) {
   bump(agent.id, 'tasks', +1);
   emit({ type: 'speech', agentId: agent.id, text: `Mãos à obra: ${task.title}` });
   try {
+    if (task.modo && task.modo !== 'normal') log(task, task.modo === 'urgente' ? 'Modo urgente: Claude, resposta rápida' : `Modo com prazo${task.prazo ? ` (até ${new Date(task.prazo).toLocaleDateString('pt-BR')})` : ''}: IA local, sem custo`);
     task.result = (await resolveModel(agent)).mock ? await mockTask(task, agent, depth) : await realTask(task, agent, depth);
     task.status = 'concluida';
     log(task, 'Tarefa concluída');
@@ -510,16 +538,17 @@ async function realTask(task, agent, depth) {
     if (name === 'delegar_tarefas') return delegateBatch(task, agent, depth, input.tarefas);
     return (await commonTool(agent, name, input, task)) ?? 'Ferramenta desconhecida';
   };
+  const modo = cerebroDaTarefa(agent, task);
   const resultado = await llmLoop({
-    agent,
+    agent: modo.ag,
     system: systemPrompt(agent, 'task'),
-    effort: ['diretora', 'chefe'].includes(rankOf(agent)) ? 'medium' : 'low', // esforço alto só na revisão final
+    effort: modo.effort, // esforço alto só na revisão final
     web: agent.departmentId === 'dep_pesquisa', maxTurns: podeEscrever(agent) ? 40 : undefined,
     messages,
     tools: toolsFor(agent, 'task'),
     onTool,
   });
-  return minMs ? refletir({ agent, task, pedido: messages[0].content, resultado, t0, minMs }) : resultado;
+  return minMs && modo.refletir ? refletir({ agent: modo.ag, task, pedido: messages[0].content, resultado, t0, minMs }) : resultado;
 }
 
 // ---------- TEMPO MÍNIMO PARA PENSAR ----------
