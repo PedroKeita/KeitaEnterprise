@@ -593,15 +593,25 @@ addEventListener('keydown', (e) => { if (e.key === 'Escape') $('#modal-root').in
 const colorPicker = (current) => `<div class="colors">${COLORS.map((c) =>
   `<label><input type="radio" name="color" value="${c}" ${c === current ? 'checked' : ''}><span style="background:${c}"></span></label>`).join('')}</div>`;
 
+// Grupo = edifício do campus. O Central tem andares fixos: só a Diretoria fica nele.
+function grupoOptions(d) {
+  const atual = d?.grupo ?? '';
+  const grupos = (state.grupos ?? []).filter((g) => g.id !== 'central' || d?.id === 'dep_diretoria');
+  return `<option value="">Sem grupo (edifício de expansão)</option>` + grupos
+    .map((g) => `<option value="${escape(g.id)}" ${g.id === atual ? 'selected' : ''}>${escape(g.nome)}</option>`).join('');
+}
+
 function deptModal(d) {
   const color = d?.color ?? COLORS[state.departments.length % COLORS.length];
   modal({
     title: d ? `Departamento: ${escape(d.name)}` : 'Novo departamento',
     body: `
-      <label class="f">Nome</label><input name="name" value="${escape(d?.name)}" required placeholder="Ex.: Finanças pessoais">
+      <label class="f">Nome</label><input name="name" value="${escape(d?.name)}" required maxlength="60" placeholder="Ex.: Finanças pessoais">
       <label class="f">Do que esse departamento cuida?</label>
       <textarea name="description" placeholder="Os agentes usam isso para entender a missão do departamento">${escape(d?.description)}</textarea>
       <label class="f">Cor</label>${colorPicker(color)}
+      <label class="f">Edifício (grupo)</label><select name="grupo">${grupoOptions(d)}</select>
+      <div class="sub">Cada edifício tem até 3 andares; se o do grupo estiver cheio, abre um edifício novo.</div>
       ${d ? `<label class="f">Salas</label>
         ${state.rooms.filter((r) => r.departmentId === d.id).map((r) => `<div class="deptrow"><b>${escape(r.name)}</b>
           <span class="sub">${state.agents.filter((a) => a.roomId === r.id).map((a) => escape(a.name)).join(', ') || 'vazia'}</span>
