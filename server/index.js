@@ -130,10 +130,10 @@ api.delete('/departments/:id', wrap((req, res) => {
 
 // Salas (subdivisões de um departamento)
 api.post('/rooms', wrap((req, res) => {
-  const { name, description = '', departmentId } = req.body;
-  if (!name?.trim()) throw new Error('Dê um nome à sala');
+  const { name, description = '', departmentId } = req.body ?? {};
+  const nome = nomeValido(name, 'à sala');
   if (!findDept(departmentId)) throw new Error('Escolha um departamento');
-  const room = { id: id('sala'), departmentId, name: name.trim(), description };
+  const room = { id: id('sala'), departmentId, name: nome, description: textoValido(description) };
   state.rooms.push(room);
   changed();
   res.json(room);
@@ -141,7 +141,12 @@ api.post('/rooms', wrap((req, res) => {
 api.patch('/rooms/:id', wrap((req, res) => {
   const room = findRoom(req.params.id);
   if (!room) throw new Error('Sala não encontrada');
-  for (const k of ['name', 'description']) if (req.body[k] !== undefined) room[k] = req.body[k];
+  const b = req.body ?? {};
+  // valida antes de mudar qualquer campo
+  const novo = {};
+  if (b.name !== undefined) novo.name = nomeValido(b.name, 'à sala');
+  if (b.description !== undefined) novo.description = textoValido(b.description);
+  Object.assign(room, novo);
   changed();
   res.json(room);
 }));
