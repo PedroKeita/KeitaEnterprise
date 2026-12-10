@@ -123,7 +123,7 @@ function defaultStructure() {
 
 function defaultState() {
   return {
-    version: 5,
+    version: 6,
     settings: {
       ownerName: 'Chefe',
       context:
