@@ -477,6 +477,8 @@ function claudeArgs(model, sysFile, effort, web = false) {
   if (!fs.existsSync(mcp)) fs.writeFileSync(mcp, '{"mcpServers":{}}');
   if (!fs.existsSync(settings)) fs.writeFileSync(settings, '{"disableAllHooks":true}');
   return [...base, ...nativas, '--strict-mcp-config', '--mcp-config', `"${mcp}"`, '--settings', `"${settings}"`,
+    // --safe-mode + sem config do usuário: não carrega CLAUDE.md, regras, skills e plugins (~15k -> ~1k tokens por chamada)
+    '--safe-mode', '--setting-sources', 'project,local',
     '--disable-slash-commands', '--no-session-persistence', ...(effort ? ['--effort', effort] : [])];
 }
 
