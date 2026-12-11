@@ -18,6 +18,7 @@ import { escaparRegex } from './validacao.ts';
 import { escreverArquivo, editarArquivo, verificarProjeto, podeEscrever } from './codigo.ts';
 
 import { adicionarPasso, resumoDoProgresso } from './checkpoint.ts';
+import { lerDificuldade, pedidoDeClassificacao } from './dificuldade.ts';
 import { avaliarResposta } from './resposta.ts';
 import type { NovaTarefa } from './tipos.ts';
 import { MAX_DEPTH, bump, rankOf, subordinates, acionaveis, LEITORES, systemPrompt } from './equipe/hierarquia.ts';
@@ -73,6 +74,26 @@ export function cerebroDaTarefa(agent, task) {
     if (gratis) return { ag: { ...agent, model: gratis, _soGratis: true }, effort: 'low', refletir: true, semWeb: pesquisa };
   }
   return { ag: agent, effort: ['diretora', 'chefe'].includes(rankOf(agent)) ? 'medium' : 'low', refletir: true };
+}
+
+const modeloLocal = () => (providers.ollama.models.length ? `ollama:${process.env.OLLAMA_MODEL || providers.ollama.models[0].id}` : null);
+
+/** Tarefa normal que iria para o Claude: a IA local classifica antes; se for fácil, roda na local (sem custo).
+ *  Fica de fora: IA escolhida à mão, urgente/prazo, Pesquisa (precisa da web) e quem escreve código. */
+async function baratearSeFacil(task, agent, modo) {
+  const local = modeloLocal();
+  if (!local || task.model || task.modo !== 'normal' || agent.departmentId === 'dep_pesquisa' || podeEscrever(agent)) return modo;
+  if ((await resolveModel(modo.ag)).provider !== 'claude') return modo;
+  if (!task.dificuldade) {
+    try {
+      const resposta = await llmLoop({ agent: { ...agent, model: local, _soGratis: true }, system: 'Você classifica tarefas. Responda só FACIL ou DIFICIL.', messages: [{ role: 'user', content: pedidoDeClassificacao(task) }], maxTurns: 1 });
+      task.dificuldade = lerDificuldade(resposta) ?? 'dificil'; // na dúvida, fica com o Claude
+    } catch { task.dificuldade = 'dificil'; }
+    log(task, `Dificuldade avaliada pela IA local: ${task.dificuldade === 'facil' ? 'fácil' : 'difícil'}`);
+  }
+  if (task.dificuldade !== 'facil') return modo;
+  log(task, `Tarefa fácil: roda na IA local (${local}), sem gastar cota do Claude`);
+  return { ...modo, ag: { ...agent, model: local, _soGratis: true }, refletir: false };
 }
 
 /** Roda a tarefa e confere a resposta: falha disfarçada (vazia, aviso de cota, limite de passos) ganha UMA
@@ -244,7 +265,7 @@ export async function realTask(task, agent, depth) {
     changed();
     return r;
   };
-  const modo = cerebroDaTarefa(agent, task);
+  const modo = await baratearSeFacil(task, agent, cerebroDaTarefa(agent, task));
   const resultado = await llmLoop({
     agent: modo.ag,
     system: systemPrompt(agent, 'task'),

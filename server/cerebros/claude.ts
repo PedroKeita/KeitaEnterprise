@@ -211,7 +211,7 @@ export async function claudeLoop({ agent, model, system, messages, tools, onTool
     for (let turn = 0; turn < maxTurns; turn++) {
       const t0 = Date.now();
       console.log(`[ia] ${agent.name} → claude:${model} (passo ${turn + 1})`);
-      podar(transcript);
+      await podar(transcript);
       const prompt = transcript.join('\n\n') + `\n\n[Responda agora como ${agent.name}.]`;
       const limite = web || effort !== 'low' ? 12 * 60 * 1000 : 5 * 60 * 1000; // raciocínio alto e prompts grandes demoram mais
       const call = () => (web

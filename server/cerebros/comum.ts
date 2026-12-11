@@ -43,12 +43,52 @@ export const clean = (txt) => String(txt ?? '').replace(/<think>[\s\S]*?<\/think
 
 /** Corta resultados de ferramenta antigos (leituras grandes) para não reenviar tudo a cada passo. */
 export const MANTER_RESULTADOS = 3, CORTE = 1500;
-export function podar(transcript) {
+const CORTADO = '(resultado antigo cortado', RESUMIDO = '(resumo do resultado antigo';
+const cortar = (t: string) => t.slice(0, 400) + '\n…(resultado antigo cortado para economizar; chame a ferramenta de novo se precisar)';
+
+/**
+ * Resultados de ferramenta antigos e grandes (leituras de arquivo, buscas) não são reenviados inteiros a cada passo:
+ * a IA local faz um resumo (grátis) e, sem ela, o texto é cortado. Os últimos MANTER_RESULTADOS ficam inteiros.
+ */
+export async function podar(transcript: string[], resumir: (t: string) => Promise<string | null> = resumirComIaLocal) {
   const idx = transcript.map((t, i) => (t.startsWith('[RESULTADO DE ') ? i : -1)).filter((i) => i >= 0);
   for (const i of idx.slice(0, -MANTER_RESULTADOS)) {
     const t = transcript[i];
-    if (t.length > CORTE && !t.includes('(resultado antigo cortado')) transcript[i] = t.slice(0, 400) + '\n…(resultado antigo cortado para economizar; chame a ferramenta de novo se precisar)';
+    if (t.length <= CORTE || t.includes(CORTADO) || t.includes(RESUMIDO)) continue;
+    const cabecalho = t.slice(0, t.indexOf(']') + 1);
+    const resumo = await resumir(t).catch(() => null);
+    transcript[i] = resumo ? `${cabecalho}\n${RESUMIDO}, feito pela IA local; chame a ferramenta de novo se precisar do texto exato)\n${resumo}` : cortar(t);
   }
+}
+
+const MAX_ENTRADA_RESUMO = 8000, MAX_RESUMO = 700, TEMPO_RESUMO_MS = 60000;
+const resumosFeitos = new Map<string, string>();
+/** Resumo curto pela IA local (Ollama). null se ela não estiver ligada ou falhar: aí quem chamou corta o texto. */
+export async function resumirComIaLocal(texto: string): Promise<string | null> {
+  const modelo = providers.ollama.models[0] ? process.env.OLLAMA_MODEL || providers.ollama.models[0].id : null;
+  if (!modelo) return null;
+  const chave = `${texto.length}:${texto.slice(0, 200)}:${texto.slice(-200)}`;
+  if (resumosFeitos.has(chave)) return resumosFeitos.get(chave);
+  const res = await fetch(`${OLLAMA_URL}/v1/chat/completions`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    signal: AbortSignal.timeout(TEMPO_RESUMO_MS),
+    body: JSON.stringify({
+      model: modelo,
+      temperature: 0,
+      messages: [
+        { role: 'system', content: 'Resuma o resultado de ferramenta abaixo em até 8 linhas, em português, guardando nomes de arquivos, números, trechos de código importantes e conclusões. Sem comentários. /no_think' },
+        { role: 'user', content: texto.slice(0, MAX_ENTRADA_RESUMO) },
+      ],
+    }),
+  });
+  if (!res.ok) return null;
+  const json: any = await res.json();
+  const resumo = clean(json.choices?.[0]?.message?.content).slice(0, MAX_RESUMO);
+  if (!resumo) return null;
+  if (resumosFeitos.size > 200) resumosFeitos.clear();
+  resumosFeitos.set(chave, resumo);
+  return resumo;
 }
 export function podarMsgs(msgs) {
   const idx = msgs.map((m, i) => (m.role === 'tool' ? i : -1)).filter((i) => i >= 0);

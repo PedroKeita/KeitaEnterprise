@@ -94,7 +94,7 @@ export async function cliLoop({ agent, provider, model, system, messages, tools,
   for (let turn = 0; turn < maxTurns; turn++) {
     const t0 = Date.now();
     console.log(`[ia] ${agent.name} → ${provider}:${model} (passo ${turn + 1})`);
-    podar(transcript);
+    await podar(transcript);
     const prompt = `[INSTRUÇÕES DO SISTEMA]\n${instr}\n[FIM DAS INSTRUÇÕES DO SISTEMA]\n\n${transcript.join('\n\n')}\n\n[Responda agora como ${agent.name}.]`;
     let res;
     try { res = await runCli(provider, model, prompt); } catch (e) {
