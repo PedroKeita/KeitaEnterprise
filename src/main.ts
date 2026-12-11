@@ -87,7 +87,7 @@ function connect() {
   es.onmessage = (m) => {
     semConexao(false);
     const ev = JSON.parse(m.data);
-    if (ev.type === 'state') { state = ev.state; render(); atualizarTarefaAberta(); }
+    if (ev.type === 'state') { state = ev.state; agendarRender(); }
     if (ev.type === 'speech') office.speech(ev.agentId, ev.text);
     if (ev.type === 'visit') office.visit(ev.from, ev.to, ev.text);
     if (ev.type === 'toast') toast(ev.text, ev.kind);
@@ -127,6 +127,15 @@ const modelSelect = (current = '', name = 'model', auto = 'Automático') => {
   return `<select name="${name}">${!known && current ? `<option value="${escape(current)}" selected>${escape(current)} (indisponível)</option>` : ''}${
     Object.entries(groups).map(([g, os]) => (g ? `<optgroup label="${g}">${os.map(opt).join('')}</optgroup>` : os.map(opt).join(''))).join('')}</select>`;
 };
+
+// O servidor manda o estado inteiro a cada mudança (às vezes várias por segundo durante uma tarefa):
+// redesenha no máximo uma vez por quadro.
+let renderAgendado = false;
+function agendarRender() {
+  if (renderAgendado) return;
+  renderAgendado = true;
+  requestAnimationFrame(() => { renderAgendado = false; render(); atualizarTarefaAberta(); });
+}
 
 function render() {
   office.setState(state);
@@ -625,6 +634,7 @@ function toggleBoard() {
   b.classList.toggle('hidden');
   if (!b.classList.contains('hidden')) { closeSidebar(); renderBoard(); }
 }
+const MAX_CARTOES_POR_COLUNA = 40;
 function renderBoard() {
   const cols = [
     ['Pendentes', ['pendente']],
@@ -642,7 +652,10 @@ function renderBoard() {
     </div></div>
     <div class="columns">${cols.map(([name, sts]) => {
       const ts = sorted.filter((t) => sts.includes(t.status));
-      return `<div class="col"><h3>${name}<span class="sub">${ts.length}</span></h3>${ts.map(taskCard).join('')}</div>`;
+      // o histórico cresce sem fim: desenha só as mais recentes de cada coluna
+      const vistas = ts.slice(0, MAX_CARTOES_POR_COLUNA);
+      const resto = ts.length - vistas.length;
+      return `<div class="col"><h3>${name}<span class="sub">${ts.length}</span></h3>${vistas.map(taskCard).join('')}${resto > 0 ? `<div class="mais">+${resto} mais antigas (use "Limpar concluídas")</div>` : ''}</div>`;
     }).join('')}</div>`;
 }
 $('#board').addEventListener('click', async (e) => {

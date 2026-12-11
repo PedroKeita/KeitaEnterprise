@@ -14,13 +14,29 @@ const SKIN = ['#f1c27d', '#e0ac69', '#c68642', '#8d5524', '#ffdbac', '#d4a373'];
 const HAIR = ['#2b1d14', '#4a3222', '#0f0f0f', '#a0522d', '#d6b370', '#6b4f3a'];
 const STATUS_COLOR = { livre: '#9ca3af', trabalhando: '#22c55e', aguardando: '#f59e0b', pensando: '#3b82f6' };
 
-const mat = (color, extra = {}) => new THREE.MeshStandardMaterial({ color, flatShading: true, roughness: 0.85, ...extra });
+// Desempenho: materiais e geometrias iguais são compartilhados (milhares de caixas viram poucas dezenas de materiais).
+// Quem precisa mudar a cor depois (camisa do funcionário) usa matProprio.
+const matProprio = (color, extra = {}) => new THREE.MeshStandardMaterial({ color, flatShading: true, roughness: 0.85, ...extra });
+const MATERIAIS = new Map<string, THREE.MeshStandardMaterial>();
+const mat = (color, extra = {}) => {
+  const chave = `${color}|${JSON.stringify(extra)}`;
+  let m = MATERIAIS.get(chave);
+  if (!m) { m = matProprio(color, extra); MATERIAIS.set(chave, m); }
+  return m;
+};
+const CAIXAS = new Map<string, THREE.BoxGeometry>();
+const caixa = (w, h, d) => {
+  const chave = `${w}|${h}|${d}`;
+  let g = CAIXAS.get(chave);
+  if (!g) { g = new THREE.BoxGeometry(w, h, d); CAIXAS.set(chave, g); }
+  return g;
+};
 const hash = (s) => [...s].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7);
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 const tint = (hex, amt) => new THREE.Color(hex).lerp(new THREE.Color('#ffffff'), amt);
 
 function box(w, h, d, color, x = 0, y = 0, z = 0) {
-  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), typeof color === 'object' ? color : mat(color));
+  const m = new THREE.Mesh(caixa(w, h, d), typeof color === 'object' ? color : mat(color));
   m.position.set(x, y, z);
   m.castShadow = true;
   m.receiveShadow = true;
@@ -100,9 +116,11 @@ export class Office {
     this.scene.fog = new THREE.Fog('#dbeafe', 160, 320);
 
     this.renderer = new THREE.WebGLRenderer({ antialias: true });
-    this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+    this.renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5)); // 2x em tela grande pesa muito no campus inteiro
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    // prédios não se mexem: a sombra é recalculada só quando a cena muda (setCut/rebuild), não a cada quadro
+    this.renderer.shadowMap.autoUpdate = false;
     container.appendChild(this.renderer.domElement);
 
     this.labels = new CSS2DRenderer();
@@ -408,6 +426,7 @@ export class Office {
       this.signature = sig;
       this.D = Math.max(7, 1.6 + maxRows * 3.3 + 0.4);
       this.rebuild(state);
+      this.renderer.shadowMap.needsUpdate = true;
     }
     for (const a of state.agents) {
       const actor = this.actors.get(a.id);
@@ -1246,7 +1265,7 @@ export class Office {
     g.add(body);
     const legs = [box(0.16, 0.5, 0.18, '#1e293b', -0.1, 0.25, 0), box(0.16, 0.5, 0.18, '#1e293b', 0.1, 0.25, 0)];
     body.add(...legs);
-    const shirt = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.3, 0.62, 7), mat(color));
+    const shirt = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.3, 0.62, 7), matProprio(color));
     shirt.position.y = 0.8;
     shirt.castShadow = true;
     body.add(shirt);
@@ -1281,7 +1300,7 @@ export class Office {
     bubble.visible = false;
     g.add(bubble);
     body.scale.setScalar(1.25);
-    g.traverse((o) => (o.userData.agentId = a.id));
+    g.traverse((o: any) => { o.userData.agentId = a.id; o.castShadow = false; });
     lbl.element.addEventListener('pointerdown', (e) => e.stopPropagation());
     lbl.element.addEventListener('click', () => this.onSelectAgent?.(a.id));
     this.scene.add(g);
@@ -1393,6 +1412,7 @@ export class Office {
     const aberto = this.fp.on || fy != null;
     for (const child of this.world.children) child.traverse?.((o) => { if (o.userData?.pendant) o.visible = aberto; });
     this.labels.domElement.classList.toggle('overview', !aberto);
+    this.renderer.shadowMap.needsUpdate = true;
   }
   /** O funcionário aparece? Depende do modo: campus (todos), prédio, andar ou 1ª pessoa. */
   visibleAt(p) {
