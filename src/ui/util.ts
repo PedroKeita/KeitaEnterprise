@@ -3,7 +3,7 @@ import { escape } from '../office.ts';
 
 export const $ = (s: string, el: ParentNode = document): any => el.querySelector(s);
 export const COLORS = ['#3b82f6', '#10b981', '#f59e0b', '#ec4899', '#8b7cf6', '#ef4444', '#14b8a6', '#f97316', '#84cc16', '#06b6d4'];
-export const RANKS = { diretora: '👑 Diretora', chefe: '⭐ Chefe', braco: '🤝 Braço direito', agente: '🔧 Agente' };
+export const RANKS = { diretora: 'Diretora', chefe: 'Chefe', braco: 'Braço direito', agente: 'Agente' };
 export const STATUS = { pendente: 'Pendente', em_andamento: 'Em andamento', aguardando: 'Aguardando colega', concluida: 'Concluída', erro: 'Erro', interrompida: 'Interrompida' };
 
 export const api = async (url: string, opts: { method?: string; body?: unknown } = {}): Promise<any> => {
@@ -32,7 +32,7 @@ export function toast(text, kind = '') {
   const el = document.createElement('div');
   el.className = 'toast ' + kind;
   el.setAttribute('role', kind === 'erro' ? 'alert' : 'status');
-  el.textContent = text;
+  el.textContent = String(text).replace(/^[\p{Extended_Pictographic}\uFE0F\u200D\s]+/u, '');
   // erro fica mais tempo e pode ser fechado
   if (kind === 'erro') {
     const x = document.createElement('button');

@@ -51,7 +51,7 @@ office.onFloorChange = (current, fp, locked, building = null) => {
   document.querySelectorAll<HTMLElement>('#floors [data-building]').forEach((b) => b.classList.toggle('on', !current && b.dataset.building === building));
   $('#floors [data-campus]')?.classList.toggle('on', !current && !building && !fp);
   $('#floors [data-fp]').classList.toggle('on', fp);
-  $('#floors [data-fp]').textContent = fp ? '🚪 Sair da 1ª pessoa' : '🚶 1ª pessoa';
+  $('#floors [data-fp]').textContent = fp ? 'Sair da 1ª pessoa' : '1ª pessoa';
   document.body.classList.toggle('fp', fp);
   document.body.classList.toggle('fp-locked', !!locked);
   $('.hint').textContent = fp
@@ -67,11 +67,11 @@ function renderFloors(floors) {
   painelPredio = cur;
   const predios = office.buildings ?? [];
   el.innerHTML = `<div class="ftitle">Campus</div>
-    <button data-campus>🏙️ Campus todo</button>
-    ${predios.map((b) => `<button data-building="${escape(b.id)}" class="bld">🏢 ${escape(b.name)}</button>
+    <button data-campus>Campus todo</button>
+    ${predios.map((b) => `<button data-building="${escape(b.id)}" class="bld">${escape(b.name)}</button>
       ${b.id === cur ? floors.filter((f) => f.b === b.id).sort((x, y) => y.level - x.level)
         .map((f) => `<button data-floor="${escape(f.key)}" class="sub"><span class="fn">${f.level === 0 ? 'T' : f.level}</span><span class="sw" style="background:${f.color}"></span>${escape(f.name)}</button>`).join('') : ''}`).join('')}
-    <button data-fp>🚶 1ª pessoa</button>`;
+    <button data-fp>1ª pessoa</button>`;
   office.onFloorChange?.(office.currentFloor, office.fp.on, office.fp.controls.isLocked, cur);
 }
 $('#floors').addEventListener('click', (e) => {
@@ -103,7 +103,9 @@ async function init() {
   await loadModels();
   render();
   connect();
+  atualizarMedidores();
   setInterval(() => loadModels().then(() => selectedAgent && renderSidebar(true)), 30000);
+  setInterval(atualizarMedidores, 60000);
 }
 
 async function loadModels() {
@@ -111,10 +113,10 @@ async function loadModels() {
   const { ollama, gemini } = models.providers;
   const badge = $('#mode-badge');
   // indicador dos cérebros que rendem: Claude, Copilot e Antigravity (verde = conectado, amarelo = sem cota, cinza = desligado)
-  const ic = { ok: '🟢', sem_cota: '🟡', desligado: '⚫' };
+  const ic = { ok: 'ok', sem_cota: 'sem-cota', desligado: 'desligado' };
   const falta = (t) => { const h = Math.max(0, Math.round((t - Date.now()) / 3600000)); return h >= 24 ? `${Math.round(h / 24)}d` : `${h}h`; };
   const cb = models.cerebros ?? [];
-  badge.textContent = cb.map((c) => `${ic[c.estado] ?? '⚫'} ${c.nome}${c.estado === 'sem_cota' ? ` (volta ${falta(c.volta)})` : ''}`).join(' · ');
+  badge.innerHTML = cb.map((c) => `<span class="estado ${ic[c.estado] ?? 'desligado'}"><span class="bolinha" aria-hidden="true"></span>${escape(c.nome)}${c.estado === 'sem_cota' ? ` (volta ${falta(c.volta)})` : ''}</span>`).join('');
   badge.className = 'badge ' + (cb.some((c) => c.estado === 'ok') ? 'live' : 'mock');
   badge.title = cb.map((c) => `${c.nome}: ${c.estado === 'ok' ? `conectado${c.versao ? ` (${c.versao})` : ''}${c.chamadas ? ` · ${c.chamadas} tarefas ok desde que abriu` : ''}`
     : c.estado === 'sem_cota' ? `sem cota, volta ${new Date(c.volta).toLocaleString('pt-BR')}` : 'não instalado ou não logado'}${c.ultimoErro && c.estado === 'ok' ? `\n   último erro: ${c.ultimoErro}` : ''}`).join('\n') +
@@ -139,8 +141,36 @@ function agendarRender() {
   requestAnimationFrame(() => { renderAgendado = false; render(); atualizarTarefaAberta(); });
 }
 
+/** Medidores de cota na barra de cima: a primeira janela de cada IA (Claude 5 h, Antigravity semana, Copilot mês). */
+async function atualizarMedidores() {
+  try {
+    const { cotas } = await api('/cotas');
+    const cor = (p) => (p >= 90 ? '#b91c1c' : p >= 70 ? '#b45309' : '#047857');
+    $('#medidores').innerHTML = cotas.filter((c) => c.instalado).map((c) => {
+      const j = c.janelas[0] ?? {};
+      const pct = c.estado === 'sem_cota' ? 100 : j.pct;
+      return `<span class="medidor"><span class="medidor-rot"><b>${escape(c.nome)}</b><span>${pct == null ? '—' : `${pct}%`}</span></span>`
+        + `<span class="medidor-barra"><span style="width:${pct ?? 0}%;background:${cor(pct ?? 0)}"></span></span></span>`;
+    }).join('');
+  } catch { /* sem conexão: mantém o último */ }
+}
+
+/** Barra de baixo: tarefas rodando ou na fila agora (clique abre a tarefa). */
+function renderFila() {
+  const ativas = state.tasks.filter((t) => ['em_andamento', 'aguardando', 'pendente'].includes(t.status) && !t.parentId)
+    .sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0)).slice(0, 8);
+  $('#fila').innerHTML = `<span class="fila-rot">Fila agora</span>${ativas.length
+    ? ativas.map((t) => `<button type="button" class="fila-item st-${t.status}" data-abrir-tarefa="${escape(t.id)}"><span class="bolinha" aria-hidden="true"></span>${escape(t.title)} · ${escape(agent(t.agentId)?.name ?? '?')}</button>`).join('')
+    : '<span class="sub">nenhuma tarefa rodando</span>'}`;
+}
+$('#fila').addEventListener('click', (e) => {
+  const id = (e.target as any).closest('[data-abrir-tarefa]')?.dataset.abrirTarefa;
+  if (id) taskModal(id);
+});
+
 function render() {
   office.setState(state);
+  renderFila();
   const active = state.tasks.filter((t) => ['pendente', 'em_andamento', 'aguardando'].includes(t.status)).length;
   $('#task-count').textContent = active || '';
   if (selectedAgent) {
@@ -153,24 +183,25 @@ function render() {
 }
 
 // ---------- barra superior ----------
-document.querySelector('.topbar nav').addEventListener('click', (e) => {
-  const a = (e.target as any).closest('button')?.dataset.action;
+function acaoDoMenu(e) {
+  const a = (e.target as any).closest('[data-action]')?.dataset.action;
+  if (a === 'new-task') newTaskModal();
   if (a === 'reuniao') abrirReuniao();
   if (a === 'equipe') equipeModal();
   if (a === 'cotas') cotasModal();
   if (a === 'radar') {
     api('/rotinas/radar', { method: 'POST', body: {} })
-      .then((r) => toast(r.ok ? '🔎 Pesquisa começou: acompanhe em Tarefas' : r.motivo, r.ok ? 'ok' : 'erro'))
+      .then((r) => toast(r.ok ? 'Pesquisa começou: acompanhe em Tarefas' : r.motivo, r.ok ? 'ok' : 'erro'))
       .catch((err) => toast(err.message, 'erro'));
   }
   if (a === 'melhorias') {
     Promise.all(['ux', 'qa'].map((c) => api(`/rotinas/${c}`, { method: 'POST', body: {} })))
-      .then((rs) => toast(rs.some((r) => r.ok) ? '🧪 Revisão de UX e QA começou: acompanhe em Tarefas' : rs[0].motivo, rs.some((r) => r.ok) ? 'ok' : 'erro'))
+      .then((rs) => toast(rs.some((r) => r.ok) ? 'Revisão de UX e QA começou: acompanhe em Tarefas' : rs[0].motivo, rs.some((r) => r.ok) ? 'ok' : 'erro'))
       .catch((err) => toast(err.message, 'erro'));
   }
   if (a === 'arquiteto') {
     api('/rotinas/arquiteto', { method: 'POST', body: {} })
-      .then((r) => toast(r.ok ? '🏗️ O arquiteto começou a planejar: leva alguns minutos (ele revisa o próprio plano)' : r.motivo, r.ok ? 'ok' : 'erro'))
+      .then((r) => toast(r.ok ? 'O arquiteto começou a planejar: leva alguns minutos (ele revisa o próprio plano)' : r.motivo, r.ok ? 'ok' : 'erro'))
       .catch((err) => toast(err.message, 'erro'));
   }
   if (a === 'new-dept') deptModal();
@@ -178,7 +209,8 @@ document.querySelector('.topbar nav').addEventListener('click', (e) => {
   if (a === 'tasks') toggleBoard();
   if (a === 'entregas') entregasModal();
   if (a === 'settings') settingsModal();
-});
+}
+document.querySelectorAll('.topbar, .rail').forEach((el) => el.addEventListener('click', acaoDoMenu));
 
 // ---------- rastreabilidade: onde está cada funcionário ----------
 function ondeEsta(a) {
@@ -203,13 +235,13 @@ function equipeModal() {
     const busca = `${a.name} ${a.role} ${d?.name ?? ''} ${ondeEsta(a)} ${models.brains[a.id] ?? ''}`.toLowerCase();
     return `<tr data-busca="${escape(busca)}">
       <td><button type="button" class="link" data-abrir="${a.id}"><b>${escape(a.name)}</b></button><div class="sub">${RANKS[a.rank] ?? ''} · ${escape(a.role)}</div></td>
-      <td><span class="sw" style="background:${d?.color}"></span> ${escape(d?.name ?? '—')}<div class="sub">📍 ${escape(ondeEsta(a))}</div></td>
-      <td><span class="chip">${escape(a.status)}</span><div class="sub">${t ? `📋 ${escape(t.title)}` : `${feitas} concluída(s)`}</div></td>
+      <td><span class="sw" style="background:${d?.color}"></span> ${escape(d?.name ?? '—')}<div class="sub">${escape(ondeEsta(a))}</div></td>
+      <td><span class="chip">${escape(a.status)}</span><div class="sub">${t ? `${escape(t.title)}` : `${feitas} concluída(s)`}</div></td>
       <td>${modelSelect(a.model ?? '', `cerebro:${a.id}`)}<div class="sub">agora: ${escape(models.brains[a.id] ?? '…')}</div></td>
     </tr>`;
   }).join('');
   modal({
-    title: '👥 Equipe',
+    title: 'Equipe',
     wide: true,
     body: `<input name="q" placeholder="Buscar por nome, cargo, departamento, prédio ou IA… (Ctrl+K abre esta tela)" autocomplete="off">
       <div class="equipe"><table><thead><tr><th>Funcionário</th><th>Onde</th><th>Agora</th><th>IA</th></tr></thead><tbody>${linhas()}</tbody></table></div>`,
@@ -275,16 +307,16 @@ function renderSidebar(soft = false) {
         <div style="flex:1">
           <h2>${escape(a.name)}</h2>
           <div class="sub">${RANKS[a.rank] ?? ''} · ${escape(a.role)} · <span class="chip">${a.status}</span></div>
-          <div class="sub" style="font-size:12px">🏢 ${escape(d?.name)} · ${escape(room(a.roomId)?.name ?? 'Chefia')} · 📍 ${escape(ondeEsta(a))}</div>
-          <div class="sub cerebro" style="font-size:12px">🧠 ${modelSelect(a.model ?? '', 'cerebro-agente')} <span title="IA em uso agora">${escape(models.brains[a.id] ?? '…')}</span></div>
+          <div class="sub" style="font-size:12px">${escape(d?.name)} · ${escape(room(a.roomId)?.name ?? 'Chefia')} · ${escape(ondeEsta(a))}</div>
+          <div class="sub cerebro" style="font-size:12px">${modelSelect(a.model ?? '', 'cerebro-agente')} <span title="IA em uso agora">${escape(models.brains[a.id] ?? '…')}</span></div>
         </div>
-        <button class="ghost" data-act="edit" title="Editar" aria-label="Editar funcionário">✏️</button>
+        <button class="ghost" data-act="edit" title="Editar" aria-label="Editar funcionário">Editar</button>
         <button class="ghost" data-act="close" title="Fechar" aria-label="Fechar painel">✕</button>
       </div>
     </div>
     <div class="tabs">
-      <button data-tab="chat" class="${sidebarTab === 'chat' ? 'on' : ''}">💬 Conversa</button>
-      <button data-tab="tasks" class="${sidebarTab === 'tasks' ? 'on' : ''}">📋 Tarefas (${state.tasks.filter((t) => t.agentId === a.id).length})</button>
+      <button data-tab="chat" class="${sidebarTab === 'chat' ? 'on' : ''}">Conversa</button>
+      <button data-tab="tasks" class="${sidebarTab === 'tasks' ? 'on' : ''}">Tarefas (${state.tasks.filter((t) => t.agentId === a.id).length})</button>
     </div>`;
 
   if (soft && sb.dataset.agent === a.id && sb.dataset.curTab === sidebarTab) {
@@ -303,11 +335,11 @@ function renderSidebar(soft = false) {
       <div class="panel-foot">
         <form class="chat-form">
           <textarea placeholder="Fale com ${escape(a.name)}… (Enter envia · Ctrl+M microfone)"></textarea>
-          <button type="button" class="mic${mic.on ? ' rec' : ''}" data-act="mic" title="Falar pelo microfone (Ctrl+M)" aria-label="Microfone (Ctrl+M)" aria-pressed="${mic.on}">🎤</button>
+          <button type="button" class="mic${mic.on ? ' rec' : ''}" data-act="mic" title="Falar pelo microfone (Ctrl+M)" aria-label="Microfone (Ctrl+M)" aria-pressed="${mic.on}">Mic</button>
           <button class="primary">Enviar</button>
         </form>
         <div class="chat-tools">
-          <button type="button" class="ghost sub" data-act="voz" title="Ler as respostas em voz alta">${voz.ligada ? '🔊 Voz ligada' : '🔇 Voz desligada'}</button>
+          <button type="button" class="ghost sub" data-act="voz" title="Ler as respostas em voz alta">${voz.ligada ? 'Voz ligada' : 'Voz desligada'}</button>
           <span class="mic-status sub"></span>
           <button class="ghost sub" data-act="clear-chat">Limpar conversa</button>
         </div>
@@ -330,7 +362,7 @@ function renderSidebar(soft = false) {
           <label class="f">Nova tarefa para ${escape(a.name)}</label>
           <input name="title" placeholder="Título (ex.: Montar cronograma de provas)" required>
           <textarea name="description" placeholder="Detalhes, contexto, prazos…" style="margin-top:6px"></textarea>
-          <div style="display:flex;gap:6px;margin-top:6px"><select name="modo" style="flex:1"><option value="urgente">⚡ Urgente (Claude)</option><option value="normal" selected>Normal</option><option value="prazo">🐢 Com prazo (local, grátis)</option></select><input type="date" name="prazo" style="flex:1"></div>
+          <div style="display:flex;gap:6px;margin-top:6px"><select name="modo" style="flex:1"><option value="urgente">Urgente (Claude)</option><option value="normal" selected>Normal</option><option value="prazo">Com prazo (local, grátis)</option></select><input type="date" name="prazo" style="flex:1"></div>
           <div style="margin-top:6px">${modelSelect('', 'model', 'IA: automática (pela urgência)')}</div>
           <div style="text-align:right;margin-top:8px"><button class="primary">Atribuir tarefa</button></div>
         </form>
@@ -395,7 +427,7 @@ async function iniciarMicrofone() {
     return toast(`Não consegui usar o microfone: ${err.message}`, 'erro');
   }
   mic.on = true;
-  micUI('🔴 Ouvindo… fale e faça uma pausa para enviar');
+  micUI('Ouvindo… fale e faça uma pausa para enviar');
 }
 async function pararMicrofone(descartar = false) {
   if (!mic.on) return;
@@ -405,7 +437,7 @@ async function pararMicrofone(descartar = false) {
   mic.rec = null;
   if (descartar || !audio || !id) return micUI('');
   mic.busy = true;
-  micUI('✍️ Transcrevendo…');
+  micUI('Transcrevendo…');
   try {
     const r = await fetch('/api/transcrever', { method: 'POST', headers: { 'Content-Type': 'audio/wav', 'X-Keita': '1' }, body: audio });
     const j = await r.json();
@@ -455,7 +487,7 @@ function sincronizarReuniao() {
 async function abrirReuniao() {
   if (!state.reuniao?.ativa) {
     try { await api('/reuniao/iniciar', { method: 'POST' }); } catch (err) { return toast(`Não consegui começar a reunião: ${err.message}`, 'erro'); }
-    toast('📣 Todo mundo foi chamado para a sala de reunião');
+    toast('Todo mundo foi chamado para a sala de reunião');
   }
   closeSidebar();
   $('#board').classList.add('hidden');
@@ -506,7 +538,7 @@ function renderReuniao(soft = false) {
   const r = state.reuniao ?? { mensagens: [] };
   const dono = state.settings.ownerName || 'CEO';
   const msgs = r.mensagens.map((m) => {
-    if (m.from === 'ceo') return `<div class="msg user">${m.falado ? '🎤 ' : ''}${escape(m.text)}</div>`;
+    if (m.from === 'ceo') return `<div class="msg user">${m.falado ? '' : ''}${escape(m.text)}</div>`;
     const a = agent(m.from), d = a && dept(a.departmentId);
     return `<div class="msg assistant"><div class="quem" style="color:${d?.color ?? '#475569'}">${escape(a?.name ?? 'Alguém')} <span>${escape(a?.role ?? '')}</span></div>${escape(m.text)}</div>`;
   }).join('') + (pensandoId ? `<div class="msg assistant typing">${escape(agent(pensandoId)?.name ?? '')} está pensando…</div>` : '');
@@ -523,18 +555,18 @@ function renderReuniao(soft = false) {
   const modo = reuniaoModo();
   el.innerHTML = `
     <div class="panel-head">
-      <div class="row"><h2>📣 Reunião geral</h2><button class="ghost" data-mt="fechar" title="Esconder o painel (a reunião continua)">✕</button></div>
+      <div class="row"><h2>Reunião geral</h2><button class="ghost" data-mt="fechar" title="Esconder o painel (a reunião continua)">✕</button></div>
       <div class="sub"><span class="presentes">${state.agents.length} presentes</span> · você fala como CEO</div>
       <div class="row" style="margin-top:8px;gap:6px">
-        <button data-mt="ver">🎥 Ver a sala</button>
-        <button data-mt="palco">🚶 Subir no palco (1ª pessoa)</button>
+        <button data-mt="ver">Ver a sala</button>
+        <button data-mt="palco">Subir no palco (1ª pessoa)</button>
       </div>
     </div>
     <div class="panel-body"><div class="msgs">${msgs || vazia}</div></div>
     <div class="panel-foot">
       <form class="chat-form">
         <textarea placeholder="Fale com a empresa… (Enter envia · Ctrl+M microfone)"></textarea>
-        <button type="button" class="mic${mic.on ? ' rec' : ''}" data-act="mic" title="Falar pelo microfone (Ctrl+M)" aria-label="Microfone (Ctrl+M)" aria-pressed="${mic.on}">🎤</button>
+        <button type="button" class="mic${mic.on ? ' rec' : ''}" data-act="mic" title="Falar pelo microfone (Ctrl+M)" aria-label="Microfone (Ctrl+M)" aria-pressed="${mic.on}">Mic</button>
         <button class="primary">Falar</button>
       </form>
       <div class="chat-tools">
@@ -543,7 +575,7 @@ function renderReuniao(soft = false) {
           <option value="todos"${modo === 'todos' ? ' selected' : ''}>Respondem: todos</option>
           <option value="ninguem"${modo === 'ninguem' ? ' selected' : ''}>Só comunicar (ninguém responde)</option>
         </select>
-        <button type="button" class="ghost sub" data-act="voz" aria-label="Ler respostas em voz alta" aria-pressed="${voz.ligada}">${voz.ligada ? '🔊' : '🔇'}</button>
+        <button type="button" class="ghost sub" data-act="voz" aria-label="Ler respostas em voz alta" aria-pressed="${voz.ligada}">${voz.ligada ? 'Voz on' : 'Voz off'}</button>
         <span class="mic-status sub"></span>
         <button type="button" class="danger" data-mt="encerrar">Encerrar</button>
       </div>
@@ -570,7 +602,7 @@ $('#meeting').addEventListener('click', async (e) => {
   const mt = (e.target as any).closest('[data-mt]')?.dataset.mt;
   const act = (e.target as any).closest('[data-act]')?.dataset.act;
   if (act === 'mic') return mic.on ? pararMicrofone() : iniciarMicrofone();
-  if (act === 'voz') { voz.ligada = !voz.ligada; (e.target as any).closest('[data-act]').textContent = voz.ligada ? '🔊' : '🔇'; return; }
+  if (act === 'voz') { voz.ligada = !voz.ligada; (e.target as any).closest('[data-act]').textContent = voz.ligada ? 'Voz on' : 'Voz off'; return; }
   if (mt === 'fechar') fecharPainelReuniao();
   if (mt === 'ver') office.goToMeeting(false);
   if (mt === 'palco') office.goToMeeting(true);
@@ -590,7 +622,7 @@ $('#sidebar').addEventListener('click', async (e) => {
   if (act === 'voz') {
     voz.ligada = !voz.ligada;
     if (!voz.ligada && selectedAgent) office.setSpeaking(selectedAgent, false);
-    (e.target as any).closest('[data-act]').textContent = voz.ligada ? '🔊 Voz ligada' : '🔇 Voz desligada';
+    (e.target as any).closest('[data-act]').textContent = voz.ligada ? 'Voz ligada' : 'Voz desligada';
     return;
   }
   if (act === 'close') closeSidebar();
@@ -611,7 +643,7 @@ function renderMsgs() {
   const a = agent(selectedAgent);
   const msgs = chatCache[selectedAgent] ?? [];
   box.innerHTML = (msgs.length ? '' : `<div class="sub">Diga oi para ${escape(a.name)}! Peça ajuda, ideias, ou que ele(a) crie tarefas para a equipe.</div>`) +
-    msgs.map((m) => `<div class="msg ${m.role}${m.error ? ' erro' : ''}">${m.falado ? '🎤 ' : ''}${m.role === 'assistant' ? md(m.content) : escape(m.content)}</div>`).join('') +
+    msgs.map((m) => `<div class="msg ${m.role}${m.error ? ' erro' : ''}">${m.falado ? '' : ''}${m.role === 'assistant' ? md(m.content) : escape(m.content)}</div>`).join('') +
     (pendingChat.has(selectedAgent) ? `<div class="msg assistant typing">${escape(a.name)} está pensando…</div>` : '');
   box.parentElement.scrollTop = 1e9;
 }
@@ -626,7 +658,7 @@ function taskCard(t) {
   const by = t.createdBy === 'dono' ? '' : ` · pedido por ${escape(agent(t.createdBy)?.name ?? '?')}`;
   return `<div class="task" data-task="${t.id}">
     <div class="t">${escape(t.title)}</div>
-    <div class="m"><span class="chip st-${t.status}">${STATUS[t.status]}</span> ${escape(a?.name ?? '—')}${by} · ${ago(t.updatedAt)}${t.files?.length ? ' · 📄' : ''}</div>
+    <div class="m"><span class="chip st-${t.status}">${STATUS[t.status]}</span> ${escape(a?.name ?? '—')}${by} · ${ago(t.updatedAt)}${t.files?.length ? ' · arquivos' : ''}</div>
   </div>`;
 }
 
@@ -647,7 +679,7 @@ function renderBoard() {
   const sorted = [...state.tasks].sort((x, y) => y.updatedAt - x.updatedAt);
   $('#board').innerHTML = `
     <div class="panel-head"><div class="row">
-      <h2>📋 Quadro de tarefas</h2>
+      <h2>Quadro de tarefas</h2>
       <button data-act="new-task" class="primary">＋ Nova tarefa</button>
       <button data-act="clear-done">Limpar concluídas</button>
       <button class="ghost" data-act="close">✕</button>
@@ -781,7 +813,7 @@ function agentModal(a?, presetDept?, presetRoom?) {
       if (a) { await api(`/agents/${a.id}`, { method: 'PATCH', body }); await loadModels(); render(); }
       else {
         const novo = await api('/agents', { method: 'POST', body });
-        toast(`🎉 ${novo.name} foi contratado(a)!`);
+        toast(`${novo.name} foi contratado(a)!`);
         setTimeout(() => openAgent(novo.id), 600);
       }
     },
@@ -798,7 +830,7 @@ function newTaskModal() {
       <label class="f">Título</label><input name="title" required>
       <label class="f">Detalhes</label><textarea name="description"></textarea>
       <label class="f">Urgência</label>
-      <select name="modo"><option value="urgente">⚡ Urgente: Claude, rápido (gasta cota)</option><option value="normal" selected>Normal: cérebro do cargo</option><option value="prazo">🐢 Tem prazo: IA local, sem custo (uma por vez)</option></select>
+      <select name="modo"><option value="urgente">Urgente: Claude, rápido (gasta cota)</option><option value="normal" selected>Normal: cérebro do cargo</option><option value="prazo">Tem prazo: IA local, sem custo (uma por vez)</option></select>
       <label class="f">Prazo (opcional)</label><input type="date" name="prazo">
       <label class="f">Qual IA faz</label>${modelSelect('', 'model', 'Automática (pela urgência e pelo cargo)')}
       <div class="sub" style="margin-top:8px">Dica: tarefas amplas vão para a Isadora (Diretoria). Ela aciona os chefes, que passam para os braços direitos e para as salas.</div>`,
@@ -818,11 +850,11 @@ function atualizarTarefaAberta() {
   if (t && t.updatedAt !== tarefaAberta.updatedAt && !ocupado) taskModal(t.id, true);
 }
 const textoDoStatus = (t) => ({
-  pendente: '⏳ Na fila, ainda não começou.',
-  em_andamento: `⚙️ Trabalhando nisso… (última ação ${ago(t.log.at(-1)?.at ?? t.updatedAt)})`,
-  aguardando: '🤝 Esperando um colega terminar a parte dele.',
-  erro: '❌ Falhou: veja o motivo na linha do tempo e use "Tentar de novo".',
-  interrompida: '⏸️ Interrompida (o app foi fechado no meio). Use "Tentar de novo".',
+  pendente: 'Na fila, ainda não começou.',
+  em_andamento: `Trabalhando nisso… (última ação ${ago(t.log.at(-1)?.at ?? t.updatedAt)})`,
+  aguardando: 'Esperando um colega terminar a parte dele.',
+  erro: 'Falhou: veja o motivo na linha do tempo e use "Tentar de novo".',
+  interrompida: 'Interrompida (o app foi fechado no meio). Use "Tentar de novo".',
 }[t.status] ?? 'Sem resultado.');
 async function taskModal(id, atualizando = false) {
   let t;
@@ -835,15 +867,15 @@ async function taskModal(id, atualizando = false) {
     body: `
       <div class="sub" style="margin:8px 0"><span class="chip st-${t.status}">${STATUS[t.status]}</span> · ${escape(a?.name ?? '—')} (${escape(a?.role ?? '')}) · criada ${ago(t.createdAt)}</div>
       ${t.description ? `<p style="white-space:pre-wrap">${escape(t.description)}</p>` : ''}
-      ${t.parentId ? `<p class="sub">↳ Parte de outra tarefa. <a href="#" data-goto="${t.parentId}">Ver tarefa principal</a></p>` : ''}
+      ${t.parentId ? `<p class="sub">Parte de outra tarefa. <a href="#" data-goto="${t.parentId}">Ver tarefa principal</a></p>` : ''}
       ${t.subtasks.length ? `<h3 style="font-size:14px">Colaborações</h3>${t.subtasks.map(taskCard).join('')}` : ''}
-      ${t.files?.length ? `<h3 style="font-size:14px">Entregas</h3>${t.files.map((f) => `<button type="button" data-file="${escape(f)}">📄 ${escape(f)}</button> `).join('')}` : ''}
+      ${t.files?.length ? `<h3 style="font-size:14px">Entregas</h3>${t.files.map((f) => `<button type="button" data-file="${escape(f)}">${escape(f)}</button> `).join('')}` : ''}
       <h3 style="font-size:14px">Resultado</h3>
       <div class="md">${t.result ? md(t.result) : `<span class="sub">${textoDoStatus(t)}</span>`}</div>
       ${['erro', 'interrompida'].includes(t.status) ? `<h3 style="font-size:14px">Tentar de novo com</h3>
         <div style="display:flex;gap:6px"><select name="agentId" style="flex:1">${state.agents.map((x) => `<option value="${x.id}" ${x.id === t.agentId ? 'selected' : ''}>${escape(x.name)} — ${escape(x.role)}</option>`).join('')}</select>
         <div style="flex:1">${modelSelect(t.model ?? '', 'model', 'IA: automática')}</div></div>` : ''}
-      <div class="sub">🧠 ${t.model ? `IA escolhida: ${escape(t.model)}` : 'IA automática'}${t.modo && t.modo !== 'normal' ? ` · ${t.modo === 'urgente' ? '⚡ urgente' : '🐢 com prazo'}` : ''}${t.prazo ? ` · prazo ${new Date(t.prazo).toLocaleDateString('pt-BR')}` : ''}</div>
+      <div class="sub">${t.model ? `IA escolhida: ${escape(t.model)}` : 'IA automática'}${t.modo && t.modo !== 'normal' ? ` · ${t.modo === 'urgente' ? 'urgente' : 'com prazo'}` : ''}${t.prazo ? ` · prazo ${new Date(t.prazo).toLocaleDateString('pt-BR')}` : ''}</div>
       <h3 style="font-size:14px">Linha do tempo</h3>
       <div class="log">${linhaDoTempoHtml(t.log)}</div>`,
     foot: `<button type="submit" value="delete" class="danger" style="margin-right:auto">Excluir</button>
@@ -870,7 +902,7 @@ async function entregasModal(open?) {
   let files;
   try { files = await api('/entregas'); } catch (err) { return toast(`Não consegui listar as entregas: ${err.message}`, 'erro'); }
   modal({
-    title: '📄 Entregas da equipe',
+    title: 'Entregas da equipe',
     wide: true,
     body: files.length ? `<div class="split" style="margin-top:10px">
         <div class="filelist">${files.map((f) => `<button type="button" data-f="${escape(f.path)}"><b>${escape(f.name)}</b><br><span class="sub">${escape(f.department)} · ${ago(f.mtime)}</span></button>`).join('')}</div>
@@ -894,7 +926,7 @@ async function entregasModal(open?) {
 
 function settingsModal() {
   modal({
-    title: '⚙️ Configurações da empresa',
+    title: 'Configurações da empresa',
     body: `
       <label class="f">Como os agentes devem te chamar?</label><input name="ownerName" value="${escape(state.settings.ownerName)}">
       <label class="f">Contexto sobre você (todos os agentes leem isso)</label>
@@ -917,10 +949,10 @@ function settingsModal() {
 }
 
 // ---------- utilidades ----------
-const rotuloModo = (t) => (t?.modo === 'prazo' ? ' · 🐢 fila da IA local (sem custo)' : t?.modo === 'urgente' ? ' · ⚡ urgente' : '');
+const rotuloModo = (t) => (t?.modo === 'prazo' ? ' · fila da IA local (sem custo)' : t?.modo === 'urgente' ? ' · urgente' : '');
 
 /** Aviso fixo quando o servidor some (ou não abriu). */
-function semConexao(on, msg = '⚠️ Sem conexão com o servidor, tentando reconectar…', comBotao = false) {
+function semConexao(on, msg = 'Sem conexão com o servidor, tentando reconectar…', comBotao = false) {
   let el = $('#sem-conexao');
   if (!on) return el?.remove();
   if (!el) { el = document.createElement('div'); el.id = 'sem-conexao'; el.setAttribute('role', 'alert'); document.body.append(el); }
@@ -935,7 +967,7 @@ document.addEventListener('input', (e) => {
   const dias = prazo ? (Date.parse(`${prazo}T23:59`) - Date.now()) / 86400000 : 0;
   let dica = f.querySelector('.dica-prazo');
   if (!dica) { dica = document.createElement('div'); dica.className = 'sub dica-prazo'; f.querySelector('[name=prazo]').insertAdjacentElement('afterend', dica); }
-  dica.textContent = modo === 'normal' && dias >= 2 ? '🐢 Com esse prazo, a tarefa vai para a IA local (sem custo, mais lenta). Marque "Urgente" se precisar logo.' : '';
+  dica.textContent = modo === 'normal' && dias >= 2 ? 'Com esse prazo, a tarefa vai para a IA local (sem custo, mais lenta). Marque "Urgente" se precisar logo.' : '';
 });
 
 // reunião rodando com o painel fechado: barra para voltar ou encerrar
@@ -946,7 +978,7 @@ function barraReuniao() {
   if (!el) {
     el = document.createElement('div');
     el.id = 'reuniao-barra';
-    el.innerHTML = '📣 Reunião em andamento <button type="button" data-rb="voltar">Voltar</button> <button type="button" data-rb="encerrar" class="danger">Encerrar</button>';
+    el.innerHTML = 'Reunião em andamento <button type="button" data-rb="voltar">Voltar</button> <button type="button" data-rb="encerrar" class="danger">Encerrar</button>';
     el.addEventListener('click', async (e) => {
       const b = (e.target as any).closest('[data-rb]')?.dataset.rb;
       if (b === 'voltar') abrirReuniao();

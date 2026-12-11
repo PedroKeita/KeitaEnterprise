@@ -12,9 +12,9 @@ export async function cotasModal() {
     return m >= 1440 ? `${Math.floor(m / 1440)}d ${Math.round((m % 1440) / 60)}h` : m >= 60 ? `${Math.floor(m / 60)}h ${m % 60}min` : `${m} min`;
   };
   const cor = (p) => (p >= 90 ? '#ef4444' : p >= 70 ? '#f59e0b' : '#22c55e');
-  const icone = { claude: '🟠', copilot: '🐙', agy: '✨' };
+  const icone = { claude: '', copilot: '', agy: '' };
   const desenhar = (dados) => dados.cotas.map((c) => `<div class="cota">
-      <div class="cota-head"><b>${icone[c.id] ?? ''} ${escape(c.nome)}</b> <span class="chip">${c.estado === 'ok' ? '🟢 conectado' : c.estado === 'sem_cota' ? '🟡 sem cota' : '⚫ desligado'}</span></div>
+      <div class="cota-head"><b>${icone[c.id] ?? ''} ${escape(c.nome)}</b> <span class="chip">${c.estado === 'ok' ? 'conectado' : c.estado === 'sem_cota' ? 'sem cota' : 'desligado'}</span></div>
       ${c.janelas.map((j) => `<div class="cota-linha">
         <div class="cota-rot"><span>${escape(j.nome)}</span><span>${j.pct == null ? '—' : `${j.pct}%`}</span></div>
         <div class="cota-barra"><div style="width:${j.pct ?? 0}%;background:${cor(j.pct ?? 0)}"></div></div>
@@ -25,7 +25,7 @@ export async function cotasModal() {
     </div>`).join('');
   const dados = await api('/cotas');
   modal({
-    title: '📊 Cotas das IAs',
+    title: 'Cotas das IAs',
     wide: true,
     body: `<div class="sub" style="margin-bottom:8px">O Claude informa a porcentagem real (janela de 5 horas e semanal) quando responde. Copilot e Antigravity não informam: a barra usa os pedidos que o app fez contra um orçamento que você define. Quando um provedor avisa que a cota acabou, a barra fica cheia até a hora de volta.</div>
       <div class="cotas">${desenhar(dados)}</div>`,

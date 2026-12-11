@@ -1491,7 +1491,7 @@ export class Office {
   }
   // ---------- 1ª pessoa ----------
   setupFirstPerson() {
-    const cam = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.05, 400);
+    const cam = new THREE.PerspectiveCamera(70, 16 / 9, 0.05, 400); // o resize() acerta a proporção
     const controls = new PointerLockControls(cam, this.labels.domElement);
     this.fp = { on: false, cam, controls, keys: new Set(), vel: new THREE.Vector3() };
     controls.addEventListener('lock', () => this.onFloorChange?.(this.currentFloor, true, true, this.currentBuilding));
@@ -1597,7 +1597,9 @@ export class Office {
   }
   // ---------- animação ----------
   resize() {
-    const w = innerWidth, h = innerHeight;
+    // tamanho da área da cena (no layout novo ela não ocupa a janela toda)
+    const area = this.renderer.domElement.parentElement;
+    const w = area?.clientWidth || innerWidth, h = area?.clientHeight || innerHeight;
     const size = (this.span ?? 40) * 0.42;
     const aspect = w / h;
     Object.assign(this.camera, { left: -size * aspect, right: size * aspect, top: size, bottom: -size });
