@@ -17,6 +17,7 @@ import { listarProjeto, lerProjeto, buscarProjeto, raizesProjetos } from './proj
 import { escaparRegex } from './validacao.ts';
 import { escreverArquivo, editarArquivo, verificarProjeto, podeEscrever } from './codigo.ts';
 
+import { adicionarPasso, resumoDoProgresso } from './checkpoint.ts';
 import { avaliarResposta } from './resposta.ts';
 import type { NovaTarefa } from './tipos.ts';
 import { MAX_DEPTH, bump, rankOf, subordinates, acionaveis, LEITORES, systemPrompt } from './equipe/hierarquia.ts';
@@ -76,12 +77,31 @@ export function cerebroDaTarefa(agent, task) {
 
 /** Roda a tarefa e confere a resposta: falha disfarçada (vazia, aviso de cota, limite de passos) ganha UMA
  *  nova tentativa; se falhar de novo, vira erro (com a resposta guardada) em vez de "concluída". */
+const arquivosAlterados = (task, desde: number): string[] =>
+  task.log.slice(desde).map((l) => /^(?:Alterou|Criou) (.+)$/.exec(l.text)?.[1]).filter(Boolean);
+
+/** QA obrigatório: tarefa que mexeu em código só conclui com tipos e testes passando (e build, se mexeu na interface). */
+async function qaDeCodigo(task, alterados: string[]) {
+  if (!alterados.length) return;
+  const checagens = ['tipos', 'testes', ...(alterados.some((f) => /^src\/|^index\.html$/.test(f)) ? ['build'] : [])];
+  log(task, `QA: conferindo ${alterados.length} arquivo(s) alterado(s) (${checagens.join(', ')})`);
+  changed();
+  for (const c of checagens) {
+    const r = String(await verificarProjeto(c, ''));
+    if (/FALH/i.test(r.split('\n')[0])) throw new Error(`QA reprovou (${c}). As mudanças continuam nos arquivos e no git; corrija ou reverta.\n${r.slice(0, 1500)}`);
+    log(task, `QA: ${r.split('\n')[0]}`);
+  }
+}
+
 export async function entregaConferida(task, agent, depth) {
   const subtarefasAntes = state.tasks.filter((t) => t.parentId === task.id).length;
   const logAntes = task.log.length;
   let resultado = await realTask(task, agent, depth);
   let aval = avaliarResposta(resultado);
-  if (aval.ok) return resultado;
+  if (aval.ok) {
+    await qaDeCodigo(task, arquivosAlterados(task, logAntes));
+    return resultado;
+  }
   // se já delegou ou mexeu em arquivos, repetir duplicaria o trabalho: vira erro direto (o dono decide o retry)
   const delegou = state.tasks.filter((t) => t.parentId === task.id).length > subtarefasAntes;
   const escreveu = task.log.slice(logAntes).some((l) => /^(Alterou|Criou) /.test(l.text));
@@ -89,7 +109,10 @@ export async function entregaConferida(task, agent, depth) {
   log(task, `Resposta suspeita (${aval.motivo}): tentando de novo`);
   resultado = await realTask(task, agent, depth);
   aval = avaliarResposta(resultado);
-  if (aval.ok) return resultado;
+  if (aval.ok) {
+    await qaDeCodigo(task, arquivosAlterados(task, logAntes));
+    return resultado;
+  }
   const texto = String(resultado ?? '').trim();
   throw new Error(`resposta suspeita (${aval.motivo}) nas 2 tentativas${texto ? `. Última resposta: ${texto.slice(0, 1500)}` : ''}`);
 }
@@ -115,6 +138,7 @@ export async function runTaskAgora(taskId, depth = 0) {
     const simulado = (await resolveModel(agent)).mock;
     task.result = simulado ? await mockTask(task, agent, depth) : await entregaConferida(task, agent, depth);
     task.status = 'concluida';
+    delete task.checkpoint; // concluída: o progresso parcial não serve mais
     log(task, 'Tarefa concluída');
     emit({ type: 'toast', kind: 'ok', text: `✅ ${agent.name} concluiu "${task.title}"` });
     emit({ type: 'speech', agentId: agent.id, text: 'Pronto! ✅' });
@@ -207,12 +231,18 @@ export async function commonTool(agent, name, input, task) {
 
 export async function realTask(task, agent, depth) {
   const quem = task.createdBy === 'dono' ? state.settings.ownerName : findAgent(task.createdBy)?.name ?? 'alguém';
-  const messages = [{ role: 'user', content: `Nova tarefa (de ${quem}):\n\n# ${task.title}\n\n${task.description || ''}` }];
+  const progresso = resumoDoProgresso(task.checkpoint);
+  if (progresso) log(task, `Retomando: ${task.checkpoint.passos.length} passo(s) de uma tentativa anterior`);
+  const messages = [{ role: 'user', content: `Nova tarefa (de ${quem}):\n\n# ${task.title}\n\n${task.description || ''}${progresso ? `\n\n${progresso}` : ''}` }];
   const t0 = Date.now();
   const minMs = Math.max(0, Number(agent.pensarMin) || 0) * 1000;
   const onTool = async (name, input) => {
-    if (name === 'delegar_tarefas') return delegateBatch(task, agent, depth, input.tarefas);
-    return (await commonTool(agent, name, input, task)) ?? 'Ferramenta desconhecida';
+    const r = name === 'delegar_tarefas'
+      ? await delegateBatch(task, agent, depth, input.tarefas)
+      : (await commonTool(agent, name, input, task)) ?? 'Ferramenta desconhecida';
+    task.checkpoint = adicionarPasso(task.checkpoint, name, input, r); // salvo junto com o estado
+    changed();
+    return r;
   };
   const modo = cerebroDaTarefa(agent, task);
   const resultado = await llmLoop({

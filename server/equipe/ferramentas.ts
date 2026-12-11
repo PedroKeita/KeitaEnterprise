@@ -53,8 +53,8 @@ export const TOOL_EDITAR = {
 };
 export const TOOL_VERIFICAR = {
   name: 'verificar_projeto',
-  description: 'Roda uma verificação fixa: "sintaxe" (confere os arquivos .js), "build" (monta a interface; faz as mudanças de src/ aparecerem) ou "testes" (node --test). Use depois de editar.',
-  input_schema: { type: 'object', properties: { tipo: { type: 'string', enum: ['sintaxe', 'build', 'testes'] }, caminho: { type: 'string', description: 'Só para sintaxe: um arquivo específico (opcional)' } }, required: ['tipo'] },
+  description: 'Roda uma verificação fixa: "sintaxe" (confere os arquivos .ts/.js), "tipos" (TypeScript, tsc), "build" (monta a interface; faz as mudanças de src/ aparecerem) ou "testes" (node --test). Use depois de editar: a tarefa só conclui se tipos e testes passarem.',
+  input_schema: { type: 'object', properties: { tipo: { type: 'string', enum: ['sintaxe', 'tipos', 'build', 'testes'] }, caminho: { type: 'string', description: 'Só para sintaxe: um arquivo específico (opcional)' } }, required: ['tipo'] },
 };
 export const TOOL_DELEGAR = {
   name: 'delegar_tarefas',

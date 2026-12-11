@@ -169,6 +169,12 @@ export function verificarProjeto(tipo, caminho) {
       }
       return erros.length ? `Erros de sintaxe:\n${erros.join('\n---\n')}` : `Sintaxe ok em ${alvo.length} arquivo(s).`;
     }
+    if (tipo === 'tipos') {
+      if (!fs.existsSync(path.join(RAIZ_APP, 'tsconfig.json'))) return 'Sem tsconfig.json: nada a conferir.';
+      const r = await rodar('npx', ['tsc', '-p', '.'], { timeoutMs: 3 * 60 * 1000 });
+      const fim = r.out.trim().split('\n').slice(-25).join('\n');
+      return r.code === 0 ? 'Tipos ok.' : `Tipos FALHARAM (código ${r.code}):\n${fim}`;
+    }
     if (tipo === 'build') {
       const r = await rodar('npx', ['vite', 'build'], { timeoutMs: 4 * 60 * 1000 });
       const fim = r.out.trim().split('\n').slice(-25).join('\n');

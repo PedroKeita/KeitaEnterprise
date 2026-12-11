@@ -215,7 +215,9 @@ export function publicState() {
     departments: state.departments,
     rooms: state.rooms,
     agents: state.agents,
-    tasks: state.tasks.map(({ log, ...t }) => ({ ...t, logCount: log?.length ?? 0 })),
+    // a lista não leva log, resultado nem checkpoint (podem ser enormes e iam a cada evento);
+    // o detalhe da tarefa busca tudo em GET /api/tasks/:id
+    tasks: state.tasks.map(({ log, result, checkpoint, ...t }) => ({ ...t, logCount: log?.length ?? 0, temResultado: !!result })),
     reuniao: state.reuniao ?? { ativa: false, mensagens: [] },
   };
 }
