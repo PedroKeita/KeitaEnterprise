@@ -1,3 +1,4 @@
+// @ts-check
 // Escrita de código pelos agentes, com travas de segurança:
 //  - só dentro da pasta do app (ou de settings.projetosEscrita), nunca em segredos, dados, dependências ou scripts de instalação;
 //  - arquivos .js/.json são checados (sintaxe) ANTES de salvar: código quebrado é recusado;
@@ -24,8 +25,10 @@ export function escritoresCodigo() {
 }
 export const podeEscrever = (agent) => escritoresCodigo().includes(agent.departmentId);
 
+/** @type {Promise<unknown>} */
 let fila = Promise.resolve();
-const serial = (fn) => (fila = fila.then(fn, fn));
+/** Roda uma escrita por vez. @template T @param {() => Promise<T>} fn @returns {Promise<T>} */
+const serial = (fn) => { const p = fila.then(fn, fn); fila = p; return p; };
 
 function raizesEscrita() {
   const extras = Array.isArray(state.settings.projetosEscrita) ? state.settings.projetosEscrita : [];
@@ -56,6 +59,7 @@ function resolverEscrita(caminho) {
   return { alvo, raiz, rel };
 }
 
+/** @param {string} cmd @param {string[]} args @param {{ cwd?: string, timeoutMs?: number, input?: string }} [opcoes] */
 function rodar(cmd, args, { cwd = RAIZ_APP, timeoutMs = 60000, input } = {}) {
   return new Promise((resolve) => {
     let out = '';
@@ -118,7 +122,7 @@ async function gravar(agent, caminho, novo, motivo) {
   return { rel, existia, linhas, git };
 }
 
-/** Cria ou substitui um arquivo inteiro. */
+/** Cria ou substitui um arquivo inteiro. @returns {Promise<import('./tipos.js').Gravacao>} */
 export function escreverArquivo(agent, caminho, conteudo, motivo) {
   return serial(async () => {
     const r = await gravar(agent, caminho, String(conteudo ?? ''), motivo);
@@ -126,7 +130,7 @@ export function escreverArquivo(agent, caminho, conteudo, motivo) {
   });
 }
 
-/** Troca um trecho exato (que deve aparecer UMA vez). */
+/** Troca um trecho exato (que deve aparecer UMA vez). @returns {Promise<import('./tipos.js').Gravacao>} */
 export function editarArquivo(agent, caminho, antigo, novo, motivo) {
   return serial(async () => {
     const { alvo } = resolverEscrita(caminho);

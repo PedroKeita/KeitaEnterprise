@@ -1,3 +1,4 @@
+// @ts-check
 // Os funcionários: cada agente é uma IA com cargo, nível, personalidade e ferramentas.
 // Cada agente usa um "cérebro" (Claude Pro, Gemini ou modelo local), veja providers.js.
 //
@@ -280,6 +281,7 @@ const TOOL_LER_PROJETO = {
 };
 
 function toolsFor(agent, mode) {
+  /** @type {import('./tipos.js').Ferramenta[]} */
   const t = [TOOL_SALVAR, TOOL_LISTAR, TOOL_LER, TOOL_BUSCAR_DOCS, TOOL_LER_DOC, TOOL_LER_SKILL];
   if (agent.departmentId === 'dep_docs') t.push(TOOL_CRIAR_DOC, TOOL_CRIAR_SKILL);
   if (LEITORES.includes(agent.departmentId) || podeEscrever(agent)) t.push(TOOL_LISTAR_PROJETO, TOOL_LER_PROJETO, TOOL_BUSCAR_PROJETO);
@@ -388,6 +390,7 @@ function writeDoc(agent, rel, conteudo) {
 
 // ---------- tarefas ----------
 export const MODOS = ['urgente', 'normal', 'prazo'];
+/** @param {import('./tipos.js').NovaTarefa} nova */
 export function createTask({ agentId, title, description, parentId = null, createdBy = 'dono', modo, prazo = null, model = '' }) {
   const agent = findAgent(agentId);
   if (!agent) throw new Error(`Funcionário ${agentId} não existe`);

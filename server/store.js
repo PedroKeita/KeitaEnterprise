@@ -1,3 +1,4 @@
+// @ts-check
 // Estado da "empresa": departamentos, funcionários (agentes), tarefas e conversas.
 // Tudo fica salvo em data/empresa.json, então nada se perde ao reiniciar o PC.
 import fs from 'node:fs';
@@ -22,6 +23,7 @@ export const RANKS = {
 };
 
 // Grupos = edifícios do campus (só dados; o layout fica em src/campus.js). O Central tem andares fixos.
+/** @type {ReadonlyArray<Readonly<import('./tipos.js').GrupoPadrao>>} */
 export const GRUPOS_PADRAO = Object.freeze([
   Object.freeze({ id: 'central', nome: 'Central', fixo: Object.freeze(['recepcao', 'dep_diretoria', 'reuniao']) }),
   Object.freeze({ id: 'vida', nome: 'Vida e Estudos' }),
