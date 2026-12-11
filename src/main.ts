@@ -1,12 +1,9 @@
 // Interface: liga o escritório 3D ao servidor dos agentes
 import { Office, escape } from './office.ts';
 import { Gravador, voz } from './voz.ts';
-
-/** Busca um elemento da tela. Devolve `any` de propósito: os elementos variam (input, select, div) e já são checados em uso. */
-const $ = (s: string, el: ParentNode = document): any => el.querySelector(s);
-const COLORS = ['#3b82f6', '#10b981', '#f59e0b', '#ec4899', '#8b7cf6', '#ef4444', '#14b8a6', '#f97316', '#84cc16', '#06b6d4'];
-const RANKS = { diretora: '👑 Diretora', chefe: '⭐ Chefe', braco: '🤝 Braço direito', agente: '🔧 Agente' };
-const STATUS = { pendente: 'Pendente', em_andamento: 'Em andamento', aguardando: 'Aguardando colega', concluida: 'Concluída', erro: 'Erro', interrompida: 'Interrompida' };
+import { $, COLORS, RANKS, STATUS, api, ago, toast, md } from './ui/util.ts';
+import { modal } from './ui/modal.ts';
+import { cotasModal } from './ui/cotas.ts';
 
 /** Estado público que o servidor manda (GET /api/state e eventos SSE). */
 interface EstadoApp {
@@ -33,29 +30,9 @@ let sidebarTab = 'chat';
 let chatCache = {};
 let pendingChat = new Set();
 
-const api = async (url: string, opts: { method?: string; body?: unknown } = {}): Promise<any> => {
-  const res = await fetch('/api' + url, {
-    method: opts.method || 'GET',
-    headers: { 'Content-Type': 'application/json', 'X-Keita': '1' },
-    body: opts.body ? JSON.stringify(opts.body) : undefined,
-  });
-  const ct = res.headers.get('content-type') || '';
-  const data = ct.includes('json') ? await res.json() : await res.text();
-  if (!res.ok) throw new Error(data.error || 'Erro');
-  return data;
-};
-
 const dept = (id) => state.departments.find((d) => d.id === id);
 const agent = (id) => state.agents.find((a) => a.id === id);
 const room = (id) => (state.rooms ?? []).find((r) => r.id === id);
-const ago = (ts) => {
-  const s = (Date.now() - ts) / 1000;
-  if (s < 60) return 'agora';
-  if (s < 3600) return `${Math.floor(s / 60)} min`;
-  if (s < 86400) return `${Math.floor(s / 3600)} h`;
-  return new Date(ts).toLocaleDateString('pt-BR');
-};
-
 // ---------- 3D ----------
 const office = new Office($('#scene'), {
   onSelectAgent: (id) => openAgent(id),
@@ -682,54 +659,6 @@ $('#board').addEventListener('click', async (e) => {
   if (task) taskModal(task);
 });
 
-// ---------- modais ----------
-interface OpcoesModal {
-  title: string;
-  body: string;
-  foot?: string;
-  wide?: boolean;
-  onSubmit?: (dados: FormData, action?: string) => unknown;
-  onOpen?: (form: HTMLFormElement, close: () => void) => void;
-}
-
-function modal({ title, body, foot = '', wide = false, onSubmit, onOpen }: OpcoesModal) {
-  const root = $('#modal-root');
-  const antes = document.activeElement;
-  root.innerHTML = `<div class="modal-back"><form class="modal ${wide ? 'wide' : ''}" role="dialog" aria-modal="true" aria-labelledby="modal-titulo">
-    <div class="modal-head"><h2 id="modal-titulo">${title}</h2><button type="button" class="ghost" data-close aria-label="Fechar">✕</button></div>
-    <div class="modal-body">${body}</div>
-    ${foot ? `<div class="modal-foot">${foot}</div>` : ''}
-  </form></div>`;
-  const back = $('.modal-back', root), form = $('form', root);
-  const close = () => { root.innerHTML = ''; if (antes?.isConnected) (antes as HTMLElement).focus?.(); };
-  // Tab fica dentro do modal
-  form.addEventListener('keydown', (e) => {
-    if (e.key !== 'Tab') return;
-    const focaveis = [...form.querySelectorAll('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])')].filter((el) => !el.disabled && el.offsetParent);
-    if (!focaveis.length) return;
-    const [primeiro, ultimo] = [focaveis[0], focaveis.at(-1)];
-    if (e.shiftKey && document.activeElement === primeiro) { e.preventDefault(); ultimo.focus(); } else if (!e.shiftKey && document.activeElement === ultimo) { e.preventDefault(); primeiro.focus(); }
-  });
-  back.addEventListener('mousedown', (e) => { if (e.target === back) close(); });
-  $('[data-close]', root).addEventListener('click', close);
-  form.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    // trava os botões enquanto envia (evita tarefa ou contratação em dobro)
-    const botoes = [...form.querySelectorAll('button[type=submit], .modal-foot button:not([type=button])')];
-    const quem = e.submitter, texto = quem?.textContent;
-    botoes.forEach((b) => (b.disabled = true));
-    if (quem) quem.textContent = 'Enviando…';
-    try { await onSubmit?.(new FormData(form), quem?.value); close(); } catch (err) {
-      if (err.message !== 'Exclusão cancelada') toast(err.message, 'erro');
-      botoes.forEach((b) => (b.disabled = false));
-      if (quem) quem.textContent = texto;
-    }
-  });
-  onOpen?.(form, close);
-  $('input, textarea', form)?.focus();
-  return close;
-}
-addEventListener('keydown', (e) => { if (e.key === 'Escape') $('#modal-root').innerHTML = ''; });
 
 const colorPicker = (current) => `<div class="colors">${COLORS.map((c) =>
   `<label><input type="radio" name="color" value="${c}" aria-label="Cor ${c}" ${c === current ? 'checked' : ''}><span style="background:${c}"></span></label>`).join('')}</div>`;
@@ -973,21 +902,6 @@ function settingsModal() {
 }
 
 // ---------- utilidades ----------
-function toast(text, kind = '') {
-  const el = document.createElement('div');
-  el.className = 'toast ' + kind;
-  el.setAttribute('role', kind === 'erro' ? 'alert' : 'status');
-  el.textContent = text;
-  // erro fica mais tempo e pode ser fechado
-  if (kind === 'erro') {
-    const x = document.createElement('button');
-    x.type = 'button'; x.className = 'toast-x'; x.textContent = '✕'; x.setAttribute('aria-label', 'Fechar aviso');
-    x.addEventListener('click', () => el.remove());
-    el.append(x);
-  }
-  $('#toasts').append(el);
-  setTimeout(() => el.remove(), kind === 'erro' ? 12000 : 5000);
-}
 const rotuloModo = (t) => (t?.modo === 'prazo' ? ' · 🐢 fila da IA local (sem custo)' : t?.modo === 'urgente' ? ' · ⚡ urgente' : '');
 
 /** Aviso fixo quando o servidor some (ou não abriu). */
@@ -1029,61 +943,6 @@ function barraReuniao() {
   }
 }
 
-/** Markdown simples (títulos, listas, tabelas, negrito, código). */
-function md(src = '') {
-  const blocks = [];
-  let s = escape(src).replace(/```[\w-]*\n?([\s\S]*?)```/g, (_, code) => `\u0000${blocks.push(code) - 1}\u0000`);
-  const inline = (t) => t
-    .replace(/`([^`]+)`/g, '<code>$1</code>')
-    .replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>')
-    .replace(/(^|[^*])\*([^*\n]+)\*/g, '$1<i>$2</i>');
-  const out = [];
-  let list = null;
-  // divide a linha da tabela em células, sem quebrar o que está entre crases
-  const cells = (l) => {
-    const t = l.trim().replace(/^\|/, '').replace(/\|$/, '');
-    const r = []; let cur = '', cod = false;
-    for (let i = 0; i < t.length; i++) {
-      const c = t[i];
-      if (c === '`') cod = !cod;
-      if (c === '\\' && t[i + 1] === '|') { cur += '|'; i++; continue; }
-      if (c === '|' && !cod) { r.push(cur.trim()); cur = ''; } else cur += c;
-    }
-    r.push(cur.trim());
-    return r;
-  };
-  const lines = s.split('\n');
-  for (let n = 0; n < lines.length; n++) {
-    const line = lines[n];
-    if (/^\s*\|/.test(line)) {
-      if (list) { out.push(`</${list}>`); list = null; }
-      const rows = [line];
-      // junta as linhas da tabela, mesmo com linhas em branco entre elas
-      for (let k = n + 1; k < lines.length; k++) {
-        if (/^\s*\|/.test(lines[k])) { rows.push(lines[k]); n = k; } else if (!lines[k].trim()) continue; else break;
-      }
-      const sep = rows.length > 1 && /^[\s|:-]+$/.test(rows[1]) && rows[1].includes('-');
-      const head = sep ? cells(rows[0]) : null;
-      const body = rows.slice(sep ? 2 : 0).map(cells);
-      out.push(`<div class="tabela"><table>${head ? `<thead><tr>${head.map((c) => `<th>${inline(c)}</th>`).join('')}</tr></thead>` : ''}<tbody>${body.map((r) => `<tr>${r.map((c) => `<td>${inline(c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`);
-      continue;
-    }
-    const h = line.match(/^(#{1,3})\s+(.*)/);
-    const li = line.match(/^\s*(?:[-*]|\d+\.)\s+(.*)/);
-    const ordered = /^\s*\d+\./.test(line);
-    if (li) {
-      const tag = ordered ? 'ol' : 'ul';
-      if (list !== tag) { if (list) out.push(`</${list}>`); out.push(`<${tag}>`); list = tag; }
-      out.push(`<li>${inline(li[1])}</li>`);
-      continue;
-    }
-    if (list) { out.push(`</${list}>`); list = null; }
-    if (h) out.push(`<h${h[1].length}>${inline(h[2])}</h${h[1].length}>`);
-    else if (line.trim()) out.push(`<p>${inline(line)}</p>`);
-  }
-  if (list) out.push(`</${list}>`);
-  return out.join('').replace(/<p>\u0000(\d+)\u0000<\/p>|\u0000(\d+)\u0000/g, (_, a, b) => `<pre><code>${blocks[a ?? b]}</code></pre>`);
-}
 
 init().catch((e) => semConexao(true, `Não consegui falar com o servidor (${e.message}).`, true));
 
@@ -1092,45 +951,3 @@ $('#sidebar').addEventListener('change', async (e) => {
   if ((e.target as any).name !== 'cerebro-agente' || !selectedAgent) return;
   try { await trocarCerebro(selectedAgent, (e.target as any).value); renderSidebar(true); } catch (err) { toast(err.message, 'erro'); }
 });
-
-// ---------- cotas: barra de uso de cada IA ----------
-$('#mode-badge').style.cursor = 'pointer';
-$('#mode-badge').addEventListener('click', () => cotasModal());
-async function cotasModal() {
-  const quando = (t) => {
-    const m = Math.max(0, Math.round((t - Date.now()) / 60000));
-    return m >= 1440 ? `${Math.floor(m / 1440)}d ${Math.round((m % 1440) / 60)}h` : m >= 60 ? `${Math.floor(m / 60)}h ${m % 60}min` : `${m} min`;
-  };
-  const cor = (p) => (p >= 90 ? '#ef4444' : p >= 70 ? '#f59e0b' : '#22c55e');
-  const icone = { claude: '🟠', copilot: '🐙', agy: '✨' };
-  const desenhar = (dados) => dados.cotas.map((c) => `<div class="cota">
-      <div class="cota-head"><b>${icone[c.id] ?? ''} ${escape(c.nome)}</b> <span class="chip">${c.estado === 'ok' ? '🟢 conectado' : c.estado === 'sem_cota' ? '🟡 sem cota' : '⚫ desligado'}</span></div>
-      ${c.janelas.map((j) => `<div class="cota-linha">
-        <div class="cota-rot"><span>${escape(j.nome)}</span><span>${j.pct == null ? '—' : `${j.pct}%`}</span></div>
-        <div class="cota-barra"><div style="width:${j.pct ?? 0}%;background:${cor(j.pct ?? 0)}"></div></div>
-        <div class="sub">${escape(j.fonte)} · ${j.pedidos} pedido(s)${j.tokens ? ` · ${j.tokens.toLocaleString('pt-BR')} tokens` : ''}${j.volta ? ` · volta em ${quando(j.volta)}` : ''}</div>
-        ${j.fonte.startsWith('informado') ? '' : `<label class="sub">Orçamento (pedidos por ${escape(j.nome.toLowerCase())}): <input type="number" min="1" name="orc:${c.id}:${j.tipo}" value="${j.limite ?? ''}" placeholder="ex.: 200" style="width:90px"></label>`}
-      </div>`).join('')}
-    </div>`).join('');
-  const dados = await api('/cotas');
-  modal({
-    title: '📊 Cotas das IAs',
-    wide: true,
-    body: `<div class="sub" style="margin-bottom:8px">O Claude informa a porcentagem real (janela de 5 horas e semanal) quando responde. Copilot e Antigravity não informam: a barra usa os pedidos que o app fez contra um orçamento que você define. Quando um provedor avisa que a cota acabou, a barra fica cheia até a hora de volta.</div>
-      <div class="cotas">${desenhar(dados)}</div>`,
-    foot: '<button type="submit" value="salvar" class="primary">Salvar orçamentos</button>',
-    onOpen: (form) => {
-      const timer = setInterval(async () => {
-        if (!document.body.contains(form)) return clearInterval(timer);
-        if (form.contains(document.activeElement) && (document.activeElement as HTMLElement).tagName === 'INPUT') return; // não atrapalha quem está digitando
-        try { $('.cotas', form).innerHTML = desenhar(await api('/cotas')); } catch { /* tenta de novo */ }
-      }, 15000);
-    },
-    onSubmit: async (f) => {
-      const o = {};
-      for (const [k, v] of f) if (k.startsWith('orc:') && v) o[k.slice(4)] = Number(v);
-      await api('/cotas/orcamentos', { method: 'PUT', body: o });
-      toast('Orçamentos salvos');
-    },
-  });
-}
