@@ -14,6 +14,7 @@ import { spawn } from 'node:child_process';
 import { state, findDept } from './store.ts';
 
 import { OLLAMA_URL, GEMINI_KEY, GEMINI_URL, GEMINI_DEFAULT, GEMINI_BRACO, MAX_TURNS, CLI, providers, toolDefs, clean, podarMsgs, postJson } from './cerebros/comum.ts';
+import { Vagas, LIMITES_PADRAO } from './cerebros/vagas.ts';
 import { saude, marcarLimite, marcarOk, semCota, NOMES, alternativa, msgSemCota } from './cerebros/cota.ts';
 import { checkClaude, claudeLoop } from './cerebros/claude.ts';
 import { runCli, textoCli, checkCli, cliLoop } from './cerebros/cli.ts';
@@ -103,6 +104,9 @@ function resolveSpec(spec) {
 }
 
 /** Loop de conversa com ferramentas: o modelo pede ferramentas até dar a resposta final. */
+// no máximo N chamadas simultâneas por IA paga (settings.concorrencia sobrepõe os padrões)
+export const vagas = new Vagas((p) => Number(state.settings?.concorrencia?.[p] ?? LIMITES_PADRAO[p] ?? 0));
+
 export async function llmLoop(opts) {
   const agent = opts.agent;
   const tentados = agent._tentados ?? [];
@@ -115,14 +119,24 @@ export async function llmLoop(opts) {
     return llmLoop({ ...opts, agent: { ...agent, model: alt, _tentados: [...tentados, r.provider] } });
   };
   if (comCota && semCota(r.provider)) return trocar();
+  // a vaga fica livre enquanto o agente usa ferramentas: um chefe esperando a subtarefa
+  // (que pode usar a mesma IA) não segura a vaga, então ninguém trava esperando o outro
+  let soltar = await vagas.ocupar(r.provider);
+  if (semCota(r.provider) && comCota) { soltar(); return trocar(); } // a cota pode ter acabado enquanto esperava
+  const onTool = opts.onTool && (async (nome, args) => {
+    soltar();
+    try { return await opts.onTool(nome, args); } finally { soltar = await vagas.ocupar(r.provider); }
+  });
   try {
-    const out = await llmLoopBruto(opts, r);
+    const out = await llmLoopBruto({ ...opts, onTool }, r);
     if (comCota) marcarOk(r.provider);
     return out;
   } catch (e) {
-    if (comCota && /^Limite d/.test(e.message)) { marcarLimite(r.provider, e.message); return trocar(); }
+    if (comCota && /^Limite d/.test(e.message)) { marcarLimite(r.provider, e.message); soltar(); return trocar(); }
     if (comCota) saude[r.provider] = { ...(saude[r.provider] ?? {}), ultimoErro: e.message.slice(0, 200) };
     throw e;
+  } finally {
+    soltar();
   }
 }
 

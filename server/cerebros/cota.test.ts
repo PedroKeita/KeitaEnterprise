@@ -65,3 +65,19 @@ test('sem nenhum cérebro disponível devolve null', () => {
   providers.ollama.models = [];
   assert.equal(alternativa(['claude', 'agy', 'gemini', 'copilot']), null);
 });
+
+test('orçamento estourado deixa o provedor sem cota (selo amarelo) mesmo sem erro 429', async () => {
+  const { uso } = await import('./cota.ts');
+  const { state } = await import('../store.ts');
+  const antes = state.settings.orcamentos;
+  const qtd = uso.pedidos.length;
+  state.settings.orcamentos = { 'agy:semana': 3 };
+  for (let i = 0; i < 3; i++) uso.pedidos.push({ p: 'agy', t: Date.now() - 1000, k: 0 }); // direto no array: não grava em disco
+  try {
+    assert.equal(semCota('agy'), true);
+    assert.notEqual(alternativa(['claude']), 'agy:gemini-high');
+  } finally {
+    uso.pedidos.splice(qtd);
+    state.settings.orcamentos = antes;
+  }
+});

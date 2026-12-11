@@ -82,11 +82,10 @@ export function amostra(provider, ev) {
 }
 export const JANELAS = { claude: [['five_hour', '5 horas', 5 * 3600000], ['seven_day', 'Semana', 7 * 86400000]], agy: [['semana', 'Semana', 7 * 86400000]], copilot: [['mes', 'Mês (plano, zera dia 1º)', 30 * 86400000]] };
 /** Dados da tela de Cotas. Porcentagem real quando o provedor informa; senão, o uso medido pelo app contra o orçamento definido por você. */
-export function cotas() {
-  const orc = state.settings.orcamentos ?? {};
-  return ['claude', 'copilot', 'agy'].map((id) => {
-    const bloq = semCota(id) ? saude[id].bloqueadoAte : null;
-    const janelas = (JANELAS[id] ?? []).map(([tipo, nome, dur]) => {
+/** Uso de cada janela (5 h, semana, mês) de um provedor, sem considerar bloqueio por erro de cota. */
+function medirJanelas(id) {
+  const orc = state.settings?.orcamentos ?? {};
+  return (JANELAS[id] ?? []).map(([tipo, nome, dur]) => {
       // Copilot (plano): a franquia de créditos zera no dia 1º de cada mês, 00:00 UTC
       const agora = new Date(), mesUTC = id === 'copilot' ? Date.UTC(agora.getUTCFullYear(), agora.getUTCMonth(), 1) : null;
       const desde = mesUTC ?? Date.now() - dur;
@@ -98,16 +97,35 @@ export function cotas() {
       let pct = null, fonte = 'sem dado';
       if (realValido) { pct = real.pct; fonte = 'informado pelo provedor'; }
       else if (limite) { pct = Math.round((pedidos.length / limite) * 100); fonte = `estimado: ${pedidos.length} de ${limite} pedidos`; }
-      if (bloq) { pct = 100; fonte = 'cota esgotada'; }
-      return { tipo, nome, pct: pct == null ? null : Math.min(100, pct), fonte, pedidos: pedidos.length, tokens: pedidos.reduce((s, x) => s + x.k, 0),
-        volta: bloq ?? (realValido ? real.volta : viraMes), limite };
-    });
+      // quando a janela libera de novo: o provedor diz; senão, a virada do mês ou o pedido mais antigo saindo da janela
+      const maisAntigo = pedidos.reduce((m, x) => Math.min(m, x.t), Infinity);
+      const volta = realValido && real.volta ? real.volta : viraMes ?? (Number.isFinite(maisAntigo) ? maisAntigo + dur : null);
+      return { tipo, nome, dur, pct: pct == null ? null : Math.min(100, pct), fonte, pedidos: pedidos.length, tokens: pedidos.reduce((s, x) => s + x.k, 0),
+        volta, limite, desde };
+  });
+}
+
+/** Esgotou pelo uso (porcentagem informada ou orçamento definido por você)? Devolve até quando, ou null. */
+export function esgotadoAte(id): number | null {
+  const cheia = medirJanelas(id).find((j) => j.pct != null && j.pct >= 100);
+  return cheia ? cheia.volta ?? Date.now() + 3600000 : null;
+}
+
+/** Dados da tela de Cotas. Porcentagem real quando o provedor informa; senão, o uso medido pelo app contra o orçamento definido por você. */
+export function cotas() {
+  return ['claude', 'copilot', 'agy'].map((id) => {
+    const bloq = semCota(id) ? Math.max(saude[id]?.bloqueadoAte ?? 0, esgotadoAte(id) ?? 0) : null;
+    const janelas = medirJanelas(id).map(({ dur, desde, ...j }) => (bloq ? { ...j, pct: 100, fonte: 'cota esgotada', volta: bloq } : j));
     return { id, nome: NOMES[id], instalado: !!providers[id].available, estado: !providers[id].available ? 'desligado' : bloq ? 'sem_cota' : 'ok', janelas };
   });
 }
 export function amostrasUso() { return { limites: uso.limites, amostras: uso.amostras }; }
 
-export function semCota(provider) { return (saude[provider]?.bloqueadoAte ?? 0) > Date.now(); }
+/** Sem cota: bloqueado por erro de limite (salvo entre reinícios) ou com o uso da janela em 100%. */
+export function semCota(provider) {
+  if ((saude[provider]?.bloqueadoAte ?? 0) > Date.now()) return true;
+  return ['claude', 'copilot', 'agy'].includes(provider) && (esgotadoAte(provider) ?? 0) > Date.now();
+}
 export const NOMES = { claude: 'Claude', copilot: 'Copilot', agy: 'Antigravity', gemini: 'Gemini (API)', ollama: 'Local' };
 export function disponivel(p) {
   if (semCota(p)) return false;
@@ -141,6 +159,6 @@ export function statusCerebros() {
     const instalado = !!providers[id].available;
     const bloq = semCota(id);
     return { id, nome: NOMES[id], instalado, versao: providers[id].version || '', estado: !instalado ? 'desligado' : bloq ? 'sem_cota' : 'ok',
-      volta: bloq ? s.bloqueadoAte : null, ultimoErro: s.ultimoErro || '', ultimoOk: s.ultimoOk || null, chamadas: s.chamadas || 0 };
+      volta: bloq ? Math.max(s.bloqueadoAte ?? 0, esgotadoAte(id) ?? 0) : null, ultimoErro: s.ultimoErro || '', ultimoOk: s.ultimoOk || null, chamadas: s.chamadas || 0 };
   });
 }
