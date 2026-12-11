@@ -41,6 +41,7 @@ const office = new Office($('#scene'), {
   onLayout: (floors) => renderFloors(floors),
 });
 office.onSelectMeeting = () => abrirReuniao();
+office.onQualidade = (nivel, fps) => toast(nivel === 1 ? `3D estava lento (${fps} FPS): reduzi a nitidez` : `3D ainda lento (${fps} FPS): desliguei as sombras`);
 (window as any).__office = office;
 let painelPredio; // prédio aberto no painel (para redesenhar só quando muda)
 office.onFloorChange = (current, fp, locked, building = null) => {

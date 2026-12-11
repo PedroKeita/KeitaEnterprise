@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
 import { PointerLockControls } from 'three/addons/controls/PointerLockControls.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { planCampus, footprintDe, montarMalha, dijkstra } from './campus.ts';
 
 const GAP = 3; // largura dos corredores
@@ -10,6 +11,12 @@ const FH = 6; // altura de cada andar
 const MARGIN = 1; // espessura da fachada em volta das salas
 const RANK_ICON = { diretora: '👑', chefe: '⭐', braco: '🤝', agente: '' };
 const SPEED = 2.6;
+// Desempenho: sem ninguém mexendo a câmera, a cena roda a 20 quadros/s (os bonecos só digitam e respiram).
+const OCIOSO_MS = 1500;
+const FPS_OCIOSO = 20;
+// Qualidade automática: se o FPS ficar baixo enquanto você mexe, baixa a nitidez e depois desliga a sombra.
+const FPS_MINIMO = 35;
+const JANELA_MEDICAO_S = 3;
 const SKIN = ['#f1c27d', '#e0ac69', '#c68642', '#8d5524', '#ffdbac', '#d4a373'];
 const HAIR = ['#2b1d14', '#4a3222', '#0f0f0f', '#a0522d', '#d6b370', '#6b4f3a'];
 const STATUS_COLOR = { livre: '#9ca3af', trabalhando: '#22c55e', aguardando: '#f59e0b', pensando: '#3b82f6' };
@@ -43,6 +50,49 @@ function box(w, h, d, color, x = 0, y = 0, z = 0) {
   return m;
 }
 
+/**
+ * Desempenho: dentro de cada grupo do mundo (sala, andar, prédio), junta as peças paradas que usam o mesmo
+ * material numa malha só. Centenas de caixas viram poucas chamadas de desenho. Os grupos continuam separados,
+ * então cortar andar/prédio (que esconde grupos inteiros) funciona igual. Luminárias pendentes ficam de fora
+ * (aparecem e somem sozinhas) e funcionários não estão no mundo.
+ */
+export function mesclarEstaticos(mundo: THREE.Object3D): number {
+  let removidas = 0;
+  const inversa = new THREE.Matrix4();
+  for (const grupo of mundo.children) {
+    grupo.updateMatrixWorld(true);
+    inversa.copy(grupo.matrixWorld).invert();
+    const lotes = new Map<string, THREE.Mesh[]>();
+    const visitar = (o: THREE.Object3D) => {
+      if (o.userData?.pendant || (o as any).isCSS2DObject || !o.visible) return;
+      const m = o as THREE.Mesh;
+      if (m.isMesh && !(m as any).isInstancedMesh && !Array.isArray(m.material)) {
+        const g = m.geometry;
+        const chave = [m.material.uuid, m.castShadow, m.receiveShadow, !!g.index, Object.keys(g.attributes).sort().join(',')].join('|');
+        const lote = lotes.get(chave) ?? [];
+        lote.push(m);
+        lotes.set(chave, lote);
+      }
+      for (const filho of o.children) visitar(filho);
+    };
+    for (const filho of grupo.children) visitar(filho);
+    for (const lote of lotes.values()) {
+      if (lote.length < 2) continue;
+      const geos = lote.map((m) => m.geometry.clone().applyMatrix4(new THREE.Matrix4().multiplyMatrices(inversa, m.matrixWorld)));
+      const unida = mergeGeometries(geos, false);
+      geos.forEach((g) => g.dispose());
+      if (!unida) continue; // atributos incompatíveis: deixa como estava
+      const malha = new THREE.Mesh(unida, lote[0].material);
+      malha.castShadow = lote[0].castShadow;
+      malha.receiveShadow = lote[0].receiveShadow;
+      grupo.add(malha);
+      for (const m of lote) m.parent?.remove(m);
+      removidas += lote.length - 1;
+    }
+  }
+  return removidas;
+}
+
 function label(html, cls) {
   const el = document.createElement('div');
   el.className = cls;
@@ -53,6 +103,12 @@ function label(html, cls) {
 export class Office {
   // campos (declarados para o TypeScript; os valores são criados no construtor e nos métodos)
   declare screens: Map<string, any>;
+  // desempenho (taxa ociosa e qualidade automática)
+  declare ultimaInteracao: number;
+  declare acumulado: number;
+  declare medicao: { quadros: number; tempo: number };
+  declare nivelQualidade: number;
+  declare onQualidade?: (nivel: number, fps: number) => void;
   declare _glass: THREE.MeshStandardMaterial;
   declare onSelectMeeting?: () => void;
   declare onFloorChange?: (andar: number, primeiraPessoa: boolean, travado: boolean, predio: string) => void;
@@ -131,6 +187,11 @@ export class Office {
     this.camera.zoom = 1;
     this.controls = new OrbitControls(this.camera, this.labels.domElement);
     this.controls.enableDamping = true;
+    this.ultimaInteracao = performance.now();
+    const mexeu = () => (this.ultimaInteracao = performance.now());
+    this.controls.addEventListener('start', mexeu);
+    this.controls.addEventListener('change', mexeu);
+    addEventListener('resize', mexeu);
     this.controls.minPolarAngle = 0.25;
     this.controls.maxPolarAngle = 1.35;
     this.controls.minZoom = 0.5;
@@ -521,6 +582,7 @@ export class Office {
     this.buildOutdoors();
     // o que não disse de qual prédio é (salas, mesas) herda pela posição
     for (const child of this.world.children) if (!('buildingId' in child.userData) && !child.userData.allFloors) child.userData.buildingId = this.buildingOf(child.position)?.id ?? null;
+    mesclarEstaticos(this.world);
     if (this.currentFloor && !this.floors.some((f) => f.key === this.currentFloor)) this.currentFloor = null;
     if (this.currentBuilding && !this.buildings.some((b) => b.id === this.currentBuilding)) this.currentBuilding = null;
     this.onLayout?.(this.floors);
@@ -1306,7 +1368,7 @@ export class Office {
     this.scene.add(g);
     return {
       id: a.id, group: g, body, legs, arms, head, mouth, shirt, ring, speaking: false, pulse: 0, status: a.status, queue: [], walking: 0,
-      labelEl: lbl.element, nameEl: lbl.element.querySelector('.nm'), rankEl: lbl.element.querySelector('.rk'), bubble, bubbleTimer: null,
+      labelObj: lbl, labelEl: lbl.element, nameEl: lbl.element.querySelector('.nm'), rankEl: lbl.element.querySelector('.rk'), bubble, bubbleTimer: null,
       idleTimer: 8 + Math.random() * 25, phase: Math.random() * 10,
     };
   }
@@ -1412,6 +1474,11 @@ export class Office {
     const aberto = this.fp.on || fy != null;
     for (const child of this.world.children) child.traverse?.((o) => { if (o.userData?.pendant) o.visible = aberto; });
     this.labels.domElement.classList.toggle('overview', !aberto);
+    // escondidas pelo CSS na visão geral: marcar como invisíveis poupa o reposicionamento delas a cada quadro
+    for (const a of this.actors.values()) if (a.labelObj) a.labelObj.visible = aberto;
+    for (const child of this.world.children) child.traverse?.((o: any) => {
+      if (o.isCSS2DObject && /\b(dept-sign|wc)\b/.test(o.element.className)) o.visible = aberto;
+    });
     this.renderer.shadowMap.needsUpdate = true;
   }
   /** O funcionário aparece? Depende do modo: campus (todos), prédio, andar ou 1ª pessoa. */
@@ -1543,7 +1610,12 @@ export class Office {
 
   tick() {
     this.timer.update();
-    const dt = Math.min(this.timer.getDelta(), 0.05);
+    this.acumulado = (this.acumulado ?? 0) + this.timer.getDelta();
+    const ocioso = !this.fp.on && !this.panTo && performance.now() - this.ultimaInteracao > OCIOSO_MS;
+    if (ocioso && this.acumulado < 1 / FPS_OCIOSO) return;
+    if (!ocioso) this.medirQualidade(this.acumulado);
+    const dt = Math.min(this.acumulado, 0.05);
+    this.acumulado = 0;
     const t = this.timer.getElapsed();
     if (this.panTo) {
       const p = this.panTo;
@@ -1564,6 +1636,21 @@ export class Office {
     else this.controls.update();
     this.renderer.render(this.scene, this.activeCam);
     this.labels.render(this.scene, this.activeCam);
+  }
+
+  /** Mede o FPS só enquanto a cena está em movimento e baixa a qualidade um degrau se ficar abaixo do mínimo. */
+  medirQualidade(dt: number) {
+    const m = (this.medicao ??= { quadros: 0, tempo: 0 });
+    m.quadros++;
+    m.tempo += dt;
+    if (m.tempo < JANELA_MEDICAO_S) return;
+    const fps = m.quadros / m.tempo;
+    this.medicao = { quadros: 0, tempo: 0 };
+    if (fps >= FPS_MINIMO || (this.nivelQualidade ?? 0) >= 2) return;
+    this.nivelQualidade = (this.nivelQualidade ?? 0) + 1;
+    if (this.nivelQualidade === 1) this.renderer.setPixelRatio(1);
+    else { this.sun.castShadow = false; this.renderer.shadowMap.needsUpdate = true; }
+    this.onQualidade?.(this.nivelQualidade, Math.round(fps));
   }
 
   updateActor(a, dt, t) {
