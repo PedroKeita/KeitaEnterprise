@@ -186,7 +186,7 @@ export function verificarProjeto(tipo, caminho) {
         return fs.existsSync(d) && fs.readdirSync(d).some((f) => /\.test\.(ts|m?js|cjs)$/.test(f) || f === 'test' || f === 'tests');
       });
       if (!temTestes) return 'Não há arquivos de teste no projeto (procurei *.test.ts, *.test.js e as pastas test/tests). Crie testes com node:test.';
-      const r = await rodar(process.execPath, ['--test'], { timeoutMs: 3 * 60 * 1000 });
+      const r = await rodar(process.execPath, ['--test', '--test-force-exit'], { timeoutMs: 3 * 60 * 1000 });
       const fim = r.out.trim().split('\n').slice(-40).join('\n');
       return r.code === 0 ? `Testes ok.\n${fim}` : `Testes FALHARAM (código ${r.code}):\n${fim}`;
     }

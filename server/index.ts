@@ -6,7 +6,7 @@ import { spawn } from 'node:child_process';
 import { state, changed, bus, publicState, id, findAgent, findDept, findRoom, RANKS } from './store.ts';
 import { chat, createTask, runTask, listDeliverables, readDeliverable, iniciarReuniao, encerrarReuniao, falarNaReuniao, atualizarRadar, radarInfo, rodarRotina, rotinasInfo, iniciarRotinas } from './agents.ts';
 import { mudancasDeAgentes, reverterMudanca, escritoresCodigo } from './codigo.ts';
-import { modeloValido, segundos, nomeValido, corValida, textoValido, guardaLocal } from './validacao.ts';
+import { modeloValido, segundos, nomeValido, corValida, textoValido, guardaLocal, lerPrazo, modoComPrazo } from './validacao.ts';
 import { providers, refreshProviders, modelOptions, resolveModel, transcribe, testarCerebro, statusCerebros, cotas, amostrasUso } from './providers.ts';
 
 const PORT = Number(process.env.PORT) || 5173;
@@ -244,9 +244,8 @@ api.get('/tasks/:id', wrap((req, res) => {
 api.post('/tasks', wrap((req, res) => {
   const { agentId, title, description = '', modo = 'normal', prazo = '', model = '' } = req.body ?? {};
   if (typeof title !== 'string' || !title.trim()) throw new Error('Dê um título à tarefa');
-  const quando = prazo ? Date.parse(/^\d{4}-\d{2}-\d{2}$/.test(prazo) ? `${prazo}T23:59` : prazo) : NaN; // data sem hora = fim do dia, no horário local
-  // prazo de 2 dias ou mais sem urgência marcada: vai para a IA local (sem custo)
-  const modoFinal = modo === 'normal' && Number.isFinite(quando) && quando - Date.now() >= 2 * 86400000 ? 'prazo' : modo;
+  const quando = lerPrazo(prazo);
+  const modoFinal = modoComPrazo(modo, quando);
   const t = createTask({ agentId, title: title.trim().slice(0, 200), description: textoValido(description, 20000), modo: modoFinal, prazo: Number.isFinite(quando) ? quando : null, model: modeloValido(model) });
   emSegundoPlano(runTask(t.id)); // roda em segundo plano
   res.json(t);

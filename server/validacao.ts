@@ -38,3 +38,17 @@ export function guardaLocal(port) {
     next();
   };
 }
+
+const DIA_MS = 86400000;
+export const DIAS_PARA_VIRAR_PRAZO = 2;
+
+/** Prazo do formulário: "2026-12-20" (sem hora = fim do dia, no horário local) ou data com hora. NaN se vazio ou inválido. */
+export function lerPrazo(prazo: unknown): number {
+  if (typeof prazo !== 'string' || !prazo) return NaN;
+  return Date.parse(/^\d{4}-\d{2}-\d{2}$/.test(prazo) ? `${prazo}T23:59` : prazo);
+}
+
+/** Prazo de 2 dias ou mais sem urgência marcada: a tarefa vai para a IA local (sem custo). */
+export function modoComPrazo(modo: string, quando: number, agora = Date.now()): string {
+  return modo === 'normal' && Number.isFinite(quando) && quando - agora >= DIAS_PARA_VIRAR_PRAZO * DIA_MS ? 'prazo' : modo;
+}
