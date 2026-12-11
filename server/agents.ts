@@ -17,6 +17,7 @@ import { listarProjeto, lerProjeto, buscarProjeto, raizesProjetos } from './proj
 import { escaparRegex } from './validacao.ts';
 import { escreverArquivo, editarArquivo, verificarProjeto, podeEscrever } from './codigo.ts';
 
+import { avaliarResposta } from './resposta.ts';
 import type { Ferramenta, NovaTarefa, Rotina } from './tipos.ts';
 const MAX_DEPTH = 4; // diretora → chefe → braço → agente
 
@@ -439,6 +440,26 @@ function cerebroDaTarefa(agent, task) {
   return { ag: agent, effort: ['diretora', 'chefe'].includes(rankOf(agent)) ? 'medium' : 'low', refletir: true };
 }
 
+/** Roda a tarefa e confere a resposta: falha disfarçada (vazia, aviso de cota, limite de passos) ganha UMA
+ *  nova tentativa; se falhar de novo, vira erro (com a resposta guardada) em vez de "concluída". */
+async function entregaConferida(task, agent, depth) {
+  const subtarefasAntes = state.tasks.filter((t) => t.parentId === task.id).length;
+  const logAntes = task.log.length;
+  let resultado = await realTask(task, agent, depth);
+  let aval = avaliarResposta(resultado);
+  if (aval.ok) return resultado;
+  // se já delegou ou mexeu em arquivos, repetir duplicaria o trabalho: vira erro direto (o dono decide o retry)
+  const delegou = state.tasks.filter((t) => t.parentId === task.id).length > subtarefasAntes;
+  const escreveu = task.log.slice(logAntes).some((l) => /^(Alterou|Criou) /.test(l.text));
+  if (delegou || escreveu) throw new Error(`resposta suspeita (${aval.motivo}); não repeti porque a tarefa já ${delegou ? 'delegou subtarefas' : 'alterou arquivos'}`);
+  log(task, `Resposta suspeita (${aval.motivo}): tentando de novo`);
+  resultado = await realTask(task, agent, depth);
+  aval = avaliarResposta(resultado);
+  if (aval.ok) return resultado;
+  const texto = String(resultado ?? '').trim();
+  throw new Error(`resposta suspeita (${aval.motivo}) nas 2 tentativas${texto ? `. Última resposta: ${texto.slice(0, 1500)}` : ''}`);
+}
+
 async function runTaskAgora(taskId, depth = 0) {
   const task = state.tasks.find((t) => t.id === taskId);
   if (!task) return null; // QA: apagada enquanto esperava na fila
@@ -457,7 +478,8 @@ async function runTaskAgora(taskId, depth = 0) {
   try {
     if (task.model) log(task, `IA escolhida para esta tarefa: ${task.model}`);
     if (task.modo && task.modo !== 'normal') log(task, task.modo === 'urgente' ? 'Modo urgente: Claude, resposta rápida' : `Modo com prazo${task.prazo ? ` (até ${new Date(task.prazo).toLocaleDateString('pt-BR')})` : ''}: IA local, sem custo`);
-    task.result = (await resolveModel(agent)).mock ? await mockTask(task, agent, depth) : await realTask(task, agent, depth);
+    const simulado = (await resolveModel(agent)).mock;
+    task.result = simulado ? await mockTask(task, agent, depth) : await entregaConferida(task, agent, depth);
     task.status = 'concluida';
     log(task, 'Tarefa concluída');
     emit({ type: 'toast', kind: 'ok', text: `✅ ${agent.name} concluiu "${task.title}"` });
