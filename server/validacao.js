@@ -1,3 +1,4 @@
+// @ts-check
 // Validações e proteções puras do servidor (testadas em validacao.test.js).
 
 /** Cérebro: só 'simulacao' ou provedor:modelo com caracteres simples (o valor vai para a linha de comando). */

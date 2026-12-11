@@ -9,7 +9,8 @@
     "build": "vite build",
     "start": "node --env-file-if-exists=.env server/index.js --prod",
     "app": "electron .",
-    "test": "node --test \"src/**/*.test.js\" \"server/**/*.test.js\""
+    "test": "tsc -p . && node --test \"src/**/*.test.js\" \"server/**/*.test.js\"",
+    "typecheck": "tsc -p ."
   },
   "engines": {
     "node": ">=20.12"
@@ -21,6 +22,10 @@
   },
   "main": "desktop/main.cjs",
   "devDependencies": {
-    "electron": "^45.6.1"
+    "@types/express": "^5.0.6",
+    "@types/node": "^26.6.12",
+    "@types/three": "^0.187.0",
+    "electron": "^45.6.1",
+    "typescript": "^7.0.2"
   }
 }

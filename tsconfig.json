@@ -1,0 +1,17 @@
+{
+  // Etapa 1 da migração: o TypeScript só confere os .js (sem build). Depois, arquivo por arquivo vira .ts.
+  "compilerOptions": {
+    "target": "ES2023",
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "allowJs": true,
+    "checkJs": false,
+    "noEmit": true,
+    "strict": false,
+    "skipLibCheck": true,
+    "lib": ["ES2023", "DOM"],
+    "types": ["node"]
+  },
+  "include": ["server/**/*.js", "src/**/*.js", "src/**/*.d.ts", "server/**/*.d.ts"],
+  "exclude": ["node_modules", "dist", "data"]
+}

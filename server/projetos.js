@@ -1,3 +1,4 @@
+// @ts-check
 // Acesso SOMENTE LEITURA ao código de projetos, para os departamentos de UX e QA revisarem.
 // Raízes liberadas: a pasta do próprio Escritório IA e as de settings.projetosPermitidos (em data/empresa.json).
 import fs from 'node:fs';

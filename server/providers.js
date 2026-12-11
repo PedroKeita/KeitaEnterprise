@@ -1,3 +1,4 @@
+// @ts-check
 import https from 'node:https';
 // "Cérebros" disponíveis para os agentes:
 //   ollama:<modelo>  → IA local rodando no seu PC (grátis, sem internet)

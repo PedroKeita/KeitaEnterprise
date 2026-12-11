@@ -1,3 +1,4 @@
+// @ts-check
 // Skills: procedimentos curtos (arquivos .md) que os agentes consultam para trabalhar melhor.
 // Ficam no cofre do Obsidian ("Escritório IA/Skills"), então o dono também pode ler e editar.
 // Se não houver cofre, usam a pasta data/skills.

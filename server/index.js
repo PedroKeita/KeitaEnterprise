@@ -1,3 +1,4 @@
+// @ts-check
 // Servidor do Keita Enterprise: API dos agentes + interface 3D, tudo em http://localhost:5173
 import express from 'express';
 import path from 'node:path';
