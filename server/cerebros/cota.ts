@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { state, findDept } from '../store.ts';
+import { previsaoDeFim } from './previsao.ts';
 import type { RespostaJson, Saida, SaudeProvedor, UsoCerebros } from '../tipos.ts';
 import { GEMINI_KEY, GEMINI_DEFAULT, CLI, providers } from './comum.ts';
 
@@ -100,7 +101,10 @@ function medirJanelas(id) {
       // quando a janela libera de novo: o provedor diz; senão, a virada do mês ou o pedido mais antigo saindo da janela
       const maisAntigo = pedidos.reduce((m, x) => Math.min(m, x.t), Infinity);
       const volta = realValido && real.volta ? real.volta : viraMes ?? (Number.isFinite(maisAntigo) ? maisAntigo + dur : null);
-      return { tipo, nome, dur, pct: pct == null ? null : Math.min(100, pct), fonte, pedidos: pedidos.length, tokens: pedidos.reduce((s, x) => s + x.k, 0),
+      // a janela começou: Claude informa quando renova (início = renovação - duração); orçamento conta do 1º pedido
+      const inicio = realValido && real.volta ? real.volta - dur : mesUTC ?? (Number.isFinite(maisAntigo) ? maisAntigo : Date.now());
+      const acabaEm = previsaoDeFim({ pct, inicio, volta });
+      return { tipo, nome, dur, acabaEm, pct: pct == null ? null : Math.min(100, pct), fonte, pedidos: pedidos.length, tokens: pedidos.reduce((s, x) => s + x.k, 0),
         volta, limite, desde };
   });
 }

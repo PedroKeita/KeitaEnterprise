@@ -19,6 +19,7 @@ export async function cotasModal() {
         <div class="cota-rot"><span>${escape(j.nome)}</span><span>${j.pct == null ? '—' : `${j.pct}%`}</span></div>
         <div class="cota-barra"><div style="width:${j.pct ?? 0}%;background:${cor(j.pct ?? 0)}"></div></div>
         <div class="sub">${escape(j.fonte)} · ${j.pedidos} pedido(s)${j.tokens ? ` · ${j.tokens.toLocaleString('pt-BR')} tokens` : ''}${j.volta ? ` · volta em ${quando(j.volta)}` : ''}</div>
+        ${j.acabaEm ? `<div class="sub" style="color:#b45309"><b>No ritmo atual, acaba em ${quando(j.acabaEm)}</b> (antes de renovar)</div>` : ''}
         ${j.fonte.startsWith('informado') ? '' : `<label class="sub">Orçamento (pedidos por ${escape(j.nome.toLowerCase())}): <input type="number" min="1" name="orc:${c.id}:${j.tipo}" value="${j.limite ?? ''}" placeholder="ex.: 200" style="width:90px"></label>`}
       </div>`).join('')}
     </div>`).join('');
