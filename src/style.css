@@ -348,3 +348,4 @@ button:focus:not(:focus-visible) { outline: none; }
   .brand b, .topbar .busca span, .topbar .busca kbd, .badge { display: none; }
   .medidor { width: 64px; }
 }
+.task:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }

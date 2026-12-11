@@ -656,7 +656,7 @@ function taskList(agentId) {
 function taskCard(t) {
   const a = agent(t.agentId);
   const by = t.createdBy === 'dono' ? '' : ` · pedido por ${escape(agent(t.createdBy)?.name ?? '?')}`;
-  return `<div class="task" data-task="${t.id}">
+  return `<div class="task" data-task="${t.id}" role="button" tabindex="0" aria-label="Abrir tarefa ${escape(t.title ?? "")}">
     <div class="t">${escape(t.title)}</div>
     <div class="m"><span class="chip st-${t.status}">${STATUS[t.status]}</span> ${escape(a?.name ?? '—')}${by} · ${ago(t.updatedAt)}${t.files?.length ? ' · arquivos' : ''}</div>
   </div>`;
@@ -997,4 +997,13 @@ init().catch((e) => semConexao(true, `Não consegui falar com o servidor (${e.me
 $('#sidebar').addEventListener('change', async (e) => {
   if ((e.target as any).name !== 'cerebro-agente' || !selectedAgent) return;
   try { await trocarCerebro(selectedAgent, (e.target as any).value); renderSidebar(true); } catch (err) { toast(err.message, 'erro'); }
+});
+
+// Teclado: Enter/Espaço abre o cartão de tarefa focado
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Enter' && e.key !== ' ') return;
+  const el = e.target as HTMLElement;
+  if (!el?.matches?.('.task[data-task]')) return;
+  e.preventDefault();
+  taskModal(el.dataset.task);
 });
