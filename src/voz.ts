@@ -2,8 +2,14 @@
 
 // ---------- microfone ----------
 export class Gravador {
+  // campos (declarados para o TypeScript; os valores são criados no construtor e nos métodos)
+  declare chunks: any[];
+  declare ctx: any;
+  declare proc: any;
+  declare stream: any;
+
   /** onSilence: chamado quando a pessoa fala e depois fica ~1,3 s em silêncio. */
-  async start({ onSilence, onLevel } = {}) {
+  async start({ onSilence, onLevel }: { onSilence?: () => void; onLevel?: (nivel: number) => void } = {}) {
     this.stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
     const ctx = (this.ctx = new AudioContext());
     const src = this.ctx.createMediaStreamSource(this.stream);
@@ -95,6 +101,8 @@ export function textoFalavel(t, max = 900) {
 }
 
 export const voz = {
+  /** fala em andamento (para cancelar quando outra começa) */
+  atual: null as symbol | null,
   get ligada() {
     try { return localStorage.getItem('voz') !== 'off'; } catch { return true; }
   },
@@ -120,7 +128,7 @@ export const voz = {
     return { voice, pitch: base + ((h % 7) - 3) * 0.03, rate: 1.05 + ((h >> 3) % 5) * 0.02 };
   },
   /** Fala o texto com a voz do funcionário. Devolve uma Promise que termina quando ele para de falar. */
-  falar(agente, texto, { onStart, onEnd, onWord } = {}) {
+  falar(agente, texto, { onStart, onEnd, onWord }: { onStart?: () => void; onEnd?: () => void; onWord?: () => void } = {}): Promise<void> {
     if (!this.disponivel || !this.ligada) return Promise.resolve();
     this.parar();
     const limpo = textoFalavel(texto);
@@ -132,7 +140,7 @@ export const voz = {
       return acc;
     }, []) ?? [limpo];
     const id = (this.atual = Symbol());
-    return new Promise((resolve) => {
+    return new Promise<void>((resolve) => {
       let i = 0;
       const fim = () => { if (this.atual === id) this.atual = null; onEnd?.(); resolve(); };
       const proxima = () => {

@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
 import { PointerLockControls } from 'three/addons/controls/PointerLockControls.js';
-import { planCampus, footprintDe, montarMalha, dijkstra } from './campus.js';
+import { planCampus, footprintDe, montarMalha, dijkstra } from './campus.ts';
 
 const GAP = 3; // largura dos corredores
 const FH = 6; // altura de cada andar
@@ -35,6 +35,55 @@ function label(html, cls) {
 }
 
 export class Office {
+  // campos (declarados para o TypeScript; os valores são criados no construtor e nos métodos)
+  declare screens: Map<string, any>;
+  declare _glass: THREE.MeshStandardMaterial;
+  declare onSelectMeeting?: () => void;
+  declare onFloorChange?: (andar: number, primeiraPessoa: boolean, travado: boolean, predio: string) => void;
+  declare C: number;
+  declare D: number;
+  declare activeCam: any;
+  declare actors: Map<any, any>;
+  declare buildings: any;
+  declare camera: THREE.OrthographicCamera;
+  declare campus: any;
+  declare cells: Map<any, any>;
+  declare centered: boolean;
+  declare colliders: any[];
+  declare controls: any;
+  declare copaSpots: any;
+  declare currentBuilding: any;
+  declare currentFloor: any;
+  declare floorY: any;
+  declare floors: any[];
+  declare fp: any;
+  declare furos: Map<any, any>;
+  declare grid: any;
+  declare ground: any;
+  declare home: any;
+  declare labels: any;
+  declare malha: any;
+  declare meetingCEO: any;
+  declare onLayout: any;
+  declare onSelectAgent: any;
+  declare onSelectDept: any;
+  declare onSelectRoom: any;
+  declare panTo: any;
+  declare passarelas: any[];
+  declare pointer: THREE.Vector2;
+  declare raycaster: THREE.Raycaster;
+  declare renderer: THREE.WebGLRenderer;
+  declare scene: THREE.Scene;
+  declare selected: any;
+  declare signature: string;
+  declare size: any;
+  declare span: number;
+  declare state: any;
+  declare sun: THREE.DirectionalLight;
+  declare timer: THREE.Timer;
+  declare towerSpan: number;
+  declare world: THREE.Group;
+
   constructor(container, { onSelectAgent, onSelectDept, onSelectRoom, onLayout }) {
     this.onLayout = onLayout;
     this.onSelectAgent = onSelectAgent;
@@ -273,7 +322,7 @@ export class Office {
     const ini = pontas(ba, from, true), fim = pontas(bb, to, false);
     const r = dijkstra(this.malha, ini, fim);
     if (!r) return this.routeInside(ba ?? bb ?? this.b0, from, to);
-    const o = ini.find((x) => x.no === r.origem), d = fim.find((x) => x.no === r.destino);
+    const o = ini.find((x) => x.no === r.origem), d: any = fim.find((x) => x.no === r.destino);
     const meio = r.caminho.map((id) => { const n = this.malha.nos.get(id); return V(n.x, n.y, n.z); });
     return [...o.pts, ...meio, ...(bb ? [d.inner.clone(), ...d.pts] : [to.clone()])];
   }
@@ -324,11 +373,11 @@ export class Office {
       return { de: a, para: b, comprimento: r2(comprimento), trocasDeAndar, segmentosCruzando, pontos: pts.map(ponto) };
     });
     let malhas = 0;
-    const materiais = new Set();
-    this.world.traverse((o) => {
+    const materiais = new Set<any>();
+    this.world.traverse((o: any) => {
       if (!o.isMesh) return;
       malhas++;
-      for (const m of [].concat(o.material)) materiais.add(m);
+      for (const m of ([] as any[]).concat((o as any).material)) materiais.add(m);
     });
     const { render, memory } = this.renderer.info;
     return {
@@ -373,7 +422,7 @@ export class Office {
 
   rebuild(state) {
     for (const child of [...this.world.children]) {
-      child.traverse((o) => { if (o.isCSS2DObject) o.element.remove(); });
+      child.traverse((o: any) => { if (o.isCSS2DObject) o.element.remove(); });
       this.world.remove(child);
     }
     this.cells.clear();
@@ -526,7 +575,7 @@ export class Office {
   /** Paredes de uma sala: fundo e esquerda opacas, frente e direita de vidro; a porta abre no lado da sala. */
   roomWalls(g, cell, color, wallColor = '#f8fafc') {
     const C = this.C, H = 2.6, t = 0.18, gap = 1.8;
-    const sides = { n: [C / 2, 0, true], s: [C / 2, C, true], w: [0, C / 2, false], e: [C, C / 2, false] };
+    const sides: Record<string, [number, number, boolean]> = { n: [C / 2, 0, true], s: [C / 2, C, true], w: [0, C / 2, false], e: [C, C / 2, false] };
     for (const [s, [px, pz, alongX]] of Object.entries(sides)) {
       const solid = s === 'n' || s === 'w';
       const segs = s === cell.side ? [[-C / 2, -gap / 2], [gap / 2, C / 2]] : [[-C / 2, C / 2]];
@@ -562,7 +611,7 @@ export class Office {
     g.add(box(C, 0.12, C, tint(color, base).getStyle(), C / 2, 0.06, C / 2));
   }
 
-  roomSign(g, cell, html, cls, onClick) {
+  roomSign(g, cell, html, cls, onClick?: () => void) {
     const sign = label(html, cls);
     sign.position.set(cell.side === 'n' ? this.C - 2 : this.C / 2, 3.2, 0.3);
     sign.element.addEventListener('pointerdown', (e) => e.stopPropagation());

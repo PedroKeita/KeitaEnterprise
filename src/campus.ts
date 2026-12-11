@@ -1,9 +1,9 @@
 // Campus do escritório: onde fica cada edifício, cada andar e as ligações entre eles.
-// Módulo puro (sem Three.js nem DOM), testado com node --test em src/campus.test.js.
+// Módulo puro (sem Three.js nem DOM), testado com node --test em src/campus.test.ts.
 // Unidades do cenário: x para leste, z para o sul, y para cima.
 // Ainda não é usado por office.js: a ligação começa na etapa 3 do plano do campus.
 
-const SLOTS = [[0, 0], [0, -1], [1, 0], [-1, 0], [1, -1], [-1, -1], [2, 0], [-2, 0]];
+const SLOTS: [number, number][] = [[0, 0], [0, -1], [1, 0], [-1, 0], [1, -1], [-1, -1], [2, 0], [-2, 0]];
 
 export const CAMPUS = Object.freeze({
   MAX_FLOORS: 3, // andares ocupáveis por edifício (antena e caixa d'água não contam)
@@ -17,7 +17,7 @@ export const CAMPUS = Object.freeze({
   CENTRAL: Object.freeze({ id: 'central', nome: 'Central', fixo: Object.freeze(['recepcao', 'dep_diretoria', 'reuniao']) }),
   EXPANSAO: Object.freeze({ id: 'expansao', nome: 'Expansão' }),
   // (coluna, linha) em múltiplos do passo: Central, Norte, Leste, Oeste e depois as posições de expansão
-  SLOTS: Object.freeze(SLOTS.map((s) => Object.freeze(s))),
+  SLOTS: Object.freeze(SLOTS.map((s) => Object.freeze(s) as readonly [number, number])),
 });
 
 const COR_RECEPCAO = '#94a3b8';
@@ -42,13 +42,13 @@ export function passoDoCampus({ sx, sz }) {
 }
 
 /** Posição número i; depois das 8 fixas, cresce em fileiras de 5 ao norte. */
-export function slotAt(i) {
+export function slotAt(i: number): readonly [number, number] {
   if (i < CAMPUS.SLOTS.length) return CAMPUS.SLOTS[i];
   const k = i - CAMPUS.SLOTS.length;
   return [(k % 5) - 2, -2 - Math.floor(k / 5)];
 }
 
-export function centroDoSlot([col, row], step) {
+export function centroDoSlot([col, row]: readonly [number, number], step: number) {
   return { cx: col * step, cz: row * step };
 }
 

@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { Office } from './office.js';
+import { Office } from './office.ts';
 
 const GAP = 3;
 const FH = 6;

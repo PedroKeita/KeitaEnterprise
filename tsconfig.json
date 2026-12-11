@@ -1,17 +1,19 @@
 {
-  // Etapa 1 da migração: o TypeScript só confere os .js (sem build). Depois, arquivo por arquivo vira .ts.
+  // Projeto em TypeScript sem etapa de build no servidor: o Node 24 roda .ts direto (só remove os tipos).
+  // Por isso: só sintaxe "apagável" (sem enum, namespace, parameter properties) e imports com extensão .ts.
   "compilerOptions": {
     "target": "ES2023",
     "module": "NodeNext",
     "moduleResolution": "NodeNext",
-    "allowJs": true,
-    "checkJs": false,
     "noEmit": true,
+    "allowImportingTsExtensions": true,
+    "erasableSyntaxOnly": true,
+    "verbatimModuleSyntax": true,
     "strict": false,
     "skipLibCheck": true,
-    "lib": ["ES2023", "DOM"],
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
     "types": ["node"]
   },
-  "include": ["server/**/*.js", "src/**/*.js", "src/**/*.d.ts", "server/**/*.d.ts"],
+  "include": ["server/**/*.ts", "src/**/*.ts"],
   "exclude": ["node_modules", "dist", "data"]
 }

@@ -1,4 +1,3 @@
-// @ts-check
 import https from 'node:https';
 // "Cérebros" disponíveis para os agentes:
 //   ollama:<modelo>  → IA local rodando no seu PC (grátis, sem internet)
@@ -12,8 +11,9 @@ import dns from 'node:dns';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
-import { state, findDept } from './store.js';
+import { state, findDept } from './store.ts';
 
+import type { RespostaJson, Saida, SaudeProvedor, UsoCerebros } from './tipos.ts';
 // No Windows, conexões IPv6 quebradas fazem o Gemini "travar"; IPv4 primeiro resolve
 dns.setDefaultResultOrder('ipv4first');
 
@@ -43,7 +43,7 @@ export const providers = {
 };
 
 /** Roda o Claude Code (claude -p) e devolve a saída. O texto vai pelo stdin para evitar problemas de aspas. */
-function runClaude(args, input = '', timeoutMs = 5 * 60 * 1000) {
+function runClaude(args: string[], input = '', timeoutMs = 5 * 60 * 1000): Promise<Saida> {
   return new Promise((resolve, reject) => {
     fs.mkdirSync(CLAUDE_DIR, { recursive: true });
     const env = { ...process.env };
@@ -99,7 +99,7 @@ setInterval(refreshProviders, 30000);
 
 /** Lista de opções de cérebro para a interface. */
 export function modelOptions() {
-  const opts = [{ id: '', label: 'Automático' }];
+  const opts: { id: string; label: string; group?: string }[] = [{ id: '', label: 'Automático' }];
   for (const m of providers.ollama.models) opts.push({ id: `ollama:${m.id}`, label: `💻 Local · ${m.id}`, group: 'Local (Ollama)' });
   if (GEMINI_KEY) {
     const ids = new Set([GEMINI_DEFAULT, GEMINI_BRACO, ...providers.gemini.models.map((m) => m.id)]);
@@ -165,7 +165,7 @@ const clean = (txt) => String(txt ?? '').replace(/<think>[\s\S]*?<\/think>/g, ''
 // ---------- saúde dos cérebros (cota) ----------
 // Quando um provedor avisa que a cota acabou, ele fica bloqueado até a hora de volta (ou 1 h se não disser).
 // Nenhuma tarefa gasta tentativas nele enquanto estiver bloqueado, e a tela mostra o estado.
-export const saude = {};
+export const saude: Record<string, SaudeProvedor> = {};
 function horaDeVolta(msg) {
   const t = String(msg);
   const rel = /resets?\s+in\s*(?:(\d+)\s*h)?\s*(?:(\d+)\s*m)?/i.exec(t);
@@ -195,7 +195,7 @@ function marcarOk(provider) {
 // Cada pedido feito a um cérebro fica registrado (hora e tokens, quando a CLI informa) em data/uso-cerebros.json.
 // O Claude Code informa a porcentagem real do limite (janela de 5 h e semanal) nos eventos do modo stream-json.
 const USO_ARQ = path.resolve('data', 'uso-cerebros.json');
-let uso = { pedidos: [], limites: {}, amostras: {} };
+let uso: UsoCerebros = { pedidos: [], limites: {}, amostras: {} };
 try { uso = { ...uso, ...JSON.parse(fs.readFileSync(USO_ARQ, 'utf8')) }; } catch { /* primeira vez */ }
 for (const [p, s] of Object.entries(uso.bloqueios ?? {})) if (s > Date.now()) saude[p] = { ...(saude[p] ?? {}), bloqueadoAte: s, ultimoErro: 'sem cota (antes de reiniciar)' };
 let salvarUsoTimer = null;
@@ -218,7 +218,7 @@ function registrarLimite(provider, ev) {
   const info0 = ev.rate_limit_info ?? ev.rateLimitInfo ?? ev.rate_limits ?? ev;
   // o Claude Code manda as janelas em unifiedWindows: { five_hour: { utilization: 0.33, resetsAt }, seven_day: {...} }
   const info = info0?.unifiedWindows ?? info0;
-  const lista = Array.isArray(info) ? info : info && typeof info === 'object' && !('utilization' in info) && !('used_percentage' in info) && !('status' in info) ? Object.entries(info).map(([k, v]) => ({ rateLimitType: k, ...v })) : [info];
+  const lista = Array.isArray(info) ? info : info && typeof info === 'object' && !('utilization' in info) && !('used_percentage' in info) && !('status' in info) ? Object.entries(info).map(([k, v]) => ({ rateLimitType: k, ...(v as object) })) : [info];
   for (const i of lista) {
     if (!i || typeof i !== 'object') continue;
     const tipo = i.rateLimitType ?? i.type ?? i.window ?? 'geral';
@@ -343,7 +343,7 @@ export async function llmLoop(opts) {
 async function llmLoopBruto({ agent, system, messages, tools, onTool, effort, web = false, maxTurns = MAX_TURNS }, r) {
   if (r.provider === 'claude') return claudeLoop({ agent, model: r.model, system, messages, tools, onTool, effort, web, maxTurns });
   if (r.provider === 'copilot' || r.provider === 'agy') return cliLoop({ agent, provider: r.provider, model: r.model, system, messages, tools, onTool, maxTurns });
-  let url, headers = { 'Content-Type': 'application/json' };
+  let url: string, headers: Record<string, string> = { 'Content-Type': 'application/json' };
   if (r.provider === 'ollama') {
     url = `${OLLAMA_URL}/v1/chat/completions`;
     // Qwen3 "pensa" antes de responder; desligar deixa bem mais rápido no PC
@@ -404,7 +404,7 @@ async function llmLoopBruto({ agent, system, messages, tools, onTool, effort, we
     }
     const msg = JSON.parse(body).choices?.[0]?.message ?? {};
     const calls = msg.tool_calls ?? [];
-    const assistant = { role: 'assistant', content: msg.content ?? '' };
+    const assistant: { role: string; content: any; tool_calls?: any[] } = { role: 'assistant', content: msg.content ?? '' };
     if (calls.length) {
       assistant.tool_calls = calls; // devolve como veio (o Gemini exige)
       console.log(`[ia] ${agent.name} usou: ${calls.map((c) => c.function.name).join(', ')}`);
@@ -519,7 +519,7 @@ function spawnWarm(model, effort) {
     }
   });
   child.stderr.on('data', (d) => (proc.err += d));
-  const die = (e) => {
+  const die = (e?: Error) => {
     proc.dead = true;
     if (proc.waiter) { proc.waiter.reject(e ?? new Error(proc.err.trim().slice(0, 300) || 'Claude Code fechou antes de responder')); proc.waiter = null; }
   };
@@ -551,7 +551,7 @@ async function runClaudeWarm(model, effort, system, prompt, timeoutMs = 5 * 60 *
   const proc = slot.ready.shift() ?? spawnWarm(model, effort);
   setTimeout(() => refillWarm(key), 200); // já prepara o próximo
   const text = `[INSTRUÇÕES DO SISTEMA]\n${system}\n[FIM DAS INSTRUÇÕES DO SISTEMA]\n\n${prompt}`;
-  const result = new Promise((resolve, reject) => {
+  const result = new Promise<any>((resolve, reject) => {
     proc.waiter = { resolve, reject };
     if (proc.dead) reject(new Error(proc.err.trim().slice(0, 300) || 'Claude Code fechou antes de responder'));
   });
@@ -648,7 +648,7 @@ async function claudeLoop({ agent, model, system, messages, tools, onTool, effor
 // Mesmo esquema do Claude: o prompt vai pelo stdin, a CLI não recebe permissão para mexer em nada
 // (cwd é uma pasta vazia e pedidos de permissão sem resposta são negados) e as ferramentas do escritório
 // viram o protocolo ```acao```.
-function runCli(provider, model, input, timeoutMs = 10 * 60 * 1000) {
+function runCli(provider, model, input, timeoutMs = 10 * 60 * 1000): Promise<Saida> {
   return new Promise((resolve, reject) => {
     fs.mkdirSync(CLAUDE_DIR, { recursive: true });
     const usaModelo = model && model !== 'default';
@@ -682,7 +682,7 @@ function textoCli(provider, out) {
 }
 
 /** Roda um comando curto (--version, models) e devolve a saída. */
-function runCurto(cmd, args) {
+function runCurto(cmd: string, args: string[]): Promise<Saida> {
   return new Promise((resolve, reject) => {
     const ch = spawn(cmd, args, { shell: true, windowsHide: true });
     let out = '';
@@ -786,12 +786,12 @@ export async function testarCerebro(spec) {
 }
 
 /** POST JSON com node:https (sem o limite de 10 s de conexão do fetch do Node) e novas tentativas em falha de rede. */
-async function postJson(url, headers, body, { timeout = 60000, tentativas = 3 } = {}) {
+async function postJson(url, headers, body, { timeout = 60000, tentativas = 3 } = {}): Promise<RespostaJson> {
   const data = Buffer.from(JSON.stringify(body));
   let ultimo;
   for (let t = 1; t <= tentativas; t++) {
     try {
-      return await new Promise((resolve, reject) => {
+      return await new Promise<RespostaJson>((resolve, reject) => {
         const req = https.request(url, {
           method: 'POST',
           family: 4, // IPv4: evita travar tentando IPv6

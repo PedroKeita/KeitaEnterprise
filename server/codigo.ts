@@ -1,22 +1,22 @@
-// @ts-check
 // Escrita de código pelos agentes, com travas de segurança:
 //  - só dentro da pasta do app (ou de settings.projetosEscrita), nunca em segredos, dados, dependências ou scripts de instalação;
-//  - arquivos .js/.json são checados (sintaxe) ANTES de salvar: código quebrado é recusado;
+//  - arquivos .ts/.js/.json são checados (sintaxe) ANTES de salvar: código quebrado é recusado;
 //  - o arquivo antigo vai para data/backups/codigo/ e cada mudança vira um commit "agente: ..." no git (dá para reverter);
 //  - nunca mexe nos arquivos que guardam estas próprias regras.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
-import { state } from './store.js';
+import { state } from './store.ts';
 
+import type { Gravacao, Saida } from './tipos.ts';
 const RAIZ_APP = path.resolve('.');
 const BACKUPS = path.resolve('data', 'backups', 'codigo');
 const MAX_ESCRITA = 200 * 1024;
 const BLOQUEAR_PASTAS = new Set(['node_modules', '.git', 'dist', 'data', 'logs', 'claude-workspace', '_to_delete', 'desktop', 'scripts', 'build', 'bin', 'obj', '.vs', '.idea']);
 const BLOQUEAR_ARQUIVOS = /(^\.env)|(\.(pem|key|pfx|p12|crt|bat|cmd|vbs|ps1|sh|exe|dll|lnk)$)|(^package(-lock)?\.json$)|(^\.gitignore$)|(secret)|(credential)|(token)/i;
-const GUARDAS = new Set(['server/projetos.js', 'server/codigo.js']);
-const EXTENSOES = new Set(['.js', '.mjs', '.cjs', '.css', '.html', '.md', '.json', '.txt']);
+const GUARDAS = new Set(['server/projetos.ts', 'server/codigo.ts', 'server/validacao.ts']);
+const EXTENSOES = new Set(['.ts', '.js', '.mjs', '.cjs', '.css', '.html', '.md', '.json', '.txt']);
 
 /** Departamentos que podem escrever código (settings.escritoresCodigo; padrão: Projetos Pessoais e Arquitetura). */
 export function escritoresCodigo() {
@@ -25,10 +25,9 @@ export function escritoresCodigo() {
 }
 export const podeEscrever = (agent) => escritoresCodigo().includes(agent.departmentId);
 
-/** @type {Promise<unknown>} */
-let fila = Promise.resolve();
-/** Roda uma escrita por vez. @template T @param {() => Promise<T>} fn @returns {Promise<T>} */
-const serial = (fn) => { const p = fila.then(fn, fn); fila = p; return p; };
+let fila: Promise<unknown> = Promise.resolve();
+/** Roda uma escrita por vez. */
+const serial = <T>(fn: () => Promise<T>): Promise<T> => { const p = fila.then(fn, fn); fila = p; return p; };
 
 function raizesEscrita() {
   const extras = Array.isArray(state.settings.projetosEscrita) ? state.settings.projetosEscrita : [];
@@ -59,8 +58,7 @@ function resolverEscrita(caminho) {
   return { alvo, raiz, rel };
 }
 
-/** @param {string} cmd @param {string[]} args @param {{ cwd?: string, timeoutMs?: number, input?: string }} [opcoes] */
-function rodar(cmd, args, { cwd = RAIZ_APP, timeoutMs = 60000, input } = {}) {
+function rodar(cmd: string, args: string[], { cwd = RAIZ_APP, timeoutMs = 60000, input }: { cwd?: string; timeoutMs?: number; input?: string } = {}): Promise<Saida> {
   return new Promise((resolve) => {
     let out = '';
     let ch;
@@ -79,8 +77,8 @@ function rodar(cmd, args, { cwd = RAIZ_APP, timeoutMs = 60000, input } = {}) {
 async function checarSintaxe(rel, conteudo) {
   const ext = path.extname(rel).toLowerCase();
   if (ext === '.json') { try { JSON.parse(conteudo); return ''; } catch (e) { return `JSON inválido: ${e.message}`; } }
-  if (!['.js', '.mjs', '.cjs'].includes(ext)) return '';
-  const tmp = path.join(os.tmpdir(), `keita-chk-${Date.now()}-${Math.random().toString(36).slice(2)}${ext === '.cjs' ? '.cjs' : '.mjs'}`);
+  if (!['.ts', '.js', '.mjs', '.cjs'].includes(ext)) return '';
+  const tmp = path.join(os.tmpdir(), `keita-chk-${Date.now()}-${Math.random().toString(36).slice(2)}${ext === '.cjs' ? '.cjs' : ext === '.ts' ? '.mts' : '.mjs'}`);
   fs.writeFileSync(tmp, conteudo, 'utf8');
   try {
     const r = await rodar(process.execPath, ['--check', tmp], { timeoutMs: 20000 });
@@ -122,16 +120,16 @@ async function gravar(agent, caminho, novo, motivo) {
   return { rel, existia, linhas, git };
 }
 
-/** Cria ou substitui um arquivo inteiro. @returns {Promise<import('./tipos.js').Gravacao>} */
-export function escreverArquivo(agent, caminho, conteudo, motivo) {
+/** Cria ou substitui um arquivo inteiro. */
+export function escreverArquivo(agent, caminho, conteudo, motivo): Promise<Gravacao> {
   return serial(async () => {
     const r = await gravar(agent, caminho, String(conteudo ?? ''), motivo);
     return { ...r, aviso: avisoDeReinicio(r.rel) };
   });
 }
 
-/** Troca um trecho exato (que deve aparecer UMA vez). @returns {Promise<import('./tipos.js').Gravacao>} */
-export function editarArquivo(agent, caminho, antigo, novo, motivo) {
+/** Troca um trecho exato (que deve aparecer UMA vez). */
+export function editarArquivo(agent, caminho, antigo, novo, motivo): Promise<Gravacao> {
   return serial(async () => {
     const { alvo } = resolverEscrita(caminho);
     if (!fs.existsSync(alvo)) throw new Error('O arquivo não existe. Para criar, use escrever_arquivo.');
@@ -159,10 +157,10 @@ export function verificarProjeto(tipo, caminho) {
       const pastas = ['server', 'src'];
       const arqs = pastas.flatMap((p) => {
         const d = path.join(RAIZ_APP, p);
-        return fs.existsSync(d) ? fs.readdirSync(d).filter((f) => /\.(m?js|cjs)$/.test(f)).map((f) => path.join(d, f)) : [];
+        return fs.existsSync(d) ? fs.readdirSync(d).filter((f) => /\.(ts|m?js|cjs)$/.test(f) && !f.endsWith('.d.ts')).map((f) => path.join(d, f)) : [];
       });
       const alvo = caminho ? [resolverLeitura(caminho)] : arqs;
-      if (caminho && !/\.(m?js|cjs|json)$/i.test(caminho)) return `Sem checagem de sintaxe para ${caminho} (só .js, .mjs, .cjs e .json): nada a verificar.`;
+      if (caminho && !/\.(ts|m?js|cjs|json)$/i.test(caminho)) return `Sem checagem de sintaxe para ${caminho} (só .ts, .js, .mjs, .cjs e .json): nada a verificar.`;
       const erros = [];
       for (const f of alvo) {
         if (/\.json$/i.test(f)) { try { JSON.parse(fs.readFileSync(f, 'utf8')); } catch (e) { erros.push(`${path.basename(f)}: JSON inválido: ${e.message}`); } continue; }
@@ -179,9 +177,9 @@ export function verificarProjeto(tipo, caminho) {
     if (tipo === 'testes') {
       const temTestes = ['test', 'tests', 'src', 'server'].some((p) => {
         const d = path.join(RAIZ_APP, p);
-        return fs.existsSync(d) && fs.readdirSync(d).some((f) => /\.test\.(m?js|cjs)$/.test(f) || f === 'test' || f === 'tests');
+        return fs.existsSync(d) && fs.readdirSync(d).some((f) => /\.test\.(ts|m?js|cjs)$/.test(f) || f === 'test' || f === 'tests');
       });
-      if (!temTestes) return 'Não há arquivos de teste no projeto (procurei *.test.js e as pastas test/tests). Crie testes com node:test.';
+      if (!temTestes) return 'Não há arquivos de teste no projeto (procurei *.test.ts, *.test.js e as pastas test/tests). Crie testes com node:test.';
       const r = await rodar(process.execPath, ['--test'], { timeoutMs: 3 * 60 * 1000 });
       const fim = r.out.trim().split('\n').slice(-40).join('\n');
       return r.code === 0 ? `Testes ok.\n${fim}` : `Testes FALHARAM (código ${r.code}):\n${fim}`;

@@ -1,14 +1,13 @@
-// @ts-check
 // Servidor do Keita Enterprise: API dos agentes + interface 3D, tudo em http://localhost:5173
 import express from 'express';
 import path from 'node:path';
 import fs from 'node:fs';
 import { spawn } from 'node:child_process';
-import { state, changed, bus, publicState, id, findAgent, findDept, findRoom, RANKS } from './store.js';
-import { chat, createTask, runTask, listDeliverables, readDeliverable, iniciarReuniao, encerrarReuniao, falarNaReuniao, atualizarRadar, radarInfo, rodarRotina, rotinasInfo, iniciarRotinas } from './agents.js';
-import { mudancasDeAgentes, reverterMudanca, escritoresCodigo } from './codigo.js';
-import { modeloValido, segundos, nomeValido, corValida, textoValido, guardaLocal } from './validacao.js';
-import { providers, refreshProviders, modelOptions, resolveModel, transcribe, testarCerebro, statusCerebros, cotas, amostrasUso } from './providers.js';
+import { state, changed, bus, publicState, id, findAgent, findDept, findRoom, RANKS } from './store.ts';
+import { chat, createTask, runTask, listDeliverables, readDeliverable, iniciarReuniao, encerrarReuniao, falarNaReuniao, atualizarRadar, radarInfo, rodarRotina, rotinasInfo, iniciarRotinas } from './agents.ts';
+import { mudancasDeAgentes, reverterMudanca, escritoresCodigo } from './codigo.ts';
+import { modeloValido, segundos, nomeValido, corValida, textoValido, guardaLocal } from './validacao.ts';
+import { providers, refreshProviders, modelOptions, resolveModel, transcribe, testarCerebro, statusCerebros, cotas, amostrasUso } from './providers.ts';
 
 const PORT = Number(process.env.PORT) || 5173;
 const PROD = process.argv.includes('--prod');
@@ -104,7 +103,7 @@ api.patch('/departments/:id', wrap((req, res) => {
   if (!dep) throw new Error('Departamento não encontrado');
   const b = req.body ?? {};
   // valida tudo antes de mudar qualquer campo
-  const novo = {};
+  const novo: Record<string, any> = {};
   if (b.name !== undefined) novo.name = nomeValido(b.name, 'ao departamento');
   if (b.color !== undefined) novo.color = corValida(b.color);
   if (b.description !== undefined) novo.description = textoValido(b.description);
@@ -139,7 +138,7 @@ api.patch('/rooms/:id', wrap((req, res) => {
   if (!room) throw new Error('Sala não encontrada');
   const b = req.body ?? {};
   // valida antes de mudar qualquer campo
-  const novo = {};
+  const novo: Record<string, any> = {};
   if (b.name !== undefined) novo.name = nomeValido(b.name, 'à sala');
   if (b.description !== undefined) novo.description = textoValido(b.description);
   Object.assign(room, novo);
@@ -179,7 +178,7 @@ api.patch('/agents/:id', wrap((req, res) => {
   if (!ag) throw new Error('Funcionário não encontrado');
   const b = req.body ?? {};
   // QA: valida tudo antes de mudar qualquer campo
-  const novo = {};
+  const novo: Record<string, any> = {};
   if (b.name !== undefined) novo.name = nomeValido(b.name, 'ao funcionário');
   if (b.role !== undefined) novo.role = nomeValido(b.role, 'ao cargo', 120);
   if (b.departmentId !== undefined) { if (!findDept(b.departmentId)) throw new Error('Departamento não encontrado'); novo.departmentId = b.departmentId; }

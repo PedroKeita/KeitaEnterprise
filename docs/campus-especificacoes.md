@@ -6,7 +6,7 @@ Documento de referência para o Arquiteto planejar e para quem for implementar. 
 
 Trocar a torre de 10 andares (um por departamento) por um campus de 4 edifícios de até 3 andares, ligados por passarelas, calçadas e um pátio. Hoje cada departamento novo aumenta a altura do prédio. No campus, ele entra como um andar ou um edifício novo, e a altura máxima cai para cerca de 20 unidades. O elevador, a primeira pessoa, a reunião geral e a rota dos agentes continuam funcionando.
 
-## Situação atual (src/office.js)
+## Situação atual (src/office.ts)
 
 O escritório é um prédio quadrado feito de caixas low-poly em Three.js, sem modelos externos. Cada andar é uma grade de 3 por 3 células, com o núcleo do elevador na célula (1,1) e até 8 salas ao redor.
 

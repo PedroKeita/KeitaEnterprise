@@ -1,9 +1,8 @@
-// @ts-check
 // Acesso SOMENTE LEITURA ao código de projetos, para os departamentos de UX e QA revisarem.
 // Raízes liberadas: a pasta do próprio Escritório IA e as de settings.projetosPermitidos (em data/empresa.json).
 import fs from 'node:fs';
 import path from 'node:path';
-import { state } from './store.js';
+import { state } from './store.ts';
 
 const RAIZ_APP = path.resolve('.');
 const IGNORAR = new Set(['node_modules', '.git', 'dist', 'data', 'logs', 'claude-workspace', '_to_delete', 'build', 'bin', 'obj', '.vs', '.idea', 'target']);

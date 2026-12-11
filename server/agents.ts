@@ -1,4 +1,3 @@
-// @ts-check
 // Os funcionários: cada agente é uma IA com cargo, nível, personalidade e ferramentas.
 // Cada agente usa um "cérebro" (Claude Pro, Gemini ou modelo local), veja providers.js.
 //
@@ -11,13 +10,14 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {
   state, changed, emit, id, findAgent, findDept, findRoom, slug, ENTREGAS_DIR, RANKS,
-} from './store.js';
-import { resolveModel, llmLoop, providers, GEMINI_BRACO } from './providers.js';
-import { seedSkills, readSkill, writeSkill, skillsResumo } from './skills.js';
-import { listarProjeto, lerProjeto, buscarProjeto, raizesProjetos } from './projetos.js';
-import { escaparRegex } from './validacao.js';
-import { escreverArquivo, editarArquivo, verificarProjeto, podeEscrever } from './codigo.js';
+} from './store.ts';
+import { resolveModel, llmLoop, providers, GEMINI_BRACO } from './providers.ts';
+import { seedSkills, readSkill, writeSkill, skillsResumo } from './skills.ts';
+import { listarProjeto, lerProjeto, buscarProjeto, raizesProjetos } from './projetos.ts';
+import { escaparRegex } from './validacao.ts';
+import { escreverArquivo, editarArquivo, verificarProjeto, podeEscrever } from './codigo.ts';
 
+import type { Ferramenta, NovaTarefa, Rotina } from './tipos.ts';
 const MAX_DEPTH = 4; // diretora → chefe → braço → agente
 
 // ---------- status visual dos agentes ----------
@@ -189,7 +189,7 @@ const TOOL_BUSCAR_PROJETO = {
 const TOOL_ESCREVER = {
   name: 'escrever_arquivo',
   description: 'Cria um arquivo novo ou substitui um inteiro (código, CSS, HTML, MD, JSON). O código é checado antes de salvar e a mudança vira um commit que o dono pode reverter. Para mudar só um trecho, prefira editar_arquivo.',
-  input_schema: { type: 'object', properties: { caminho: { type: 'string', description: 'Ex.: src/campus.js' }, conteudo: { type: 'string', description: 'Conteúdo COMPLETO do arquivo' }, motivo: { type: 'string', description: 'Uma frase: o que e por quê' } }, required: ['caminho', 'conteudo', 'motivo'] },
+  input_schema: { type: 'object', properties: { caminho: { type: 'string', description: 'Ex.: src/campus.ts' }, conteudo: { type: 'string', description: 'Conteúdo COMPLETO do arquivo' }, motivo: { type: 'string', description: 'Uma frase: o que e por quê' } }, required: ['caminho', 'conteudo', 'motivo'] },
 };
 const TOOL_EDITAR = {
   name: 'editar_arquivo',
@@ -281,8 +281,7 @@ const TOOL_LER_PROJETO = {
 };
 
 function toolsFor(agent, mode) {
-  /** @type {import('./tipos.js').Ferramenta[]} */
-  const t = [TOOL_SALVAR, TOOL_LISTAR, TOOL_LER, TOOL_BUSCAR_DOCS, TOOL_LER_DOC, TOOL_LER_SKILL];
+  const t: Ferramenta[] = [TOOL_SALVAR, TOOL_LISTAR, TOOL_LER, TOOL_BUSCAR_DOCS, TOOL_LER_DOC, TOOL_LER_SKILL];
   if (agent.departmentId === 'dep_docs') t.push(TOOL_CRIAR_DOC, TOOL_CRIAR_SKILL);
   if (LEITORES.includes(agent.departmentId) || podeEscrever(agent)) t.push(TOOL_LISTAR_PROJETO, TOOL_LER_PROJETO, TOOL_BUSCAR_PROJETO);
   if (podeEscrever(agent)) t.push(TOOL_EDITAR, TOOL_ESCREVER, TOOL_VERIFICAR);
@@ -390,8 +389,7 @@ function writeDoc(agent, rel, conteudo) {
 
 // ---------- tarefas ----------
 export const MODOS = ['urgente', 'normal', 'prazo'];
-/** @param {import('./tipos.js').NovaTarefa} nova */
-export function createTask({ agentId, title, description, parentId = null, createdBy = 'dono', modo, prazo = null, model = '' }) {
+export function createTask({ agentId, title, description, parentId = null, createdBy = 'dono', modo, prazo = null, model = '' }: NovaTarefa) {
   const agent = findAgent(agentId);
   if (!agent) throw new Error(`Funcionário ${agentId} não existe`);
   const now = Date.now();
@@ -662,7 +660,7 @@ export async function chat(agentId, text, { falado = false } = {}) {
 }
 
 // ---------- MODO SIMULAÇÃO (sem IA) ----------
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 async function mockTask(task, agent, depth) {
   await sleep(2000 + Math.random() * 2000);
@@ -852,7 +850,7 @@ function guardarRelatorio(chefe, pasta, titulo, texto) {
   return rel;
 }
 
-const ROTINAS = {
+const ROTINAS: Record<string, Rotina> = {
   radar: {
     horas: 24, dep: 'dep_pesquisa', pasta: 'Pesquisa', titulo: 'Radar de IA e tecnologia',
     tarefa: (foco) => `Monte o radar das últimas novidades e diga o que eu INDICO para o dono. Use a busca na web (WebSearch/WebFetch).
@@ -867,12 +865,12 @@ Se a pesquisa falhar e não houver itens verificados, responda SOMENTE "FALHOU: 
   },
   ux: {
     horas: 24 * 7, dep: 'dep_ux', pasta: 'UX', titulo: 'Revisão de UX',
-    tarefa: (foco) => `Faça a revisão de UX. Delegue em UM lote: Yara revisa a interface do próprio Keita Enterprise (index.html, src/main.js, src/style.css e src/office.js) e Nico revisa a experiência dos projetos do dono liberados (listar_projeto sem caminho mostra as raízes; se só houver o Keita Enterprise, revise também o fluxo de uso de ponta a ponta: conversa, reunião, tarefas, entregas)${foco ? `. Foco pedido: ${foco}` : ''}.
+    tarefa: (foco) => `Faça a revisão de UX. Delegue em UM lote: Yara revisa a interface do próprio Keita Enterprise (index.html, src/main.ts, src/style.css e src/office.ts) e Nico revisa a experiência dos projetos do dono liberados (listar_projeto sem caminho mostra as raízes; se só houver o Keita Enterprise, revise também o fluxo de uso de ponta a ponta: conversa, reunião, tarefas, entregas)${foco ? `. Foco pedido: ${foco}` : ''}.
 Peça achados reais, vindos do código lido. Consolide em Markdown: "## Resumo" (3 linhas), "## Melhorias priorizadas" (tabela: prioridade, problema, arquivo, sugestão, esforço) e "## Fazer primeiro" (as 3 melhores). Máximo de 12 achados.`,
   },
   arquiteto: {
     horas: 0, manual: true, dep: 'dep_arquitetura', pasta: 'Arquitetura', titulo: 'Plano técnico do campus',
-    tarefa: (foco) => `Planeje a implementação do campus descrita em docs/campus-especificacoes.md. Leia PRIMEIRO esse arquivo e depois o código real (src/office.js por inteiro, e src/main.js, src/style.css e server/store.js onde precisar) com listar_projeto e ler_projeto. Planeje em cima do que existe: cite arquivos, funções e constantes reais, sem inventar nada.
+    tarefa: (foco) => `Planeje a implementação do campus descrita em docs/campus-especificacoes.md. Leia PRIMEIRO esse arquivo e depois o código real (src/office.ts por inteiro, e src/main.ts, src/style.css e server/store.ts onde precisar) com listar_projeto e ler_projeto. Planeje em cima do que existe: cite arquivos, funções e constantes reais, sem inventar nada.
 Entregue em Markdown: 1) "## Diagnóstico": o que no código manda hoje no layout (constantes, grade, rotas, colisores, câmera) e o que impede o campus; 2) "## Modelo de dados": como descrever edifícios, grupos e andares por dados; 3) "## Mudanças por arquivo": função por função, o que muda e por quê; 4) "## Rota entre edifícios": o algoritmo, reaproveitando corridorPath e route; 5) "## Câmera, painel e primeira pessoa"; 6) "## Etapas": pequenas, em ordem, cada uma com critério de aceite testável e o que NÃO deve quebrar; 7) "## Riscos": e como reduzi-los; 8) "## Perguntas para o dono".${foco ? ` Foco pedido: ${foco}.` : ''}
 Antes de entregar, critique o seu próprio rascunho e corrija.`,
   },

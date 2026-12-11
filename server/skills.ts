@@ -1,11 +1,10 @@
-// @ts-check
 // Skills: procedimentos curtos (arquivos .md) que os agentes consultam para trabalhar melhor.
 // Ficam no cofre do Obsidian ("Escritório IA/Skills"), então o dono também pode ler e editar.
 // Se não houver cofre, usam a pasta data/skills.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { state, DATA_DIR, slug } from './store.js';
+import { state, DATA_DIR, slug } from './store.ts';
 
 const SEED = path.join(path.dirname(fileURLToPath(import.meta.url)), 'skills');
 

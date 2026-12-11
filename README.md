@@ -94,7 +94,7 @@ src/
   style.css
 ```
 
-Ferramentas que os agentes usam (em `server/agents.js`):
+Ferramentas que os agentes usam (em `server/agents.ts`):
 
 - `delegar_tarefa`: pede uma parte do trabalho a um colega e espera o resultado (até 3 níveis em cadeia)
 - `criar_tarefa`: no chat, cria tarefas em segundo plano

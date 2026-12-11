@@ -1,4 +1,3 @@
-// @ts-check
 // Estado da "empresa": departamentos, funcionários (agentes), tarefas e conversas.
 // Tudo fica salvo em data/empresa.json, então nada se perde ao reiniciar o PC.
 import fs from 'node:fs';
@@ -6,6 +5,7 @@ import path from 'node:path';
 import { EventEmitter } from 'node:events';
 import { randomUUID } from 'node:crypto';
 
+import type { GrupoPadrao } from './tipos.ts';
 export const DATA_DIR = path.resolve('data');
 export const ENTREGAS_DIR = path.join(DATA_DIR, 'entregas');
 const FILE = path.join(DATA_DIR, 'empresa.json');
@@ -22,9 +22,8 @@ export const RANKS = {
   agente: { label: 'Agente', icon: '🔧' },
 };
 
-// Grupos = edifícios do campus (só dados; o layout fica em src/campus.js). O Central tem andares fixos.
-/** @type {ReadonlyArray<Readonly<import('./tipos.js').GrupoPadrao>>} */
-export const GRUPOS_PADRAO = Object.freeze([
+// Grupos = edifícios do campus (só dados; o layout fica em src/campus.ts). O Central tem andares fixos.
+export const GRUPOS_PADRAO: ReadonlyArray<Readonly<GrupoPadrao>> = Object.freeze([
   Object.freeze({ id: 'central', nome: 'Central', fixo: Object.freeze(['recepcao', 'dep_diretoria', 'reuniao']) }),
   Object.freeze({ id: 'vida', nome: 'Vida e Estudos' }),
   Object.freeze({ id: 'trabalho', nome: 'Trabalho e Conhecimento' }),

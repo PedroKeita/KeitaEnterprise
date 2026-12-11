@@ -1,7 +1,7 @@
 // Testes das validações e da proteção da API. Rodar com: npm test
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { modeloValido, nomeValido, corValida, escaparRegex, guardaLocal, segundos, textoValido } from './validacao.js';
+import { modeloValido, nomeValido, corValida, escaparRegex, guardaLocal, segundos, textoValido } from './validacao.ts';
 
 test('modeloValido aceita specs simples e recusa injeção', () => {
   assert.equal(modeloValido(''), '');

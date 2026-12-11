@@ -4,9 +4,9 @@ import assert from 'node:assert/strict';
 import {
   CAMPUS, planCampus, centroDoSlot, montarMalha, dijkstra, escolherModo,
   footprintDe, passoDoCampus, slotAt, chaveAndar,
-} from './campus.js';
+} from './campus.ts';
 
-// ---------- dados de teste (iguais à estrutura padrão de server/store.js) ----------
+// ---------- dados de teste (iguais à estrutura padrão de server/store.ts) ----------
 const GRUPOS = [
   { id: 'central', nome: 'Central', fixo: ['recepcao', 'dep_diretoria', 'reuniao'] },
   { id: 'vida', nome: 'Vida e Estudos' },
@@ -31,7 +31,7 @@ const estadoPadrao = () => ({
 });
 const FP = footprintDe(8.6); // módulo de hoje: C = 8,6 e grade 3x3
 const comNovos = (estado, ...novos) => ({ ...estado, departments: [...estado.departments, ...novos] });
-const porId = (campus) => new Map(campus.buildings.map((b) => [b.id, b]));
+const porId = (campus): Map<string, any> => new Map(campus.buildings.map((b) => [b.id, b]));
 const perto = (a, b, tol = 1e-6) => Math.abs(a - b) <= tol;
 const folga = (a, b) => Math.max(b.x0 - a.x1, a.x0 - b.x1, b.z0 - a.z1, a.z0 - b.z1);
 

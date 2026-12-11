@@ -1,20 +1,39 @@
 // Interface: liga o escritório 3D ao servidor dos agentes
-import { Office, escape } from './office.js';
-import { Gravador, voz } from './voz.js';
+import { Office, escape } from './office.ts';
+import { Gravador, voz } from './voz.ts';
 
-const $ = (s, el = document) => el.querySelector(s);
+/** Busca um elemento da tela. Devolve `any` de propósito: os elementos variam (input, select, div) e já são checados em uso. */
+const $ = (s: string, el: ParentNode = document): any => el.querySelector(s);
 const COLORS = ['#3b82f6', '#10b981', '#f59e0b', '#ec4899', '#8b7cf6', '#ef4444', '#14b8a6', '#f97316', '#84cc16', '#06b6d4'];
 const RANKS = { diretora: '👑 Diretora', chefe: '⭐ Chefe', braco: '🤝 Braço direito', agente: '🔧 Agente' };
 const STATUS = { pendente: 'Pendente', em_andamento: 'Em andamento', aguardando: 'Aguardando colega', concluida: 'Concluída', erro: 'Erro', interrompida: 'Interrompida' };
 
-let state = { departments: [], rooms: [], agents: [], tasks: [], settings: {} };
-let models = { providers: { ollama: {}, gemini: {} }, options: [], brains: {} };
+/** Estado público que o servidor manda (GET /api/state e eventos SSE). */
+interface EstadoApp {
+  departments: any[];
+  rooms: any[];
+  agents: any[];
+  tasks: any[];
+  settings: Record<string, any>;
+  grupos?: any[];
+  reuniao?: any;
+}
+/** Cérebros disponíveis (GET /api/models). */
+interface Modelos {
+  providers: Record<string, any>;
+  options: any[];
+  brains: Record<string, any>;
+  cerebros?: any[];
+}
+
+let state: EstadoApp = { departments: [], rooms: [], agents: [], tasks: [], settings: {} };
+let models: Modelos = { providers: { ollama: {}, gemini: {} }, options: [], brains: {} };
 let selectedAgent = null;
 let sidebarTab = 'chat';
 let chatCache = {};
 let pendingChat = new Set();
 
-const api = async (url, opts = {}) => {
+const api = async (url: string, opts: { method?: string; body?: unknown } = {}): Promise<any> => {
   const res = await fetch('/api' + url, {
     method: opts.method || 'GET',
     headers: { 'Content-Type': 'application/json', 'X-Keita': '1' },
@@ -45,12 +64,12 @@ const office = new Office($('#scene'), {
   onLayout: (floors) => renderFloors(floors),
 });
 office.onSelectMeeting = () => abrirReuniao();
-window.__office = office;
+(window as any).__office = office;
 let painelPredio; // prédio aberto no painel (para redesenhar só quando muda)
 office.onFloorChange = (current, fp, locked, building = null) => {
   if (building !== painelPredio) return renderFloors(office.floors ?? []);
-  document.querySelectorAll('#floors [data-floor]').forEach((b) => b.classList.toggle('on', b.dataset.floor === String(current)));
-  document.querySelectorAll('#floors [data-building]').forEach((b) => b.classList.toggle('on', !current && b.dataset.building === building));
+  document.querySelectorAll<HTMLElement>('#floors [data-floor]').forEach((b) => b.classList.toggle('on', b.dataset.floor === String(current)));
+  document.querySelectorAll<HTMLElement>('#floors [data-building]').forEach((b) => b.classList.toggle('on', !current && b.dataset.building === building));
   $('#floors [data-campus]')?.classList.toggle('on', !current && !building && !fp);
   $('#floors [data-fp]').classList.toggle('on', fp);
   $('#floors [data-fp]').textContent = fp ? '🚪 Sair da 1ª pessoa' : '🚶 1ª pessoa';
@@ -77,7 +96,7 @@ function renderFloors(floors) {
   office.onFloorChange?.(office.currentFloor, office.fp.on, office.fp.controls.isLocked, cur);
 }
 $('#floors').addEventListener('click', (e) => {
-  const b = e.target.closest('button');
+  const b = (e.target as any).closest('button');
   if (!b) return;
   if (b.dataset.fp !== undefined) return office.fp.on ? office.exitFirstPerson() : office.enterFirstPerson();
   if (b.dataset.campus !== undefined) return office.fp.on ? office.exitFirstPerson() : office.focusFloor(null);
@@ -124,7 +143,7 @@ async function loadModels() {
 }
 
 const modelSelect = (current = '', name = 'model', auto = 'Automático') => {
-  const groups = {};
+  const groups: Record<string, any[]> = {};
   for (const o of models.options) (groups[o.group ?? ''] ??= []).push(o);
   const opt = (o) => `<option value="${escape(o.id)}" ${o.id === current ? 'selected' : ''}>${escape(o.id ? o.label : auto)}</option>`;
   const known = models.options.some((o) => o.id === current);
@@ -147,7 +166,7 @@ function render() {
 
 // ---------- barra superior ----------
 document.querySelector('.topbar nav').addEventListener('click', (e) => {
-  const a = e.target.closest('button')?.dataset.action;
+  const a = (e.target as any).closest('button')?.dataset.action;
   if (a === 'reuniao') abrirReuniao();
   if (a === 'equipe') equipeModal();
   if (a === 'cotas') cotasModal();
@@ -210,22 +229,22 @@ function equipeModal() {
       const q = $('input[name=q]', form);
       q.addEventListener('input', () => {
         const v = q.value.toLowerCase().trim();
-        form.querySelectorAll('tbody tr').forEach((tr) => (tr.style.display = !v || tr.dataset.busca.includes(v) ? '' : 'none'));
+        form.querySelectorAll<HTMLElement>('tbody tr').forEach((tr) => (tr.style.display = !v || tr.dataset.busca.includes(v) ? '' : 'none'));
       });
       q.addEventListener('keydown', (e) => {
         if (e.key !== 'Enter') return;
         e.preventDefault();
-        const primeiro = [...form.querySelectorAll('tbody tr')].find((tr) => tr.style.display !== 'none');
-        primeiro?.querySelector('[data-abrir]')?.click();
+        const primeiro = [...form.querySelectorAll<HTMLElement>('tbody tr')].find((tr) => tr.style.display !== 'none');
+        primeiro?.querySelector<HTMLElement>('[data-abrir]')?.click();
       });
       form.addEventListener('click', (e) => {
-        const id = e.target.closest('[data-abrir]')?.dataset.abrir;
+        const id = (e.target as any).closest('[data-abrir]')?.dataset.abrir;
         if (id) { close(); openAgent(id); }
       });
       form.addEventListener('change', async (e) => {
-        const n = e.target.name ?? '';
+        const n = (e.target as any).name ?? '';
         if (!n.startsWith('cerebro:')) return;
-        try { await trocarCerebro(n.slice(8), e.target.value); e.target.closest('td').querySelector('.sub').textContent = `agora: ${models.brains[n.slice(8)] ?? '…'}`; } catch (err) { toast(err.message, 'erro'); }
+        try { await trocarCerebro(n.slice(8), (e.target as any).value); (e.target as any).closest('td').querySelector('.sub').textContent = `agora: ${models.brains[n.slice(8)] ?? '…'}`; } catch (err) { toast(err.message, 'erro'); }
       });
     },
   });
@@ -373,8 +392,8 @@ async function enviarMensagem(id, text, falado) {
 // ---------- microfone ----------
 const mic = { on: false, busy: false, rec: null };
 function micUI(status = '') {
-  document.querySelectorAll('[data-act="mic"]').forEach((b) => { b.setAttribute('aria-pressed', mic.on); b.classList.toggle('rec', mic.on); b.classList.toggle('busy', mic.busy); });
-  document.querySelectorAll('.mic-status').forEach((st) => { st.textContent = status; });
+  document.querySelectorAll<HTMLElement>('[data-act="mic"]').forEach((b) => { b.setAttribute('aria-pressed', String(mic.on)); b.classList.toggle('rec', mic.on); b.classList.toggle('busy', mic.busy); });
+  document.querySelectorAll<HTMLElement>('.mic-status').forEach((st) => { st.textContent = status; });
 }
 async function iniciarMicrofone() {
   if (mic.on || mic.busy || (!selectedAgent && !reuniaoAberta)) return;
@@ -557,13 +576,13 @@ function renderReuniao(soft = false) {
 }
 
 $('#meeting').addEventListener('change', (e) => {
-  if (e.target.dataset.mt === 'modo') try { localStorage.setItem('reuniaoModo', e.target.value); } catch {}
+  if ((e.target as any).dataset.mt === 'modo') try { localStorage.setItem('reuniaoModo', (e.target as any).value); } catch {}
 });
 $('#meeting').addEventListener('click', async (e) => {
-  const mt = e.target.closest('[data-mt]')?.dataset.mt;
-  const act = e.target.closest('[data-act]')?.dataset.act;
+  const mt = (e.target as any).closest('[data-mt]')?.dataset.mt;
+  const act = (e.target as any).closest('[data-act]')?.dataset.act;
   if (act === 'mic') return mic.on ? pararMicrofone() : iniciarMicrofone();
-  if (act === 'voz') { voz.ligada = !voz.ligada; e.target.closest('[data-act]').textContent = voz.ligada ? '🔊' : '🔇'; return; }
+  if (act === 'voz') { voz.ligada = !voz.ligada; (e.target as any).closest('[data-act]').textContent = voz.ligada ? '🔊' : '🔇'; return; }
   if (mt === 'fechar') fecharPainelReuniao();
   if (mt === 'ver') office.goToMeeting(false);
   if (mt === 'palco') office.goToMeeting(true);
@@ -576,14 +595,14 @@ $('#meeting').addEventListener('click', async (e) => {
 });
 
 $('#sidebar').addEventListener('click', async (e) => {
-  const tab = e.target.closest('.tabs [data-tab]')?.dataset.tab;
+  const tab = (e.target as any).closest('.tabs [data-tab]')?.dataset.tab;
   if (tab) { sidebarTab = tab; renderSidebar(); return; }
-  const act = e.target.closest('[data-act]')?.dataset.act;
+  const act = (e.target as any).closest('[data-act]')?.dataset.act;
   if (act === 'mic') return mic.on ? pararMicrofone() : iniciarMicrofone();
   if (act === 'voz') {
     voz.ligada = !voz.ligada;
     if (!voz.ligada && selectedAgent) office.setSpeaking(selectedAgent, false);
-    e.target.closest('[data-act]').textContent = voz.ligada ? '🔊 Voz ligada' : '🔇 Voz desligada';
+    (e.target as any).closest('[data-act]').textContent = voz.ligada ? '🔊 Voz ligada' : '🔇 Voz desligada';
     return;
   }
   if (act === 'close') closeSidebar();
@@ -594,7 +613,7 @@ $('#sidebar').addEventListener('click', async (e) => {
     chatCache[selectedAgent] = [];
     renderMsgs();
   }
-  const task = e.target.closest('[data-task]')?.dataset.task;
+  const task = (e.target as any).closest('[data-task]')?.dataset.task;
   if (task) taskModal(task);
 });
 
@@ -650,7 +669,7 @@ function renderBoard() {
     }).join('')}</div>`;
 }
 $('#board').addEventListener('click', async (e) => {
-  const act = e.target.closest('[data-act]')?.dataset.act;
+  const act = (e.target as any).closest('[data-act]')?.dataset.act;
   if (act === 'close') $('#board').classList.add('hidden');
   if (act === 'clear-done') {
     const n = state.tasks.filter((t) => t.status === 'concluida').length;
@@ -659,12 +678,21 @@ $('#board').addEventListener('click', async (e) => {
     try { const r = await api('/tasks/clear-done', { method: 'POST' }); toast(`${r.removidas ?? n} tarefa(s) removida(s)`); } catch (err) { toast(err.message, 'erro'); }
   }
   if (act === 'new-task') newTaskModal();
-  const task = e.target.closest('[data-task]')?.dataset.task;
+  const task = (e.target as any).closest('[data-task]')?.dataset.task;
   if (task) taskModal(task);
 });
 
 // ---------- modais ----------
-function modal({ title, body, foot = '', wide = false, onSubmit, onOpen }) {
+interface OpcoesModal {
+  title: string;
+  body: string;
+  foot?: string;
+  wide?: boolean;
+  onSubmit?: (dados: FormData, action?: string) => unknown;
+  onOpen?: (form: HTMLFormElement, close: () => void) => void;
+}
+
+function modal({ title, body, foot = '', wide = false, onSubmit, onOpen }: OpcoesModal) {
   const root = $('#modal-root');
   const antes = document.activeElement;
   root.innerHTML = `<div class="modal-back"><form class="modal ${wide ? 'wide' : ''}" role="dialog" aria-modal="true" aria-labelledby="modal-titulo">
@@ -673,7 +701,7 @@ function modal({ title, body, foot = '', wide = false, onSubmit, onOpen }) {
     ${foot ? `<div class="modal-foot">${foot}</div>` : ''}
   </form></div>`;
   const back = $('.modal-back', root), form = $('form', root);
-  const close = () => { root.innerHTML = ''; if (antes?.isConnected) antes.focus?.(); };
+  const close = () => { root.innerHTML = ''; if (antes?.isConnected) (antes as HTMLElement).focus?.(); };
   // Tab fica dentro do modal
   form.addEventListener('keydown', (e) => {
     if (e.key !== 'Tab') return;
@@ -714,7 +742,7 @@ function grupoOptions(d) {
     .map((g) => `<option value="${escape(g.id)}" ${g.id === atual ? 'selected' : ''}>${escape(g.nome)}</option>`).join('');
 }
 
-function deptModal(d) {
+function deptModal(d?) {
   const color = d?.color ?? COLORS[state.departments.length % COLORS.length];
   modal({
     title: d ? `Departamento: ${escape(d.name)}` : 'Novo departamento',
@@ -732,7 +760,7 @@ function deptModal(d) {
         <label class="f">Equipe</label><div class="sub">${state.agents.filter((a) => a.departmentId === d.id).map((a) => `${RANKS[a.rank]?.split(' ')[0] ?? ''} ${escape(a.name)}`).join(', ') || 'Ninguém ainda'}</div>` : ''}`,
     foot: `${d ? '<button type="submit" value="delete" class="danger" formnovalidate style="margin-right:auto">Excluir</button><button type="submit" value="room" formnovalidate>＋ Sala</button><button type="submit" value="hire">＋ Contratar aqui</button>' : ''}<button class="primary" value="save">Salvar</button>`,
     onOpen: (form) => form.addEventListener('click', (e) => {
-      const r = e.target.closest('[data-room]')?.dataset.room;
+      const r = (e.target as any).closest('[data-room]')?.dataset.room;
       if (r) roomModal(room(r));
     }),
     onSubmit: async (f, action) => {
@@ -748,7 +776,7 @@ function deptModal(d) {
   });
 }
 
-function roomModal(r, presetDept) {
+function roomModal(r, presetDept?) {
   const dep = r?.departmentId ?? presetDept ?? state.departments[0]?.id;
   modal({
     title: r ? `Sala: ${escape(r.name)}` : `Nova sala em ${escape(dept(dep)?.name)}`,
@@ -775,7 +803,7 @@ function roomOptions(depId, current) {
     .map((r) => `<option value="${r.id}" ${r.id === current ? 'selected' : ''}>${escape(r.name)}</option>`).join('');
 }
 
-function agentModal(a, presetDept, presetRoom) {
+function agentModal(a?, presetDept?, presetRoom?) {
   if (!state.departments.length) return deptModal();
   const dep = a?.departmentId ?? presetDept ?? state.departments[0].id;
   modal({
@@ -842,7 +870,7 @@ let tarefaAberta = null; // { id, updatedAt } do detalhe aberto
 function atualizarTarefaAberta() {
   if (!tarefaAberta || !document.querySelector('#modal-root .modal[data-tarefa]')) return (tarefaAberta = null);
   const t = state.tasks.find((x) => x.id === tarefaAberta.id);
-  const ocupado = document.activeElement?.closest?.('#modal-root') && ['SELECT', 'INPUT', 'TEXTAREA'].includes(document.activeElement.tagName);
+  const ocupado = document.activeElement?.closest?.('#modal-root') && ['SELECT', 'INPUT', 'TEXTAREA'].includes((document.activeElement as HTMLElement).tagName);
   if (t && t.updatedAt !== tarefaAberta.updatedAt && !ocupado) taskModal(t.id, true);
 }
 const textoDoStatus = (t) => ({
@@ -886,15 +914,15 @@ async function taskModal(id, atualizando = false) {
       if (action === 'retry') await api(`/tasks/${id}/retry`, { method: 'POST', body: { agentId: f.get('agentId') || undefined, model: f.get('model') ?? undefined } });
     },
     onOpen: (form) => (form.dataset.tarefa = id) && form.addEventListener('click', (e) => {
-      const sub = e.target.closest('[data-task]')?.dataset.task || e.target.closest('[data-goto]')?.dataset.goto;
+      const sub = (e.target as any).closest('[data-task]')?.dataset.task || (e.target as any).closest('[data-goto]')?.dataset.goto;
       if (sub) { e.preventDefault(); taskModal(sub); }
-      const file = e.target.closest('[data-file]')?.dataset.file;
+      const file = (e.target as any).closest('[data-file]')?.dataset.file;
       if (file) entregasModal(file);
     }),
   });
 }
 
-async function entregasModal(open) {
+async function entregasModal(open?) {
   let files;
   try { files = await api('/entregas'); } catch (err) { return toast(`Não consegui listar as entregas: ${err.message}`, 'erro'); }
   modal({
@@ -908,13 +936,13 @@ async function entregasModal(open) {
       : '<p class="sub">Nenhuma entrega ainda. Quando os agentes salvarem documentos, eles aparecem aqui.</p>',
     onOpen: (form) => {
       const show = async (p) => {
-        form.querySelectorAll('[data-f]').forEach((b) => b.classList.toggle('on', b.dataset.f === p));
+        form.querySelectorAll<HTMLElement>('[data-f]').forEach((b) => b.classList.toggle('on', b.dataset.f === p));
         $('.viewer', form).innerHTML = '<div class="sub">Carregando…</div>';
         try { $('.viewer', form).innerHTML = md(await api(`/entregas/arquivo?path=${encodeURIComponent(p)}`)); } catch (err) {
           $('.viewer', form).innerHTML = `<div class="sub">Não consegui carregar (${escape(err.message)}). <button type="button" data-f="${escape(p)}">Tentar de novo</button></div>`;
         }
       };
-      form.addEventListener('click', (e) => { const p = e.target.closest('[data-f]')?.dataset.f; if (p) show(p); });
+      form.addEventListener('click', (e) => { const p = (e.target as any).closest('[data-f]')?.dataset.f; if (p) show(p); });
       if (open || files[0]) show(open || files[0].path);
     },
   });
@@ -938,7 +966,7 @@ function settingsModal() {
     foot: '<button class="primary">Salvar</button>',
     onSubmit: async (f) => { await api('/settings', { method: 'PATCH', body: Object.fromEntries(f) }); await loadModels(); },
     onOpen: (form) => form.addEventListener('click', (e) => {
-      const d = e.target.closest('[data-dep]')?.dataset.dep;
+      const d = (e.target as any).closest('[data-dep]')?.dataset.dep;
       if (d) deptModal(dept(d));
     }),
   });
@@ -972,8 +1000,8 @@ function semConexao(on, msg = '⚠️ Sem conexão com o servidor, tentando reco
 
 // prazo de 2 dias ou mais com urgência "Normal": avisa que vai para a IA local
 document.addEventListener('input', (e) => {
-  const f = e.target.form;
-  if (!f || !['prazo', 'modo'].includes(e.target.name) || !f.querySelector('[name=prazo]')) return;
+  const f = (e.target as any).form;
+  if (!f || !['prazo', 'modo'].includes((e.target as any).name) || !f.querySelector('[name=prazo]')) return;
   const prazo = f.querySelector('[name=prazo]').value, modo = f.querySelector('[name=modo]')?.value;
   const dias = prazo ? (Date.parse(`${prazo}T23:59`) - Date.now()) / 86400000 : 0;
   let dica = f.querySelector('.dica-prazo');
@@ -991,7 +1019,7 @@ function barraReuniao() {
     el.id = 'reuniao-barra';
     el.innerHTML = '📣 Reunião em andamento <button type="button" data-rb="voltar">Voltar</button> <button type="button" data-rb="encerrar" class="danger">Encerrar</button>';
     el.addEventListener('click', async (e) => {
-      const b = e.target.closest('[data-rb]')?.dataset.rb;
+      const b = (e.target as any).closest('[data-rb]')?.dataset.rb;
       if (b === 'voltar') abrirReuniao();
       if (b === 'encerrar' && confirm('Encerrar a reunião? Todo mundo volta para a sua mesa.')) {
         try { await api('/reuniao/encerrar', { method: 'POST' }); toast('Reunião encerrada.'); } catch (err) { toast(err.message, 'erro'); }
@@ -1061,8 +1089,8 @@ init().catch((e) => semConexao(true, `Não consegui falar com o servidor (${e.me
 
 // troca a IA do funcionário direto no cabeçalho do painel
 $('#sidebar').addEventListener('change', async (e) => {
-  if (e.target.name !== 'cerebro-agente' || !selectedAgent) return;
-  try { await trocarCerebro(selectedAgent, e.target.value); renderSidebar(true); } catch (err) { toast(err.message, 'erro'); }
+  if ((e.target as any).name !== 'cerebro-agente' || !selectedAgent) return;
+  try { await trocarCerebro(selectedAgent, (e.target as any).value); renderSidebar(true); } catch (err) { toast(err.message, 'erro'); }
 });
 
 // ---------- cotas: barra de uso de cada IA ----------
@@ -1094,7 +1122,7 @@ async function cotasModal() {
     onOpen: (form) => {
       const timer = setInterval(async () => {
         if (!document.body.contains(form)) return clearInterval(timer);
-        if (form.contains(document.activeElement) && document.activeElement.tagName === 'INPUT') return; // não atrapalha quem está digitando
+        if (form.contains(document.activeElement) && (document.activeElement as HTMLElement).tagName === 'INPUT') return; // não atrapalha quem está digitando
         try { $('.cotas', form).innerHTML = desenhar(await api('/cotas')); } catch { /* tenta de novo */ }
       }, 15000);
     },
