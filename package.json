@@ -9,7 +9,7 @@
     "build": "vite build",
     "start": "node --env-file-if-exists=.env server/index.ts --prod",
     "app": "electron .",
-    "test": "tsc -p . && node --test \"src/**/*.test.ts\" \"server/**/*.test.ts\"",
+    "test": "tsc -p . && node --test \"src/**/*.test.ts\" \"server/**/*.test.ts\" \"server/**/**/*.test.ts\"",
     "typecheck": "tsc -p ."
   },
   "engines": {
