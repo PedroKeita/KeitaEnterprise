@@ -112,24 +112,32 @@ export async function llmLoop(opts) {
   const tentados = agent._tentados ?? [];
   const r = await resolveModel(agent);
   const comCota = ['claude', 'copilot', 'agy'].includes(r.provider);
+  const evento = (tipo, texto, extra = {}) => { try { opts.aoEvento?.({ tipo, texto, ...extra }); } catch { /* registro não derruba a tarefa */ } };
   const trocar = () => {
     const alt = opts.web ? null : alternativa([...tentados, r.provider], !!agent._soGratis);
     if (!alt) throw new Error(msgSemCota());
+    evento('troca', `${NOMES[r.provider] ?? r.provider} sem cota: trocando para ${alt}`, { ia: alt });
     console.log(`[ia] ${agent.name}: ${NOMES[r.provider]} sem cota, usando ${alt}`);
     return llmLoop({ ...opts, agent: { ...agent, model: alt, _tentados: [...tentados, r.provider] } });
   };
   if (comCota && semCota(r.provider)) return trocar();
   // a vaga fica livre enquanto o agente usa ferramentas: um chefe esperando a subtarefa
   // (que pode usar a mesma IA) não segura a vaga, então ninguém trava esperando o outro
+  if (vagas.situacao(r.provider).emUso >= (Number(state.settings?.concorrencia?.[r.provider] ?? LIMITES_PADRAO[r.provider] ?? 0) || Infinity)) {
+    evento('espera', `Esperando vaga: ${NOMES[r.provider] ?? r.provider} já está com o máximo de tarefas ao mesmo tempo`, { ia: r.spec });
+  }
   let soltar = await vagas.ocupar(r.provider);
   if (semCota(r.provider) && comCota) { soltar(); return trocar(); } // a cota pode ter acabado enquanto esperava
   const onTool = opts.onTool && (async (nome, args) => {
     soltar();
     try { return await opts.onTool(nome, args); } finally { soltar = await vagas.ocupar(r.provider); }
   });
+  const t0 = Date.now();
+  evento('ia', `Pensando com ${r.spec}`, { ia: r.spec });
   try {
     const out = await llmLoopBruto({ ...opts, onTool }, r);
     if (comCota) marcarOk(r.provider);
+    evento('ia', `${r.spec} respondeu em ${Math.round((Date.now() - t0) / 1000)} s`, { ia: r.spec, ms: Date.now() - t0 });
     return out;
   } catch (e) {
     if (comCota && /^Limite d/.test(e.message)) { marcarLimite(r.provider, e.message); soltar(); return trocar(); }

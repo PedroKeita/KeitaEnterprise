@@ -43,8 +43,8 @@ export function createTask({ agentId, title, description, parentId = null, creat
   return task;
 }
 
-export function log(task, text) {
-  task.log.push({ at: Date.now(), text });
+export function log(task, text, extra: { tipo?: string; ia?: string; ms?: number } = {}) {
+  task.log.push({ at: Date.now(), text, ...extra });
   task.updatedAt = Date.now();
 }
 
@@ -110,7 +110,7 @@ async function qaDeCodigo(task, alterados: string[]) {
   for (const c of checagens) {
     const r = String(await verificarProjeto(c, ''));
     if (/FALH/i.test(r.split('\n')[0])) throw new Error(`QA reprovou (${c}). As mudanças continuam nos arquivos e no git; corrija ou reverta.\n${r.slice(0, 1500)}`);
-    log(task, `QA: ${r.split('\n')[0]}`);
+    log(task, `QA: ${r.split('\n')[0]}`, { tipo: 'qa' });
   }
 }
 
@@ -262,11 +262,13 @@ export async function realTask(task, agent, depth) {
       ? await delegateBatch(task, agent, depth, input.tarefas)
       : (await commonTool(agent, name, input, task)) ?? 'Ferramenta desconhecida';
     task.checkpoint = adicionarPasso(task.checkpoint, name, input, r); // salvo junto com o estado
+    log(task, `Usou ${name}`, { tipo: 'ferramenta' });
     changed();
     return r;
   };
   const modo = await baratearSeFacil(task, agent, cerebroDaTarefa(agent, task));
   const resultado = await llmLoop({
+    aoEvento: ({ tipo, texto, ia, ms }) => { log(task, texto, { tipo, ia, ms }); changed(); },
     agent: modo.ag,
     system: systemPrompt(agent, 'task'),
     effort: modo.effort, // esforço alto só na revisão final

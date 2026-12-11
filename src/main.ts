@@ -4,6 +4,7 @@ import { Gravador, voz } from './voz.ts';
 import { $, COLORS, RANKS, STATUS, api, ago, toast, md } from './ui/util.ts';
 import { modal } from './ui/modal.ts';
 import { cotasModal } from './ui/cotas.ts';
+import { linhaDoTempoHtml } from './ui/linhaDoTempo.ts';
 
 /** Estado público que o servidor manda (GET /api/state e eventos SSE). */
 interface EstadoApp {
@@ -844,7 +845,7 @@ async function taskModal(id, atualizando = false) {
         <div style="flex:1">${modelSelect(t.model ?? '', 'model', 'IA: automática')}</div></div>` : ''}
       <div class="sub">🧠 ${t.model ? `IA escolhida: ${escape(t.model)}` : 'IA automática'}${t.modo && t.modo !== 'normal' ? ` · ${t.modo === 'urgente' ? '⚡ urgente' : '🐢 com prazo'}` : ''}${t.prazo ? ` · prazo ${new Date(t.prazo).toLocaleDateString('pt-BR')}` : ''}</div>
       <h3 style="font-size:14px">Linha do tempo</h3>
-      <div class="log">${t.log.map((l) => `<div>${new Date(l.at).toLocaleTimeString('pt-BR')} — ${escape(l.text)}</div>`).join('')}</div>`,
+      <div class="log">${linhaDoTempoHtml(t.log)}</div>`,
     foot: `<button type="submit" value="delete" class="danger" style="margin-right:auto">Excluir</button>
       ${['erro', 'interrompida'].includes(t.status) ? '<button type="submit" value="retry">Tentar de novo</button>' : ''}
       <button type="submit" value="ok" class="primary">Fechar</button>`,

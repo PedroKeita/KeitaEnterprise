@@ -252,3 +252,16 @@ button.badge { border: 0; cursor: pointer; font: inherit; font-size: 11px; }
 .dica-prazo { color: #b45309; margin-top: 4px; }
 #reuniao-barra button { background: #fff; color: #312e81; border: 0; border-radius: 8px; padding: 4px 10px; cursor: pointer; }
 #reuniao-barra button.danger { background: #fee2e2; color: #991b1b; }
+
+/* ---- linha do tempo da tarefa ---- */
+.tl-resumo { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.tl { list-style: none; margin: 0; padding: 0 0 0 14px; border-left: 2px solid var(--line); }
+.tl-item { position: relative; display: flex; flex-wrap: wrap; gap: 6px; align-items: baseline; padding: 3px 0; font-size: 13px; }
+.tl-item::before { content: ''; position: absolute; left: -20px; top: 9px; width: 10px; height: 10px; border-radius: 50%; background: #9ca3af; }
+.tl-hora { color: #4b5563; font-variant-numeric: tabular-nums; }
+.tl-tipo { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: #374151; }
+.tl-ia::before { background: #4f46e5; }
+.tl-troca::before { background: #b45309; }
+.tl-espera::before { background: #6b7280; }
+.tl-ferramenta::before { background: #0f766e; }
+.tl-qa::before { background: #047857; }
