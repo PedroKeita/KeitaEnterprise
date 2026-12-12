@@ -308,6 +308,8 @@ api.get('/rotinas', (req, res) => res.json(rotinasInfo()));
 api.post('/rotinas/:chave', wrap((req, res) => res.json(rodarRotina(req.params.chave, String(req.body?.foco ?? '').slice(0, 200)))));
 api.post('/radar/atualizar', wrap((req, res) => res.json(atualizarRadar(String(req.body?.foco ?? '').slice(0, 200)))));
 
+// rota que não existe: JSON claro (antes caía na página e a tela quebrava com erro estranho)
+api.use((req, res) => res.status(404).json({ error: 'Essa função não existe neste servidor; reinicie o app para carregar a versão nova' }));
 app.use('/api', api);
 
 // Interface 3D

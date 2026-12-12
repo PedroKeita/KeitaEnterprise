@@ -105,7 +105,7 @@ function medirJanelas(id) {
       const inicio = realValido && real.volta ? real.volta - dur : mesUTC ?? (Number.isFinite(maisAntigo) ? maisAntigo : Date.now());
       const acabaEm = previsaoDeFim({ pct, inicio, volta });
       return { tipo, nome, dur, acabaEm, pct: pct == null ? null : Math.min(100, pct), fonte, pedidos: pedidos.length, tokens: pedidos.reduce((s, x) => s + x.k, 0),
-        volta, limite, desde };
+        volta, limite, desde, atualizado: realValido ? real.em ?? null : null };
   });
 }
 

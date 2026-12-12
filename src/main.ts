@@ -150,7 +150,12 @@ async function atualizarMedidores() {
     $('#medidores').innerHTML = cotas.filter((c) => c.instalado).map((c) => {
       const j = c.janelas[0] ?? {};
       const pct = c.estado === 'sem_cota' ? 100 : j.pct;
-      return `<span class="medidor"><span class="medidor-rot"><b>${escape(c.nome)}</b><span>${pct == null ? '—' : `${pct}%`}</span></span>`
+      // Claude: mostra também a semana; e há quanto tempo o número veio (só atualiza quando o app usa o Claude)
+      const sem = c.id === 'claude' ? c.janelas[1]?.pct : null;
+      const idade = j.atualizado ? Math.round((Date.now() - j.atualizado) / 60000) : null;
+      const dica = `${c.nome}: ${c.janelas.map((x) => `${x.nome} ${x.pct ?? '—'}%`).join(' · ')}${idade != null ? ` · atualizado há ${idade} min (só atualiza quando o app usa essa IA)` : ''}`;
+      const valor = pct == null ? '—' : `${pct}%${sem != null ? ` · sem ${sem}%` : ''}${idade != null && idade > 30 ? ' ·?' : ''}`;
+      return `<span class="medidor" title="${escape(dica)}"><span class="medidor-rot"><b>${escape(c.nome)}</b><span>${valor}</span></span>`
         + `<span class="medidor-barra"><span style="width:${pct ?? 0}%;background:${cor(pct ?? 0)}"></span></span></span>`;
     }).join('');
   } catch { /* sem conexão: mantém o último */ }
