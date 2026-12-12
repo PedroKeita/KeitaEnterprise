@@ -65,8 +65,13 @@ def build() -> None:
 
 
 def subir() -> None:
+    global LOG
     os.makedirs(os.path.dirname(LOG), exist_ok=True)
-    log = open(LOG, "w", encoding="utf-8")
+    try:
+        log = open(LOG, "w", encoding="utf-8")
+    except PermissionError:  # um processo antigo (npm/cmd) ainda segura o arquivo: usa outro
+        LOG = os.path.join(RAIZ, "logs", f"servidor-{int(time.time())}.log")
+        log = open(LOG, "w", encoding="utf-8")
     opcoes = {"cwd": RAIZ, "stdout": log, "stderr": subprocess.STDOUT, "stdin": subprocess.DEVNULL}
     if WIN:
         # sem janela e fora deste processo: o servidor continua depois que o script termina
@@ -101,7 +106,7 @@ def main() -> None:
     subir()
     t0 = time.time()
     if esperar(p):
-        print(f"servidor no ar em http://localhost:{p} ({time.time() - t0:.0f} s)")
+        print(f"servidor no ar em http://localhost:{p} ({time.time() - t0:.0f} s) · log: {os.path.relpath(LOG, RAIZ)}")
         return
     print(f"o servidor não respondeu em {ESPERA_MAX_S} s. Fim do log:")
     if os.path.exists(LOG):
