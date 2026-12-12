@@ -88,7 +88,8 @@ api.get('/events', (req, res) => {
 
 // Configurações
 api.patch('/settings', wrap((req, res) => {
-  const { ownerName, context, defaultModel, obsidianVault } = req.body ?? {};
+  const { ownerName, context, defaultModel, obsidianVault, companyName } = req.body ?? {};
+  if (companyName !== undefined) state.settings.companyName = isValidName(companyName, 'Nome da empresa', 40);
   if (obsidianVault !== undefined) state.settings.obsidianVault = String(obsidianVault).trim();
   if (defaultModel !== undefined) state.settings.defaultModel = validModel(defaultModel);
   if (ownerName !== undefined) state.settings.ownerName = String(ownerName).trim() || 'Chefe';

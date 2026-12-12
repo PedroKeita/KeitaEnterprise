@@ -90,6 +90,8 @@ function createWindow(hidden) {
     webPreferences: { contextIsolation: true, sandbox: true },
   });
   win.removeMenu();
+  // o título da página é o nome da empresa: a bandeja acompanha
+  win.on('page-title-updated', (_e, title) => tray?.setToolTip(title));
   win.maximize();
   if (hidden) win.hide();
   win.loadURL(LOADING_HTML);

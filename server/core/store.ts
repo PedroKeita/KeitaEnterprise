@@ -128,6 +128,7 @@ function defaultState() {
     version: 6,
     settings: {
       ownerName: 'Chefe',
+      companyName: installerCompanyName() ?? 'Keita Enterprise',
       context:
         'Conte aqui quem você é: onde trabalha ou estuda, seus projetos e o que quer que a empresa faça por você. ' +
         'Esta "empresa" existe para me ajudar a organizar e executar tudo isso.',
@@ -138,6 +139,16 @@ function defaultState() {
     tasks: [],
     chats: {},
   };
+}
+
+/** Nome que a pessoa digitou no instalador (arquivo UTF-16 gravado pelo NSIS). */
+export function installerCompanyName(dir = DATA_DIR): string | null {
+  try {
+    const raw = fs.readFileSync(path.join(dir, 'company-name.txt'));
+    const txt = raw[0] === 0xff && raw[1] === 0xfe ? raw.subarray(2).toString('utf16le') : raw.toString('utf8');
+    const name = txt.replace(/[\r\n]+/g, ' ').trim().slice(0, 40);
+    return name || null;
+  } catch { return null; }
 }
 
 function load() {
@@ -157,6 +168,8 @@ function load() {
       console.log('📦 Escritório atualizado para a estrutura com salas e níveis');
     }
     s.rooms ??= [];
+    // nome da empresa escolhido no instalador (só na primeira vez; depois vale o das configurações)
+    if (!s.settings.companyName) s.settings.companyName = installerCompanyName() ?? 'Keita Enterprise';
     // adiciona departamentos, salas e funcionários novos da estrutura padrão (sem mexer no que já existe)
     if ((s.version ?? 1) < 5) {
     s.version = 5;

@@ -174,7 +174,15 @@ $('#fila').addEventListener('click', (e) => {
   if (id) taskModal(id);
 });
 
+/** Nome da empresa (escolhido no instalador ou nas configurações) no topo e no título da janela. */
+function applyCompanyName() {
+  const name = state.settings?.companyName || 'Keita Enterprise';
+  if ($('#brand-name').textContent !== name) $('#brand-name').textContent = name;
+  if (document.title !== name) document.title = name;
+}
+
 function render() {
+  applyCompanyName();
   office.setState(state);
   renderQueue();
   const active = state.tasks.filter((t) => ['pendente', 'em_andamento', 'aguardando'].includes(t.status)).length;
@@ -935,6 +943,7 @@ function settingsModal() {
   modal({
     title: 'Configurações da empresa',
     body: `
+      <label class="f">Nome da empresa</label><input name="companyName" maxlength="40" value="${escape(state.settings.companyName ?? '')}">
       <label class="f">Como os agentes devem te chamar?</label><input name="ownerName" value="${escape(state.settings.ownerName)}">
       <label class="f">Contexto sobre você (todos os agentes leem isso)</label>
       <textarea name="context" style="min-height:120px">${escape(state.settings.context)}</textarea>
