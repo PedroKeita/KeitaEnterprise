@@ -3,11 +3,11 @@ import express from 'express';
 import path from 'node:path';
 import fs from 'node:fs';
 import { spawn } from 'node:child_process';
-import { state, changed, bus, publicState, id, findAgent, findDept, findRoom, RANKS } from './store.ts';
-import { chat, createTask, runTask, listDeliverables, readDeliverable, iniciarReuniao, encerrarReuniao, falarNaReuniao, atualizarRadar, radarInfo, rodarRotina, rotinasInfo, iniciarRotinas } from './agents.ts';
-import { mudancasDeAgentes, reverterMudanca, escritoresCodigo } from './codigo.ts';
-import { modeloValido, segundos, nomeValido, corValida, textoValido, guardaLocal, lerPrazo, modoComPrazo } from './validacao.ts';
-import { providers, refreshProviders, modelOptions, resolveModel, transcribe, testarCerebro, statusCerebros, cotas, amostrasUso } from './providers.ts';
+import { state, changed, bus, publicState, id, findAgent, findDept, findRoom, RANKS } from './core/store.ts';
+import { chat, createTask, runTask, listDeliverables, readDeliverable, iniciarReuniao, encerrarReuniao, falarNaReuniao, atualizarRadar, radarInfo, rodarRotina, rotinasInfo, iniciarRotinas } from './team/agents.ts';
+import { mudancasDeAgentes, reverterMudanca, escritoresCodigo } from './code/writer.ts';
+import { modeloValido, segundos, nomeValido, corValida, textoValido, guardaLocal, lerPrazo, modoComPrazo } from './core/validation.ts';
+import { providers, refreshProviders, modelOptions, resolveModel, transcribe, testarCerebro, statusCerebros, cotas, amostrasUso } from './ai/providers.ts';
 
 const PORT = Number(process.env.PORT) || 5173;
 const PROD = process.argv.includes('--prod');
@@ -15,8 +15,8 @@ const COLORS = ['#3b82f6', '#10b981', '#f59e0b', '#ec4899', '#8b7cf6', '#ef4444'
 
 const app = express();
 app.use(express.json({ limit: '2mb' }));
-import { iniciarUsoClaude } from './cerebros/usoClaude.ts';
-import { estadoConexoes, salvarChaveApi, removerChaveApi, salvarChaveGemini, removerChaveGemini, baixarModelo, abrirTerminal, escreverTerminal, redimensionarTerminal, fecharTerminal, ouvirTerminal } from './conexoes.ts';
+import { iniciarUsoClaude } from './ai/claudeUsage.ts';
+import { estadoConexoes, salvarChaveApi, removerChaveApi, salvarChaveGemini, removerChaveGemini, baixarModelo, abrirTerminal, escreverTerminal, redimensionarTerminal, fecharTerminal, ouvirTerminal } from './core/connections.ts';
 
 const api = express.Router();
 // QA: só a tela do próprio app pode chamar a API (bloqueia sites externos e DNS rebinding)
@@ -247,7 +247,7 @@ api.delete('/agents/:id/chat', (req, res) => { delete state.chats[req.params.id]
 
 // Reinicia o servidor (usado depois de atualizar os arquivos). Só no Windows, pelo mesmo lançador da inicialização.
 api.post('/admin/reiniciar', (req, res) => {
-  const vbs = path.resolve('scripts', 'iniciar-escondido.vbs');
+  const vbs = path.resolve('scripts', 'start-hidden.vbs');
   if (process.platform !== 'win32' || !fs.existsSync(vbs)) return res.status(400).json({ error: 'Reinício automático só funciona no Windows' });
   res.json({ ok: true });
   // ping espera ~3 s (timeout não funciona sem janela); argumentos literais para o cmd entender as aspas

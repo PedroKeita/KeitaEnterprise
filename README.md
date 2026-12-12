@@ -16,37 +16,28 @@ Tudo isso é editável: crie departamentos, contrate ou demita funcionários e m
 
 ## Instalação (Windows)
 
-1. Tenha o **Node.js LTS** (https://nodejs.org) e o **Ollama** (https://ollama.com) instalados, com pelo menos um modelo baixado (ex.: `ollama pull qwen3:8b`).
-2. Dê dois cliques em **`instalar.bat`**. Ele:
-   - instala as dependências e prepara a interface;
-   - cria o arquivo `.env`;
-   - coloca o escritório para **iniciar junto com o Windows** (atalho na pasta Inicializar);
-   - já abre o escritório em http://localhost:5173.
-3. (Opcional) Para a Diretoria usar o **Gemini**, crie uma chave grátis em https://aistudio.google.com/apikey, cole em `GEMINI_API_KEY=` no `.env` e rode **`reiniciar.bat`**.
+> Em breve: um instalador `.exe` na página de **Releases**. Por enquanto, pelo código:
+
+1. Tenha o **Node.js 24** (https://nodejs.org) e o **Git**.
+2. No terminal:
+   ```bash
+   git clone https://github.com/PedroKeita/KeitaEnterprise.git
+   cd KeitaEnterprise
+   npm install
+   npm run build
+   npm run app      # abre o aplicativo (o servidor sobe junto)
+   ```
+3. No app, abra **Conexões** (menu lateral) e conecte pelo menos uma IA.
 
 ## Cérebros dos funcionários
 
-Cada funcionário pode usar uma IA diferente (botão ✏️ no painel dele → *Cérebro*):
+Tudo é conectado pela tela **Conexões**, com as suas próprias contas:
 
-- **💻 Local (Ollama):** roda no seu PC, grátis e sem internet. Qualquer modelo que você baixar com `ollama pull` aparece na lista.
-- **✨ Gemini:** mais inteligente, usa a internet e o limite gratuito da sua chave.
-- **🟠 Claude Pro:** usa o seu plano Claude Pro pelo Claude Code (sem chave de API). Rode **`instalar-claude.bat`** uma vez para instalar e fazer login. O uso conta no limite do seu plano (o mesmo do claude.ai), então prefira usá-lo só em quem coordena, como a Isadora.
-- **🎭 Simulação:** respostas de exemplo, sem IA.
-- **Automático (padrão):** a Diretoria usa o Claude Pro (se instalado) ou o Gemini (se houver chave), e o resto usa o modelo local. Dá pra mudar o padrão em ⚙️.
-
-O topo da tela mostra se o Ollama e o Gemini estão disponíveis.
-
-### Scripts
-
-| Arquivo | O que faz |
-|---|---|
-| `instalar.bat` | Instala, configura a inicialização automática e abre |
-| `instalar-claude.bat` | Instala o Claude Code e faz login no seu plano Pro |
-| `reiniciar.bat` | Reinicia o servidor (use depois de mexer no `.env`) |
-| `parar.bat` | Para o servidor |
-| `remover-da-inicializacao.bat` | Tira da inicialização do Windows |
-
-Para iniciar no boot **sem** abrir o navegador, edite o atalho `Escritorio IA` na pasta Inicializar (`Win + R` → `shell:startup`) e acrescente ` /semnavegador` no final do campo Destino.
+- **Local e grátis:** Ollama e LM Studio, rodando no seu PC.
+- **Por chave de API:** Gemini, OpenAI, OpenRouter, Groq, DeepSeek e Mistral. A chave é testada antes de salvar e fica só no `.env` do seu PC.
+- **Por assinatura:** Claude, GitHub Copilot e Antigravity. O login é feito num terminal embutido, sem chave de API.
+- **Simulação:** respostas de exemplo, sem IA.
+- **Automático (padrão):** cada nível da hierarquia usa a melhor IA disponível, com plano B quando a cota acaba.
 
 ## Hierarquia
 
@@ -83,18 +74,24 @@ npm run dev      # servidor + interface com recarregamento automático
 Estrutura:
 
 ```
+electron/          casca do aplicativo de PC (janela, bandeja, ícones)
 server/
-  index.js    API REST + eventos ao vivo (SSE) + serve a interface
-  agents.js   agentes: prompts, ferramentas, delegação, modo simulação
-  providers.js cérebros: Ollama (local), Gemini e Claude Pro (via Claude Code)
-  store.js    estado salvo em data/empresa.json
+  index.ts         API e eventos ao vivo (SSE)
+  core/            estado salvo, tipos, validação, checkpoint, conexões
+  ai/              cérebros: provedores, Claude, CLIs, APIs, cotas e vagas
+  team/            agentes, hierarquia, ferramentas, reunião, rotinas, skills
+  code/            escrita de código pelos agentes (travas e commits)
+  skills/          skills iniciais (Markdown)
 src/
-  office.js   escritório 3D (Three.js): salas, mesas, bonecos, caminhos e animações
-  main.js     interface: painel do agente, chat, quadro de tarefas, modais
-  style.css
+  main.ts          interface principal
+  scene/           campus e escritório 3D (Three.js)
+  ui/              telas: conexões, cotas, linha do tempo, modal
+  voice.ts         microfone e voz
+scripts/           restart.py, push-github.bat, atalhos e início escondido
+docs/              especificações e plano de distribuição
 ```
 
-Ferramentas que os agentes usam (em `server/agents.ts`):
+Ferramentas que os agentes usam (em `server/team/tools.ts`):
 
 - `delegar_tarefa`: pede uma parte do trabalho a um colega e espera o resultado (até 3 níveis em cadeia)
 - `criar_tarefa`: no chat, cria tarefas em segundo plano

@@ -1,11 +1,11 @@
 // Interface: liga o escritório 3D ao servidor dos agentes
-import { Office, escape } from './office.ts';
-import { Gravador, voz } from './voz.ts';
+import { Office, escape } from './scene/office.ts';
+import { Gravador, voz } from './voice.ts';
 import { $, COLORS, RANKS, STATUS, api, ago, toast, md } from './ui/util.ts';
 import { modal } from './ui/modal.ts';
-import { cotasModal } from './ui/cotas.ts';
-import { conexoesModal } from './ui/conexoes.ts';
-import { linhaDoTempoHtml } from './ui/linhaDoTempo.ts';
+import { cotasModal } from './ui/quotas.ts';
+import { conexoesModal } from './ui/connections.ts';
+import { linhaDoTempoHtml } from './ui/timeline.ts';
 
 /** Estado público que o servidor manda (GET /api/state e eventos SSE). */
 interface EstadoApp {

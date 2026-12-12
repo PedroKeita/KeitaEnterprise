@@ -1,5 +1,5 @@
 // Utilidades da interface: busca de elementos, chamada à API, avisos, datas e markdown.
-import { escape } from '../office.ts';
+import { escape } from '../scene/office.ts';
 
 export const $ = (s: string, el: ParentNode = document): any => el.querySelector(s);
 export const COLORS = ['#3b82f6', '#10b981', '#f59e0b', '#ec4899', '#8b7cf6', '#ef4444', '#14b8a6', '#f97316', '#84cc16', '#06b6d4'];
