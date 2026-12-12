@@ -15,6 +15,8 @@ const COLORS = ['#3b82f6', '#10b981', '#f59e0b', '#ec4899', '#8b7cf6', '#ef4444'
 
 const app = express();
 app.use(express.json({ limit: '2mb' }));
+import { estadoConexoes, salvarChaveGemini, removerChaveGemini, baixarModelo, abrirTerminal, escreverTerminal, redimensionarTerminal, fecharTerminal, ouvirTerminal } from './conexoes.ts';
+
 const api = express.Router();
 // QA: só a tela do próprio app pode chamar a API (bloqueia sites externos e DNS rebinding)
 api.use(guardaLocal(PORT));
@@ -34,6 +36,23 @@ api.post('/codigo/reverter', async (req, res) => {
 });
 api.post('/cerebro/testar', async (req, res) => {
   try { res.json(await testarCerebro(modeloValido(req.body?.spec))); } catch (e) { res.status(400).json({ ok: false, erro: e.message }); }
+});
+// Conexões: chave do Gemini, Ollama e terminal de login das assinaturas
+api.get('/conexoes', async (req, res) => { await refreshProviders(); res.json(estadoConexoes()); });
+api.put('/conexoes/gemini', wrap(async (req, res) => { const r = await salvarChaveGemini(req.body?.chave); await refreshProviders(); res.json(r); }));
+api.delete('/conexoes/gemini', (req, res) => res.json(removerChaveGemini()));
+api.post('/conexoes/ollama/baixar', wrap((req, res) => res.json(baixarModelo(req.body?.modelo))));
+api.post('/terminal', wrap(async (req, res) => res.json(await abrirTerminal(req.body?.provedor, req.body?.cols, req.body?.rows))));
+api.post('/terminal/:id/entrada', wrap((req, res) => { escreverTerminal(req.params.id, req.body?.dados); res.json({ ok: true }); }));
+api.post('/terminal/:id/tamanho', wrap((req, res) => { redimensionarTerminal(req.params.id, req.body?.cols, req.body?.rows); res.json({ ok: true }); }));
+api.delete('/terminal/:id', (req, res) => { fecharTerminal(req.params.id); res.json({ ok: true }); });
+api.get('/terminal/:id/saida', (req, res) => {
+  let parar = () => {};
+  try {
+    res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' });
+    parar = ouvirTerminal(req.params.id, (t) => res.write(`data: ${JSON.stringify(t)}\n\n`));
+  } catch (e) { res.end(`event: erro\ndata: ${JSON.stringify(e.message)}\n\n`); }
+  req.on('close', () => parar());
 });
 api.get('/cotas', (req, res) => res.json({ cotas: cotas(), orcamentos: state.settings.orcamentos ?? {} }));
 api.get('/cotas/amostras', (req, res) => res.json(amostrasUso()));

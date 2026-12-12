@@ -4,6 +4,7 @@ import { Gravador, voz } from './voz.ts';
 import { $, COLORS, RANKS, STATUS, api, ago, toast, md } from './ui/util.ts';
 import { modal } from './ui/modal.ts';
 import { cotasModal } from './ui/cotas.ts';
+import { conexoesModal } from './ui/conexoes.ts';
 import { linhaDoTempoHtml } from './ui/linhaDoTempo.ts';
 
 /** Estado público que o servidor manda (GET /api/state e eventos SSE). */
@@ -189,6 +190,7 @@ function acaoDoMenu(e) {
   if (a === 'reuniao') abrirReuniao();
   if (a === 'equipe') equipeModal();
   if (a === 'cotas') cotasModal();
+  if (a === 'conexoes') conexoesModal().catch((e) => toast(e.message, 'erro'));
   if (a === 'radar') {
     api('/rotinas/radar', { method: 'POST', body: {} })
       .then((r) => toast(r.ok ? 'Pesquisa começou: acompanhe em Tarefas' : r.motivo, r.ok ? 'ok' : 'erro'))

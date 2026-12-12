@@ -8,7 +8,7 @@ import type { RespostaJson, Saida, SaudeProvedor, UsoCerebros } from '../tipos.t
 
 
 export const OLLAMA_URL = (process.env.OLLAMA_URL || 'http://127.0.0.1:11434').replace(/\/$/, '');
-export const GEMINI_KEY = process.env.GEMINI_API_KEY || '';
+export let GEMINI_KEY = process.env.GEMINI_API_KEY || '';
 export const GEMINI_URL = 'https://generativelanguage.googleapis.com/v1beta/openai';
 export const GEMINI_DEFAULT = process.env.GEMINI_MODEL || 'gemini-3.7-flash';
 // o braço direito usa um Gemini mais leve e rápido (pode trocar no .env)
@@ -135,3 +135,10 @@ export async function postJson(url, headers, body, { timeout = 60000, tentativas
 }
 
 /** Transcreve um áudio curto (fala do dono pelo microfone) usando o Gemini. */
+
+/** Troca a chave do Gemini sem reiniciar (tela Conexões). Os imports de GEMINI_KEY veem o valor novo. */
+export function definirChaveGemini(chave: string) {
+  GEMINI_KEY = chave;
+  process.env.GEMINI_API_KEY = chave;
+  providers.gemini = { configured: !!chave, models: [] };
+}
