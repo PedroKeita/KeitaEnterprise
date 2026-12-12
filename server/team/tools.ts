@@ -4,7 +4,7 @@ import path from 'node:path';
 import {
   state, changed, emit, id, findAgent, findDept, findRoom, slug, DELIVERABLES_DIR, RANKS,
 } from '../core/store.ts';
-import { resolveModel, llmLoop, providers, GEMINI_BRACO } from '../ai/providers.ts';
+import { resolveModel, llmLoop, providers, GEMINI_RIGHT_HAND } from '../ai/providers.ts';
 import { seedSkills, readSkill, writeSkill, skillsSummary } from './skills.ts';
 import { listProject, readProject, searchProject, projectRoots } from '../code/projects.ts';
 import { escapeRegex } from '../core/validation.ts';

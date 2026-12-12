@@ -4,7 +4,7 @@ import path from 'node:path';
 import {
   state, changed, emit, id, findAgent, findDept, findRoom, slug, DELIVERABLES_DIR, RANKS,
 } from '../core/store.ts';
-import { resolveModel, llmLoop, providers, GEMINI_BRACO } from '../ai/providers.ts';
+import { resolveModel, llmLoop, providers, GEMINI_RIGHT_HAND } from '../ai/providers.ts';
 import { seedSkills, readSkill, writeSkill, skillsSummary } from './skills.ts';
 import { listProject, readProject, searchProject, projectRoots } from '../code/projects.ts';
 import { escapeRegex } from '../core/validation.ts';
@@ -86,7 +86,7 @@ Delegue em UM lote: Inês pesquisa IA (modelos, agentes, ferramentas, pesquisas,
 Peça a cada um de 3 a 5 itens dos últimos 30 dias, cada um com data, fonte (veículo e link) e uma frase sobre o que muda na prática. Rejeite item sem data ou sem fonte.
 Entregue em Markdown, nesta ordem:
 1. "## Radar de IA" e "## Radar de tecnologia": tópicos curtos com data e fonte.
-2. "## Específico para você": o que se relaciona com Empresa X, Universidade X, estudos (idiomas, programação) e os projetos do dono.
+2. "## Específico para você": o que se relaciona com o trabalho, os estudos e os projetos do dono (veja o contexto da empresa).
 3. "## O que eu indico": de 3 a 5 recomendações CONCRETAS, cada uma com: o que fazer (estudar, testar, adotar ou ignorar), por quê e quanto tempo leva.
 Se a pesquisa falhar e não houver itens verificados, responda SOMENTE "FALHOU: " e o motivo. Contexto do dono: ${state.settings.context}`,
     salvarRadar: true,

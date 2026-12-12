@@ -3,10 +3,12 @@
 // Se não houver cofre, usam a pasta data/skills.
 import fs from 'node:fs';
 import path from 'node:path';
+import { PACKAGED, APP_DIR } from '../core/paths.ts';
 import { fileURLToPath } from 'node:url';
 import { state, DATA_DIR, slug } from '../core/store.ts';
 
-const SEED = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'skills');
+// instalado, as skills iniciais vêm junto com a tela (resources/skills); em desenvolvimento, de server/skills
+const SEED = PACKAGED ? path.join(APP_DIR, 'skills') : path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'skills');
 
 export function skillsDir() {
   const v = state.settings.obsidianVault;

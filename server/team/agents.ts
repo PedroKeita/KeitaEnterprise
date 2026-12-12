@@ -11,7 +11,7 @@ import path from 'node:path';
 import {
   state, changed, emit, id, findAgent, findDept, findRoom, slug, DELIVERABLES_DIR, RANKS,
 } from '../core/store.ts';
-import { resolveModel, llmLoop, providers, GEMINI_BRACO } from '../ai/providers.ts';
+import { resolveModel, llmLoop, providers, GEMINI_RIGHT_HAND } from '../ai/providers.ts';
 import { seedSkills, readSkill, writeSkill, skillsSummary } from './skills.ts';
 import { listProject, readProject, searchProject, projectRoots } from '../code/projects.ts';
 import { escapeRegex } from '../core/validation.ts';
@@ -70,7 +70,7 @@ export function taskBrain(agent, task) {
   if (task.modo === 'urgente') return { ag: providers.claude.available ? { ...agent, model: 'claude:sonnet' } : agent, effort: 'low', refletir: false };
   if (task.modo === 'prazo') { // com prazo é sem custo para todos, inclusive a Pesquisa (fica sem busca na internet)
     const local = providers.ollama.models.length ? `ollama:${process.env.OLLAMA_MODEL || providers.ollama.models[0].id}` : null;
-    const freeTier = local ?? (process.env.GEMINI_API_KEY ? `gemini:${GEMINI_BRACO}` : null);
+    const freeTier = local ?? (process.env.GEMINI_API_KEY ? `gemini:${GEMINI_RIGHT_HAND}` : null);
     if (freeTier) return { ag: { ...agent, model: freeTier, _soGratis: true }, effort: 'low', refletir: true, semWeb: research };
   }
   return { ag: agent, effort: ['diretora', 'chefe'].includes(rankOf(agent)) ? 'medium' : 'low', refletir: true };
@@ -397,7 +397,7 @@ export async function mockChat(agent, text) {
 }
 
 // O resto do app importa de agents.ts; as partes moram nesta pasta (server/team/).
-export { subordinates, actionablesOf as acionaveis } from './hierarchy.ts';
+export { subordinates, actionablesOf } from './hierarchy.ts';
 export { saveDeliverable, listDeliverables, readDeliverable, searchDocs, readDoc } from './documents.ts';
-export { beginMeeting as iniciarReuniao, closeMeeting as encerrarReuniao, speakInMeeting as falarNaReuniao } from './meeting.ts';
-export { radarInfo, runRoutine as rodarRotina, refreshRadar as atualizarRadar, routinesInfo as rotinasInfo, startRoutines as iniciarRotinas } from './routines.ts';
+export { beginMeeting, closeMeeting, speakInMeeting } from './meeting.ts';
+export { radarInfo, runRoutine, refreshRadar, routinesInfo, startRoutines } from './routines.ts';

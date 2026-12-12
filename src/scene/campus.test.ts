@@ -18,10 +18,10 @@ const defaultAppState = () => ({
   grupos: GROUPS.map((g) => ({ ...g })),
   departments: [
     d('diretoria', 'Diretoria', 'central'),
-    d('faculdade', 'Universidade X', 'vida'),
+    d('faculdade', 'Faculdade', 'vida'),
     d('estudos', 'Estudos', 'vida'),
     d('projetos', 'Projetos Pessoais', 'vida'),
-    d('empresa', 'Empresa X', 'trabalho'),
+    d('empresa', 'Trabalho', 'trabalho'),
     d('docs', 'Documentação', 'trabalho'),
     d('ux', 'UX / Design', 'qualidade'),
     d('qa', 'QA / Qualidade', 'qualidade'),

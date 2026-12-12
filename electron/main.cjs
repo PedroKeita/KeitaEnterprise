@@ -1,21 +1,31 @@
 // Keita Enterprise como aplicativo do PC (Electron).
 // O servidor continua rodando em segundo plano (os funcionários trabalham mesmo com a janela fechada);
 // este app só abre a janela, o ícone na bandeja e liga o servidor se ele estiver parado.
-const { app, BrowserWindow, Tray, Menu, shell, nativeImage, Notification } = require('electron');
+const { app, BrowserWindow, Tray, Menu, shell, nativeImage, Notification, utilityProcess } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
 const http = require('node:http');
 const { spawn } = require('node:child_process');
 
 const ROOT = path.resolve(__dirname, '..');
+// Instalado: o servidor vem junto (resources/server) e roda dentro do próprio Electron, sem Node instalado.
+// Os dados de cada pessoa ficam em %APPDATA%\Keita Enterprise, separados do programa.
+// KEITA_FORCE_PACKAGED/KEITA_RESOURCES servem para testar esse modo sem gerar o instalador.
+if (process.env.KEITA_USER_DATA) app.setPath('userData', process.env.KEITA_USER_DATA); // testes: perfil separado
+const PACKAGED = app.isPackaged || process.env.KEITA_FORCE_PACKAGED === '1';
+const RESOURCES = process.env.KEITA_RESOURCES || process.resourcesPath;
+const DATA_DIR = PACKAGED ? (process.env.KEITA_DATA_DIR || app.getPath('userData')) : path.join(ROOT, 'data');
+const ENV_FILE = PACKAGED ? path.join(DATA_DIR, '.env') : path.join(ROOT, '.env');
+const LOG_DIR = PACKAGED ? path.join(DATA_DIR, 'logs') : path.join(ROOT, 'logs');
 const ICON = path.join(__dirname, process.platform === 'win32' ? 'icon.ico' : 'icon.png');
 
 function readPort() {
   try {
-    const m = fs.readFileSync(path.join(ROOT, '.env'), 'utf8').match(/^PORT=(\d+)/m);
+    const m = fs.readFileSync(ENV_FILE, 'utf8').match(/^PORT=(\d+)/m);
     if (m) return Number(m[1]);
   } catch {}
-  return 5173;
+  return PACKAGED ? 5179 : 5173; // porta diferente para não brigar com quem roda pelo código
+
 }
 const PORT = readPort();
 const URL = `http://localhost:${PORT}`;
@@ -28,7 +38,27 @@ function isServerUp() {
   });
 }
 
+let serverProc = null;
+function startPackagedServer() {
+  if (serverProc) return;
+  fs.mkdirSync(LOG_DIR, { recursive: true });
+  const log = fs.createWriteStream(path.join(LOG_DIR, 'servidor.log'), { flags: 'a' });
+  serverProc = utilityProcess.fork(path.join(RESOURCES, 'server', 'server.mjs'), ['--prod'], {
+    stdio: 'pipe', serviceName: 'Keita Enterprise (servidor)',
+    env: { ...process.env, KEITA_DATA_DIR: DATA_DIR, KEITA_APP_DIR: RESOURCES, PORT: String(PORT) },
+  });
+  serverProc.stdout?.pipe(log);
+  serverProc.stderr?.pipe(log);
+  serverProc.on('exit', (code) => {
+    serverProc = null;
+    log.write(`\n[servidor saiu com código ${code}]\n`);
+    // saiu sem o app estar fechando (reinício pedido ou queda): sobe de novo
+    if (!saindo) setTimeout(() => { startPackagedServer(); waitForServer().then((ok) => ok && win?.loadURL(URL)); }, 1000);
+  });
+}
+
 function startServer() {
+  if (PACKAGED) return startPackagedServer();
   const vbs = path.join(ROOT, 'scripts', 'start-hidden.vbs');
   if (process.platform === 'win32' && fs.existsSync(vbs)) {
     spawn('wscript.exe', [vbs, '/semnavegador'], { cwd: ROOT, detached: true, stdio: 'ignore', windowsHide: true }).unref();
@@ -111,9 +141,9 @@ function createTray() {
     { label: 'Abrir no navegador', click: () => shell.openExternal(URL) },
     { type: 'separator' },
     { label: 'Reiniciar o servidor', click: restartServer },
-    { label: 'Pasta do projeto', click: () => shell.openPath(ROOT) },
+    { label: PACKAGED ? 'Pasta dos dados' : 'Pasta do projeto', click: () => shell.openPath(PACKAGED ? DATA_DIR : ROOT) },
     { type: 'separator' },
-    { label: 'Fechar o app (servidor continua)', click: () => { saindo = true; app.quit(); } },
+    { label: PACKAGED ? 'Sair' : 'Fechar o app (servidor continua)', click: () => { saindo = true; app.quit(); } },
   ]));
   tray.on('click', showWindow);
 }
@@ -129,7 +159,7 @@ if (!app.requestSingleInstanceLock()) {
     createTray();
     if (!(await isServerUp())) startServer();
     if (await waitForServer()) win.loadURL(URL);
-    else win.webContents.executeJavaScript(`document.getElementById('m').textContent='Não consegui ligar o servidor. Veja logs\\\\servidor.log na pasta do projeto.'`);
+    else win.webContents.executeJavaScript(`document.getElementById('m').textContent=${JSON.stringify(`Não consegui ligar o servidor. Veja o arquivo ${path.join(LOG_DIR, 'servidor.log')}`)}`);
     // vigia: se o servidor cair (ex.: reinício que falhou), liga de novo sozinho
     let failures = 0;
     setInterval(async () => {
@@ -140,6 +170,6 @@ if (!app.requestSingleInstanceLock()) {
       if (await waitForServer()) win?.loadURL(URL);
     }, 15000);
   });
-  app.on('before-quit', () => { saindo = true; });
+  app.on('before-quit', () => { saindo = true; serverProc?.kill(); });
   app.on('window-all-closed', () => {});
 }

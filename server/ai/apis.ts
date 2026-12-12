@@ -1,3 +1,4 @@
+import '../core/paths.ts'; // carrega o .env antes de ler LMSTUDIO_URL
 // IAs por API no formato compatível com OpenAI (/chat/completions e /models).
 // Cada uma usa a chave do próprio usuário, salva no .env pela tela Conexões.
 // Sem Anthropic aqui: o Claude entra só pela assinatura (regra do projeto).

@@ -4,7 +4,7 @@ import path from 'node:path';
 import {
   state, changed, emit, id, findAgent, findDept, findRoom, slug, DELIVERABLES_DIR, RANKS,
 } from '../core/store.ts';
-import { resolveModel, llmLoop, providers, GEMINI_BRACO } from '../ai/providers.ts';
+import { resolveModel, llmLoop, providers, GEMINI_RIGHT_HAND } from '../ai/providers.ts';
 import { seedSkills, readSkill, writeSkill, skillsSummary } from './skills.ts';
 import { listProject, readProject, searchProject, projectRoots } from '../code/projects.ts';
 import { escapeRegex } from '../core/validation.ts';
@@ -81,7 +81,7 @@ export const ROLE_RULES = {
 
 export const READERS = ['dep_ux', 'dep_qa', 'dep_arquitetura']; // quem pode ler o código dos projetos (somente leitura)
 
-export const RULES_FILE = `Você é do departamento de Arquitetura: planeja ANTES de qualquer obra. Leia o código e as especificações de verdade com listar_projeto e ler_projeto (para planejar você só lê; quando a tarefa pedir para IMPLEMENTAR e você tiver as ferramentas de código, aí escreve) e planeje em cima do que existe, citando arquivos, funções e constantes reais. Não invente funções. Divida o trabalho em etapas pequenas, cada uma com critério de aceite que dê para testar, aponte riscos e diga o que ainda precisa ser decidido pelo dono. Desconfie do seu primeiro rascunho: revise antes de entregar.`;
+export const ARCHITECTURE_RULES = `Você é do departamento de Arquitetura: planeja ANTES de qualquer obra. Leia o código e as especificações de verdade com listar_projeto e ler_projeto (para planejar você só lê; quando a tarefa pedir para IMPLEMENTAR e você tiver as ferramentas de código, aí escreve) e planeje em cima do que existe, citando arquivos, funções e constantes reais. Não invente funções. Divida o trabalho em etapas pequenas, cada uma com critério de aceite que dê para testar, aponte riscos e diga o que ainda precisa ser decidido pelo dono. Desconfie do seu primeiro rascunho: revise antes de entregar.`;
 export const CODE_WRITING_RULES = `Você PODE escrever código (escrever_arquivo, editar_arquivo) e verificá-lo (verificar_projeto). Como trabalhar:
 - Antes de mexer, leia o arquivo de verdade (ler_projeto; em arquivo grande use de/ate) e ache o ponto exato com buscar_projeto. Nunca invente nomes de funções ou arquivos.
 - Faça mudanças pequenas e focadas, uma etapa por vez. Prefira editar_arquivo (troca um trecho) a reescrever o arquivo inteiro. Mantenha o estilo do código vizinho.
@@ -148,7 +148,7 @@ Regras gerais:
 - Entregue resultados concretos (planos, listas, textos prontos), não promessas.
 - Documentos que valem guardar: use salvar_entrega.
 - Você pode consultar a documentação do dono no Obsidian com buscar_docs e ler_doc.
-- Antes de fazer algo que parece com uma skill da lista, leia a skill com ler_skill e siga os passos.${isResearch ? '\n- Você é do departamento de Pesquisa e pode pesquisar na internet (WebSearch/WebFetch). Cubra o geral e o específico, sempre com data e fonte, separe fato confirmado de boato e NUNCA invente. Ao final, diga o que isso significa na prática para o dono e o que você INDICA que ele faça (estudar, testar, adotar ou ignorar).' : ''}${isUx ? '\n- ' + UX_RULES : ''}${isQa ? '\n- ' + QA_RULES : ''}${isFile ? '\n- ' + RULES_FILE : ''}${canWrite(agent) ? '\n- ' + CODE_WRITING_RULES : ''}${isDocs ? '\n- Você é do departamento de Documentação: pode criar notas novas no Obsidian com criar_doc (ficam na pasta "Escritório IA" do cofre) e novas skills com criar_skill (procedimentos curtos em passos numerados).' : ''}
+- Antes de fazer algo que parece com uma skill da lista, leia a skill com ler_skill e siga os passos.${isResearch ? '\n- Você é do departamento de Pesquisa e pode pesquisar na internet (WebSearch/WebFetch). Cubra o geral e o específico, sempre com data e fonte, separe fato confirmado de boato e NUNCA invente. Ao final, diga o que isso significa na prática para o dono e o que você INDICA que ele faça (estudar, testar, adotar ou ignorar).' : ''}${isUx ? '\n- ' + UX_RULES : ''}${isQa ? '\n- ' + QA_RULES : ''}${isFile ? '\n- ' + ARCHITECTURE_RULES : ''}${canWrite(agent) ? '\n- ' + CODE_WRITING_RULES : ''}${isDocs ? '\n- Você é do departamento de Documentação: pode criar notas novas no Obsidian com criar_doc (ficam na pasta "Escritório IA" do cofre) e novas skills com criar_skill (procedimentos curtos em passos numerados).' : ''}
 ${mode === 'chat'
     ? `- Você está conversando com o dono. Se ele pedir um trabalho de verdade, use criar_tarefa (para você${subs.length ? ' ou alguém da sua equipe' : ''}) e avise que a tarefa foi criada. Se a mensagem do dono parecer responder a perguntas ou pedidos que estão no resultado das suas tarefas recentes (ex.: 'Rafa, 30%, sim'), trate como a resposta a elas e continue o trabalho (delegue ou crie a tarefa), sem pedir contexto de novo.`
     : '- Você está executando uma tarefa. Sua resposta final (sem ferramentas) é o resultado entregue a quem pediu.'}`;

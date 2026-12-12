@@ -4,10 +4,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
+import { ENV_FILE } from './paths.ts';
 import { APIS, API_IDS, isApi, apiState, refreshApis, keyOf, listModels } from '../ai/apis.ts';
 import { OLLAMA_URL, GEMINI_URL, GEMINI_KEY, setGeminiKey, CLAUDE_CMD, CLI, providers } from '../ai/common.ts';
 
-const ENV = path.resolve('.env');
+const ENV = ENV_FILE;
 
 /** "AIza…f3k2": só o começo e o fim. */
 export function mask(apiKey: string): string {

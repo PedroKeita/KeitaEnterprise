@@ -6,12 +6,14 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { PACKAGED, DATA_DIR } from '../core/paths.ts';
 import { spawn } from 'node:child_process';
 import { state } from '../core/store.ts';
 
 import type { Recording, Output } from '../core/types.ts';
 const APP_ROOT = path.resolve('.');
-const BACKUPS = path.resolve('data', 'backups', 'codigo');
+// instalado, o próprio app não é editável pelos agentes: só as pastas que o dono liberar
+const BACKUPS = path.join(DATA_DIR, 'backups', 'codigo');
 const MAX_WRITE = 200 * 1024;
 const BLOCKED_DIRS = new Set(['node_modules', '.git', 'dist', 'data', 'logs', 'claude-workspace', '_to_delete', 'electron', 'desktop', 'scripts', 'build', 'bin', 'obj', '.vs', '.idea']);
 const BLOCKED_FILES = /(^\.env)|(\.(pem|key|pfx|p12|crt|bat|cmd|vbs|ps1|sh|exe|dll|lnk)$)|(^package(-lock)?\.json$)|(^\.gitignore$)|(secret)|(credential)|(token)/i;
@@ -31,7 +33,7 @@ const serial = <T>(fn: () => Promise<T>): Promise<T> => { const p = queue.then(f
 
 function writeRoots() {
   const extras = Array.isArray(state.settings.projetosEscrita) ? state.settings.projetosEscrita : [];
-  return [APP_ROOT, ...extras.filter((p) => typeof p === 'string' && fs.existsSync(p)).map((p) => path.resolve(p))];
+  return [...(PACKAGED ? [] : [APP_ROOT]), ...extras.filter((p) => typeof p === 'string' && fs.existsSync(p)).map((p) => path.resolve(p))];
 }
 
 function resolveWrite(relPath) {

@@ -12,4 +12,4 @@ description: Padrão para criar notas organizadas e fáceis de achar no Obsidian
    - Conteúdo em tópicos
    - **Relacionadas**: links no formato [[Nome da nota]]
 4. No topo, use propriedades: `tags`, `criado` (data de hoje) e `fonte`.
-5. Pasta por área: Faculdade, Estudos, Projetos, Empresa X, Pesquisa.
+5. Pasta por área: Faculdade, Estudos, Projetos, Trabalho, Pesquisa.

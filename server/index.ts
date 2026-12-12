@@ -1,16 +1,18 @@
 // Servidor do Keita Enterprise: API dos agentes + interface 3D, tudo em http://localhost:5173
+import { PACKAGED, DIST_DIR } from './core/paths.ts';
+import { seedSkills } from './team/skills.ts';
 import express from 'express';
 import path from 'node:path';
 import fs from 'node:fs';
 import { spawn } from 'node:child_process';
 import { state, changed, bus, publicState, id, findAgent, findDept, findRoom, RANKS } from './core/store.ts';
-import { chat, createTask, runTask, listDeliverables, readDeliverable, iniciarReuniao, encerrarReuniao, falarNaReuniao, atualizarRadar, radarInfo, rodarRotina, rotinasInfo, iniciarRotinas } from './team/agents.ts';
+import { chat, createTask, runTask, listDeliverables, readDeliverable, beginMeeting, closeMeeting, speakInMeeting, refreshRadar, radarInfo, runRoutine, routinesInfo, startRoutines } from './team/agents.ts';
 import { agentChanges, revertChange, codeWriters } from './code/writer.ts';
 import { validModel, seconds, isValidName, isValidColor, isValidText, localGuard, readDeadline, modeWithDeadline } from './core/validation.ts';
-import { providers, refreshProviders, modelOptions, resolveModel, transcribe, testBrain, statusCerebros, cotas, amostrasUso } from './ai/providers.ts';
+import { providers, refreshProviders, modelOptions, resolveModel, transcribe, testBrain, brainStatus, quotas, usageSamples } from './ai/providers.ts';
 
 const PORT = Number(process.env.PORT) || 5173;
-const PROD = process.argv.includes('--prod');
+const PROD = process.argv.includes('--prod') || PACKAGED;
 const COLORS = ['#3b82f6', '#10b981', '#f59e0b', '#ec4899', '#8b7cf6', '#ef4444', '#14b8a6', '#f97316', '#84cc16', '#06b6d4'];
 
 const app = express();
@@ -57,8 +59,8 @@ api.get('/terminal/:id/saida', (req, res) => {
   } catch (e) { res.end(`event: erro\ndata: ${JSON.stringify(e.message)}\n\n`); }
   req.on('close', () => unsubscribe());
 });
-api.get('/cotas', (req, res) => res.json({ cotas: cotas(), orcamentos: state.settings.orcamentos ?? {} }));
-api.get('/cotas/amostras', (req, res) => res.json(amostrasUso()));
+api.get('/cotas', (req, res) => res.json({ cotas: quotas(), orcamentos: state.settings.orcamentos ?? {} }));
+api.get('/cotas/amostras', (req, res) => res.json(usageSamples()));
 api.put('/cotas/orcamentos', wrap((req, res) => {
   const o = {};
   for (const [k, v] of Object.entries(req.body ?? {})) if (/^(claude|copilot|agy):[a-z_]+$/.test(k) && Number(v) > 0) o[k] = Math.round(Number(v));
@@ -70,7 +72,7 @@ api.get('/models', async (req, res) => {
   await refreshProviders();
   const brains = {};
   for (const a of state.agents) brains[a.id] = (await resolveModel(a)).label;
-  res.json({ providers, options: modelOptions(), brains, cerebros: statusCerebros() });
+  res.json({ providers, options: modelOptions(), brains, cerebros: brainStatus() });
 });
 
 // Eventos ao vivo (Server-Sent Events)
@@ -222,13 +224,13 @@ api.delete('/agents/:id', wrap((req, res) => {
 }));
 
 // Reunião geral com o CEO
-api.post('/reuniao/iniciar', (req, res) => { iniciarReuniao(); res.json({ ok: true }); });
-api.post('/reuniao/encerrar', (req, res) => { encerrarReuniao(); res.json({ ok: true }); });
+api.post('/reuniao/iniciar', (req, res) => { beginMeeting(); res.json({ ok: true }); });
+api.post('/reuniao/encerrar', (req, res) => { closeMeeting(); res.json({ ok: true }); });
 api.post('/reuniao/falar', wrap(async (req, res) => {
   const b = req.body ?? {};
   const textValue = String(b.texto ?? '').trim();
   if (!textValue) return res.status(400).json({ error: 'Mensagem vazia' });
-  res.json(falarNaReuniao(textValue, { falado: !!b.falado, modo: b.modo }));
+  res.json(speakInMeeting(textValue, { falado: !!b.falado, modo: b.modo }));
 }));
 
 // Conversa
@@ -247,6 +249,8 @@ api.delete('/agents/:id/chat', (req, res) => { delete state.chats[req.params.id]
 
 // Reinicia o servidor (usado depois de atualizar os arquivos). Só no Windows, pelo mesmo lançador da inicialização.
 api.post('/admin/reiniciar', (req, res) => {
+  // instalado: o app (Electron) sobe o servidor de novo sozinho quando ele sai
+  if (PACKAGED) { res.json({ ok: true }); setTimeout(() => process.exit(0), 300); return; }
   const vbs = path.resolve('scripts', 'start-hidden.vbs');
   if (process.platform !== 'win32' || !fs.existsSync(vbs)) return res.status(400).json({ error: 'Reinício automático só funciona no Windows' });
   res.json({ ok: true });
@@ -307,18 +311,18 @@ api.get('/entregas/arquivo', wrap((req, res) => res.type('text/plain').send(read
 
 // Radar de IA e tecnologia (departamento de Pesquisa)
 api.get('/radar', (req, res) => res.json(radarInfo()));
-api.get('/rotinas', (req, res) => res.json(rotinasInfo()));
-api.post('/rotinas/:chave', wrap((req, res) => res.json(rodarRotina(req.params.chave, String(req.body?.foco ?? '').slice(0, 200)))));
-api.post('/radar/atualizar', wrap((req, res) => res.json(atualizarRadar(String(req.body?.foco ?? '').slice(0, 200)))));
+api.get('/rotinas', (req, res) => res.json(routinesInfo()));
+api.post('/rotinas/:chave', wrap((req, res) => res.json(runRoutine(req.params.chave, String(req.body?.foco ?? '').slice(0, 200)))));
+api.post('/radar/atualizar', wrap((req, res) => res.json(refreshRadar(String(req.body?.foco ?? '').slice(0, 200)))));
 
 // rota que não existe: JSON claro (antes caía na página e a tela quebrava com erro estranho)
 api.use((req, res) => res.status(404).json({ error: 'Essa função não existe neste servidor; reinicie o app para carregar a versão nova' }));
 app.use('/api', api);
 
 // Interface 3D
-if (PROD && fs.existsSync('dist')) {
-  app.use(express.static('dist'));
-  app.get('/{*splat}', (req, res) => res.sendFile(path.resolve('dist/index.html')));
+if (PROD && fs.existsSync(DIST_DIR)) {
+  app.use(express.static(DIST_DIR));
+  app.get('/{*splat}', (req, res) => res.sendFile(path.join(DIST_DIR, 'index.html')));
 } else {
   const { createServer } = await import('vite');
   const vite = await createServer({ server: { middlewareMode: true }, appType: 'spa' });
@@ -327,7 +331,9 @@ if (PROD && fs.existsSync('dist')) {
 
 app.listen(PORT, '127.0.0.1', () => {
   console.log(`\n🏢 Keita Enterprise rodando em http://localhost:${PORT}`);
-  iniciarRotinas();
+  // modo seguro (testes): nada de IA rodando sozinha em segundo plano
+  try { seedSkills(); } catch (e) { console.error('Skills:', e.message); }
+  if (!process.env.KEITA_SAFE_MODE) startRoutines();
   startClaudeUsage(); // barra do Claude igual ao /usage (lê a cada 3 min)
   refreshProviders().then((p) => {
     console.log(p.ollama.online ? `💻 Ollama: ${p.ollama.models.map((m) => m.id).join(', ') || 'nenhum modelo baixado'}` : '💻 Ollama: não encontrado');

@@ -3,7 +3,7 @@ import https from 'node:https';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
-import { state, findDept } from '../core/store.ts';
+import { state, findDept, DATA_DIR } from '../core/store.ts';
 import { forecastEnd } from './forecast.ts';
 import type { JsonResponse, Output, ProviderHealth, BrainUsage } from '../core/types.ts';
 import { GEMINI_KEY, GEMINI_DEFAULT, CLI, providers } from './common.ts';
@@ -40,7 +40,7 @@ export function markOk(provider) {
 // ---------- uso e cotas (tela de Cotas) ----------
 // Cada pedido feito a um cérebro fica registrado (hora e tokens, quando a CLI informa) em data/uso-cerebros.json.
 // O Claude Code informa a porcentagem real do limite (janela de 5 h e semanal) nos eventos do modo stream-json.
-export const USAGE_FILE = path.resolve('data', 'uso-cerebros.json');
+export const USAGE_FILE = path.join(DATA_DIR, 'uso-cerebros.json');
 export let usageInfo: BrainUsage = { pedidos: [], limites: {}, amostras: {} };
 try { usageInfo = { ...usageInfo, ...JSON.parse(fs.readFileSync(USAGE_FILE, 'utf8')) }; } catch { /* primeira vez */ }
 for (const [p, s] of Object.entries(usageInfo.bloqueios ?? {})) if (s > Date.now()) health[p] = { ...(health[p] ?? {}), bloqueadoAte: s, ultimoErro: 'sem cota (antes de reiniciar)' };

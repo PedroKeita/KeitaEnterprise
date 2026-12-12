@@ -2,9 +2,11 @@
 // Raízes liberadas: a pasta do próprio Escritório IA e as de settings.projetosPermitidos (em data/empresa.json).
 import fs from 'node:fs';
 import path from 'node:path';
+import { PACKAGED } from '../core/paths.ts';
 import { state } from '../core/store.ts';
 
 const APP_ROOT = path.resolve('.');
+// instalado, o próprio app não é editável pelos agentes: só as pastas que o dono liberar
 const IGNORED = new Set(['node_modules', '.git', 'dist', 'data', 'logs', 'claude-workspace', '_to_delete', 'build', 'bin', 'obj', '.vs', '.idea', 'target']);
 const SECRET_RE = /(^\.env)|(\.(pem|key|pfx|p12|crt|jks|keystore)$)|(^id_rsa)|(secret)|(credential)|(token)/i;
 const BINARY = /\.(png|jpe?g|gif|webp|ico|icns|zip|7z|rar|gz|tar|exe|dll|so|bin|class|jar|woff2?|ttf|otf|mp[34]|wav|mov|pdf|lock|bundle)$/i;
@@ -12,7 +14,7 @@ const MAX_FILE = 60 * 1024;
 
 export function projectRoots() {
   const extras = Array.isArray(state.settings.projetosPermitidos) ? state.settings.projetosPermitidos : [];
-  return [APP_ROOT, ...extras.filter((p) => typeof p === 'string' && fs.existsSync(p)).map((p) => path.resolve(p))];
+  return [...(PACKAGED ? [] : [APP_ROOT]), ...extras.filter((p) => typeof p === 'string' && fs.existsSync(p)).map((p) => path.resolve(p))];
 }
 
 function resolveFn(relPath) {

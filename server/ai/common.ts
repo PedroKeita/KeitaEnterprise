@@ -3,7 +3,7 @@ import https from 'node:https';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
-import { state, findDept } from '../core/store.ts';
+import { state, findDept, DATA_DIR } from '../core/store.ts';
 import type { JsonResponse, Output, ProviderHealth, BrainUsage } from '../core/types.ts';
 
 
@@ -15,7 +15,7 @@ export const GEMINI_DEFAULT = process.env.GEMINI_MODEL || 'gemini-3.7-flash';
 export const GEMINI_RIGHT_HAND = process.env.GEMINI_BRACO_MODEL || 'gemini-3.5-flash-lite';
 export const MAX_TURNS = 10;
 export const CLAUDE_CMD = process.env.CLAUDE_CMD || 'claude';
-export const CLAUDE_DIR = path.resolve('data', 'claude-workspace'); // pasta vazia: o Claude Code não lê nada do projeto
+export const CLAUDE_DIR = path.join(DATA_DIR, 'claude-workspace'); // pasta vazia: o Claude Code não lê nada do projeto
 
 export const CLI = {
   copilot: { cmd: process.env.COPILOT_CMD || 'copilot', nome: 'GitHub Copilot' },

@@ -45,10 +45,10 @@ A preservar:
 | Central | centro | Térreo | Recepção, mapa do campus e copa |
 | Central | centro | 1º | Diretoria (Isadora) |
 | Central | centro | 2º | Sala de reunião geral, com o palco do CEO |
-| Vida e Estudos | norte | Térreo | Universidade X |
+| Vida e Estudos | norte | Térreo | Faculdade |
 | Vida e Estudos | norte | 1º | Estudos |
 | Vida e Estudos | norte | 2º | Projetos Pessoais |
-| Trabalho e Conhecimento | leste | Térreo | Empresa X |
+| Trabalho e Conhecimento | leste | Térreo | Trabalho |
 | Trabalho e Conhecimento | leste | 1º | Documentação (com a sala Skills) |
 | Trabalho e Conhecimento | leste | 2º | Pesquisa |
 | Qualidade e Arquitetura | oeste | Térreo | UX / Design |

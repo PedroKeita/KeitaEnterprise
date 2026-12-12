@@ -277,6 +277,6 @@ export async function transcribe(buf, mime = 'audio/wav') {
 }
 
 // O resto do app importa tudo de providers.ts; as peças moram nesta pasta (server/ai/).
-export { providers, GEMINI_DEFAULT, GEMINI_RIGHT_HAND as GEMINI_BRACO } from './common.ts';
-export { health as saude, markLimit as marcarLimite, recordUsage as registrarUso, quotas as cotas, usageSamples as amostrasUso, outOfQuota as semCota, brainStatus as statusCerebros } from './quota.ts';
+export { providers, GEMINI_DEFAULT, GEMINI_RIGHT_HAND } from './common.ts';
+export { health, markLimit, recordUsage, quotas, usageSamples, outOfQuota, brainStatus } from './quota.ts';
 export { prewarmClaude } from './claude.ts';

@@ -10,7 +10,8 @@
     "start": "node --env-file-if-exists=.env server/index.ts --prod",
     "app": "electron .",
     "test": "tsc -p . && node --test --test-force-exit \"src/**/*.test.ts\" \"server/**/*.test.ts\" \"server/**/**/*.test.ts\"",
-    "typecheck": "tsc -p ."
+    "typecheck": "tsc -p .",
+    "build:server": "node scripts/build-server.mjs"
   },
   "engines": {
     "node": ">=20.12"
@@ -29,6 +30,7 @@
     "@types/node": "^26.6.12",
     "@types/three": "^0.187.0",
     "electron": "^45.6.1",
+    "esbuild": "^0.28.2",
     "typescript": "^7.0.2"
   }
 }

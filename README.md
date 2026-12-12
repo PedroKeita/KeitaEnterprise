@@ -7,7 +7,7 @@ Departamentos iniciais:
 | Departamento | Funcionários | Cuida de |
 |---|---|---|
 | Diretoria | Isadora (Chefe de Gabinete) | Prioridades, agenda, distribui trabalho para os outros |
-| Empresa X | Leo (Analista de Projetos), Bia (Comunicação) | Demandas, relatórios e e-mails do trabalho |
+| Trabalho | Leo (Analista de Projetos), Bia (Comunicação) | Demandas, relatórios e e-mails do trabalho |
 | Projetos Pessoais | Rafa (Gerente de Projetos) | Ideias e planos de projetos pessoais |
 | Faculdade | Clara (Monitora Acadêmica) | Trabalhos, provas e prazos |
 | Estudos | Theo (Tutor) | Planos de estudo, resumos e revisões |

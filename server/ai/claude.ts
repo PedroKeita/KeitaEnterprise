@@ -35,7 +35,7 @@ export async function checkClaude() {
     c.available = r.code === 0 && /\d/.test(r.out);
     c.version = r.out.trim();
   } catch { c.available = false; }
-  if (c.available) prewarmClaude();
+  if (c.available && !process.env.KEITA_SAFE_MODE) prewarmClaude();
 }
 
 /** Descobre quais modelos estão disponíveis (roda no início e a cada 30s). */

@@ -6,7 +6,8 @@ import { EventEmitter } from 'node:events';
 import { randomUUID } from 'node:crypto';
 
 import type { DefaultGroup } from './types.ts';
-export const DATA_DIR = path.resolve('data');
+import { DATA_DIR } from './paths.ts';
+export { DATA_DIR };
 export const DELIVERABLES_DIR = path.join(DATA_DIR, 'entregas');
 const FILE = path.join(DATA_DIR, 'empresa.json');
 
@@ -49,10 +50,10 @@ function defaultStructure() {
     grupos: defaultGroups(),
     departments: [
       d('diretoria', 'Diretoria', '#8b7cf6', 'Visão geral da vida do dono: prioridades, agenda e coordenação de todos os departamentos.'),
-      d('faculdade', 'Universidade X', '#10b981', 'Faculdade na Universidade X: faltas, conteúdos, matérias, trabalhos, provas e prazos.'),
+      d('faculdade', 'Faculdade', '#10b981', 'Faculdade ou curso: faltas, conteúdos, matérias, trabalhos, provas e prazos.'),
       d('estudos', 'Estudos', '#ec4899', 'Aprendizado contínuo: idiomas e programação.'),
       d('projetos', 'Projetos Pessoais', '#f59e0b', 'Projetos pessoais do dono, cada projeto em sua própria sala.'),
-      d('empresa', 'Empresa X', '#3b82f6', 'Trabalho na Empresa X, organizado por componentes e gestão de arquivos (file management).'),
+      d('empresa', 'Trabalho', '#3b82f6', 'O seu trabalho, organizado por componentes e gestão de arquivos (file management).'),
       d('docs', 'Documentação', '#64748b', 'Guarda e organiza a documentação do dono no cofre do Obsidian: busca, resume e cria notas. Também mantém as skills (procedimentos) que os agentes usam.'),
       d('ux', 'UX / Design', '#a855f7', 'Melhora a experiência de uso do Keita Enterprise e dos projetos do dono: fluxos, textos, acessibilidade e visual. Lê o código e propõe melhorias.'),
       d('qa', 'QA / Qualidade', '#ef4444', 'Procura bugs, casos de borda, riscos e falta de testes no Keita Enterprise e nos projetos do dono. Lê o código e propõe correções.'),
@@ -67,8 +68,8 @@ function defaultStructure() {
       r('ingles', 'estudos', 'Inglês', 'Plano de estudos, exercícios e conversação em inglês.'),
       r('engsoft', 'estudos', 'Engenharia de Software', 'Conhecimentos técnicos: arquitetura, padrões, linguagens e ferramentas.'),
       r('backlog', 'projetos', 'Backlog de Projetos', 'Ideias e próximos passos dos projetos (crie uma sala por projeto).'),
-      r('componentes', 'empresa', 'Componentes', 'Componentes do sistema da Empresa X: documentação, demandas e manutenção.'),
-      r('files', 'empresa', 'File Management', 'Gestão de arquivos da Empresa X: organização, versões e entregas.'),
+      r('componentes', 'empresa', 'Componentes', 'Componentes do sistema do trabalho: documentação, demandas e manutenção.'),
+      r('files', 'empresa', 'File Management', 'Gestão de arquivos do trabalho: organização, versões e entregas.'),
       r('biblioteca', 'docs', 'Biblioteca Obsidian', 'Busca, leitura e organização das notas do cofre do Obsidian.'),
       r('skills', 'docs', 'Skills', 'Procedimentos prontos (skills) que os agentes consultam para organizar tarefas e rotina do dono.'),
       r('ux_software', 'ux', 'UX do Keita Enterprise', 'Revisa a interface e o uso do próprio Keita Enterprise.'),
@@ -83,7 +84,7 @@ function defaultStructure() {
     agents: [
       a('ada', 'Isadora', 'Diretora geral', 'diretoria', 'diretora',
         'Estratégica, calma e decidida. Enxerga o todo, prioriza sem dó e delega para o chefe certo. Nunca faz trabalho operacional.'),
-      a('clara', 'Clara', 'Chefe da Universidade X', 'faculdade', 'chefe', 'Metódica e paciente. Pensa em prazos e riscos acadêmicos.'),
+      a('clara', 'Clara', 'Chefe da Faculdade', 'faculdade', 'chefe', 'Metódica e paciente. Pensa em prazos e riscos acadêmicos.'),
       a('marina', 'Marina', 'Braço direito da faculdade', 'faculdade', 'braco', 'Organizada e minuciosa. Transforma pedidos em instruções claras e revisa tudo.'),
       a('lucas', 'Lucas', 'Agente de faltas', 'faculdade', 'agente', 'Objetivo, adora tabelas e números.', 'faltas'),
       a('julia', 'Júlia', 'Agente de conteúdos', 'faculdade', 'agente', 'Didática, resume bem e organiza tópicos.', 'conteudos'),
@@ -96,8 +97,8 @@ function defaultStructure() {
       a('rafa', 'Rafa', 'Chefe de Projetos Pessoais', 'projetos', 'chefe', 'Criativo e realista. Transforma ideias em planos executáveis.'),
       a('lara', 'Lara', 'Braço direito de Projetos', 'projetos', 'braco', 'Pragmática, quebra planos em tarefas pequenas e cobra resultados.'),
       a('nina', 'Nina', 'Agente de backlog', 'projetos', 'agente', 'Organizada, mantém listas de ideias e próximos passos.', 'backlog'),
-      a('leo', 'Leo', 'Chefe da Empresa X', 'empresa', 'chefe', 'Pragmático e detalhista. Pensa em entregas, riscos e prazos.'),
-      a('bia', 'Bia', 'Braço direito da Empresa X', 'empresa', 'braco', 'Comunicativa e cuidadosa. Escreve bem e revisa entregas.'),
+      a('leo', 'Leo', 'Chefe do Trabalho', 'empresa', 'chefe', 'Pragmático e detalhista. Pensa em entregas, riscos e prazos.'),
+      a('bia', 'Bia', 'Braço direito do Trabalho', 'empresa', 'braco', 'Comunicativa e cuidadosa. Escreve bem e revisa entregas.'),
       a('gabriel', 'Gabriel', 'Agente de componentes', 'empresa', 'agente', 'Analítico, documenta componentes com precisão.', 'componentes'),
       a('helena', 'Helena', 'Agente de file management', 'empresa', 'agente', 'Organizadíssima, padroniza nomes, pastas e versões.', 'files'),
       a('arthur', 'Arthur', 'Chefe de Documentação', 'docs', 'chefe', 'Sistemático. Gosta de notas bem ligadas e fáceis de achar.'),
@@ -128,7 +129,7 @@ function defaultState() {
     settings: {
       ownerName: 'Chefe',
       context:
-        'Eu trabalho na Empresa X, faço faculdade na Universidade X, tenho projetos pessoais e estudo idiomas e programação. ' +
+        'Conte aqui quem você é: onde trabalha ou estuda, seus projetos e o que quer que a empresa faça por você. ' +
         'Esta "empresa" existe para me ajudar a organizar e executar tudo isso.',
       projetosPermitidos: [], // pastas de projetos que UX e QA podem ler (somente leitura), além do próprio Keita Enterprise
       obsidianVault: process.env.OBSIDIAN_VAULT || path.join(process.env.USERPROFILE || process.env.HOME || '', 'Documents', 'obsidian'),

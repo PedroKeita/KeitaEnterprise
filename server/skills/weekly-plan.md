@@ -4,7 +4,7 @@ description: Monta o plano da semana distribuindo faculdade, trabalho, estudos e
 ---
 # Plano semanal
 
-1. Colete: aulas e provas (faculdade), horário de trabalho (Empresa X), metas de estudo (idiomas, programação) e projetos pessoais.
+1. Colete: aulas e provas (faculdade), horário de trabalho, metas de estudo (idiomas, programação) e projetos pessoais.
 2. Coloque primeiro o que tem horário fixo (aulas, trabalho, entregas).
 3. Reserve blocos para estudo: curtos e frequentes (30 a 60 min) valem mais que um bloco longo.
 4. Reserve 1 bloco para projetos pessoais e 1 folga para imprevistos.
