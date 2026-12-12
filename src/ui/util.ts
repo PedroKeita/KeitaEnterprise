@@ -15,7 +15,8 @@ export const api = async (url: string, opts: { method?: string; body?: unknown }
   const ct = res.headers.get('content-type') || '';
   const data = ct.includes('json') ? await res.json() : await res.text();
   if (!res.ok) throw new Error(data.error || 'Erro');
-  if (!ct.includes('json') && url !== '/entregas/arquivo' && !url.startsWith('/entregas/arquivo')) throw new Error('O servidor respondeu sem dados; reinicie o app');
+  // só a página HTML no lugar dos dados indica servidor antigo (rota nova ainda não carregada)
+  if (ct.includes('text/html')) throw new Error('O servidor respondeu sem dados; reinicie o app');
   return data;
 };
 
