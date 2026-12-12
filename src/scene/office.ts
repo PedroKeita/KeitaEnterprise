@@ -108,6 +108,7 @@ export class Office {
   declare accumulated: number;
   declare measurement: { quadros: number; tempo: number };
   declare qualityLevel: number;
+  declare reduceMotion: boolean;
   declare onQuality?: (tier: number, fps: number) => void;
   declare _glass: THREE.MeshStandardMaterial;
   declare onSelectMeeting?: () => void;
@@ -1621,7 +1622,7 @@ export class Office {
     const t = this.timer.getElapsed();
     if (this.panTo) {
       const p = this.panTo;
-      p.t = Math.min(1, p.t + dt * 2);
+      p.t = this.reduceMotion ? 1 : Math.min(1, p.t + dt * 2);
       const k = 1 - (1 - p.t) ** 3;
       this.controls.target.copy(p.start).addScaledVector(p.delta, k);
       this.camera.position.copy(p.cam).addScaledVector(p.delta, k);
@@ -1638,6 +1639,21 @@ export class Office {
     else this.controls.update();
     this.renderer.render(this.scene, this.activeCam);
     this.labels.render(this.scene, this.activeCam);
+  }
+
+  /** Modo PC fraco: nitidez 1x e sem sombras, sem esperar o medidor de FPS. */
+  setLowPower(on: boolean) {
+    if (!on) return;
+    this.qualityLevel = 2;
+    this.renderer.setPixelRatio(1);
+    this.sun.castShadow = false;
+    this.renderer.shadowMap.needsUpdate = true;
+  }
+
+  /** Menos movimento: a câmera vai direto ao destino e para sem deslizar. */
+  setReduceMotion(on: boolean) {
+    this.reduceMotion = on;
+    this.controls.enableDamping = !on;
   }
 
   /** Mede o FPS só enquanto a cena está em movimento e baixa a qualidade um degrau se ficar abaixo do mínimo. */

@@ -39,7 +39,7 @@ const DEPT_GROUP = Object.freeze({
 });
 const defaultGroups = () => DEFAULT_GROUPS.map((g) => (g.fixo ? { ...g, fixo: [...g.fixo] } : { ...g }));
 
-function defaultStructure() {
+export function defaultStructure() {
   const d = (key, name, color, description) => ({ id: `dep_${key}`, name, color, description, grupo: DEPT_GROUP[key] ?? null });
   const r = (key, dep, name, description) => ({ id: `sala_${key}`, departmentId: `dep_${dep}`, name, description });
   const a = (key, name, role, dep, rank, personality, room = null) => ({
@@ -129,6 +129,8 @@ function defaultState() {
     settings: {
       ownerName: 'Chefe',
       companyName: installerCompanyName() ?? 'Keita Enterprise',
+      onboarded: false, // mostra o assistente de primeiro uso
+      codeEditing: false, // agentes só escrevem código se o dono ligar nas configurações
       context:
         'Conte aqui quem você é: onde trabalha ou estuda, seus projetos e o que quer que a empresa faça por você. ' +
         'Esta "empresa" existe para me ajudar a organizar e executar tudo isso.',
@@ -168,6 +170,9 @@ function load() {
       console.log('📦 Escritório atualizado para a estrutura com salas e níveis');
     }
     s.rooms ??= [];
+    // empresas criadas antes do assistente: não mostra o primeiro uso e mantém a escrita de código como era
+    s.settings.onboarded ??= true;
+    s.settings.codeEditing ??= true;
     // nome da empresa escolhido no instalador (só na primeira vez; depois vale o das configurações)
     if (!s.settings.companyName) s.settings.companyName = installerCompanyName() ?? 'Keita Enterprise';
     // adiciona departamentos, salas e funcionários novos da estrutura padrão (sem mexer no que já existe)

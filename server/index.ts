@@ -5,7 +5,8 @@ import express from 'express';
 import path from 'node:path';
 import fs from 'node:fs';
 import { spawn } from 'node:child_process';
-import { state, changed, bus, publicState, id, findAgent, findDept, findRoom, RANKS } from './core/store.ts';
+import { applyTemplate } from './team/templates.ts';
+import { defaultStructure, state, changed, bus, publicState, id, findAgent, findDept, findRoom, RANKS } from './core/store.ts';
 import { chat, createTask, runTask, listDeliverables, readDeliverable, beginMeeting, closeMeeting, speakInMeeting, refreshRadar, radarInfo, runRoutine, routinesInfo, startRoutines } from './team/agents.ts';
 import { agentChanges, revertChange, codeWriters } from './code/writer.ts';
 import { validModel, seconds, isValidName, isValidColor, isValidText, localGuard, readDeadline, modeWithDeadline } from './core/validation.ts';
@@ -86,9 +87,29 @@ api.get('/events', (req, res) => {
   req.on('close', () => { bus.off('event', send); clearInterval(ping); });
 });
 
+// Primeiro uso: nome, como te chamar, modelo de equipe (só enquanto o assistente não foi concluído)
+api.post('/onboarding', wrap((req, res) => {
+  if (state.settings.onboarded) throw new Error('O primeiro uso já foi concluído.');
+  const { companyName, ownerName, template, skip } = req.body ?? {};
+  if (!skip) {
+    if (companyName !== undefined) state.settings.companyName = isValidName(companyName, 'Nome da empresa', 40);
+    if (ownerName !== undefined) state.settings.ownerName = String(ownerName).trim().slice(0, 40) || 'Chefe';
+    if (template && template !== 'completa') {
+      const next = applyTemplate(defaultStructure(), String(template));
+      Object.assign(state, { departments: next.departments, rooms: next.rooms, agents: next.agents });
+      const ids = new Set(state.agents.map((a) => a.id));
+      for (const k of Object.keys(state.chats)) if (!ids.has(k)) delete state.chats[k];
+    }
+  }
+  state.settings.onboarded = true;
+  changed();
+  res.json({ ok: true });
+}));
+
 // Configurações
 api.patch('/settings', wrap((req, res) => {
-  const { ownerName, context, defaultModel, obsidianVault, companyName } = req.body ?? {};
+  const { ownerName, context, defaultModel, obsidianVault, companyName, codeEditing } = req.body ?? {};
+  if (codeEditing !== undefined) state.settings.codeEditing = codeEditing === true || codeEditing === 'on';
   if (companyName !== undefined) state.settings.companyName = isValidName(companyName, 'Nome da empresa', 40);
   if (obsidianVault !== undefined) state.settings.obsidianVault = String(obsidianVault).trim();
   if (defaultModel !== undefined) state.settings.defaultModel = validModel(defaultModel);

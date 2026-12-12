@@ -25,7 +25,7 @@ export function codeWriters() {
   const l = state.settings.escritoresCodigo;
   return Array.isArray(l) ? l : ['dep_projetos', 'dep_arquitetura'];
 }
-export const canWrite = (agent) => codeWriters().includes(agent.departmentId);
+export const canWrite = (agent) => state.settings.codeEditing === true && codeWriters().includes(agent.departmentId);
 
 let queue: Promise<unknown> = Promise.resolve();
 /** Roda uma escrita por vez. */
@@ -125,6 +125,7 @@ async function persist(agent, pathArg, newValue, reasonText) {
 /** Cria ou substitui um arquivo inteiro. */
 export function writeProjectFile(agent, pathArg, fileContent, reasonText): Promise<Recording> {
   return serial(async () => {
+    if (!canWrite(agent)) throw new Error('A edição de código pelos agentes está desligada nas configurações.');
     const r = await persist(agent, pathArg, String(fileContent ?? ''), reasonText);
     return { ...r, aviso: restartNotice(r.rel) };
   });
@@ -133,6 +134,7 @@ export function writeProjectFile(agent, pathArg, fileContent, reasonText): Promi
 /** Troca um trecho exato (que deve aparecer UMA vez). */
 export function editFile(agent, pathArg, old, updated, reasonText): Promise<Recording> {
   return serial(async () => {
+    if (!canWrite(agent)) throw new Error('A edição de código pelos agentes está desligada nas configurações.');
     const { alvo: targetFile } = resolveWrite(pathArg);
     if (!fs.existsSync(targetFile)) throw new Error('O arquivo não existe. Para criar, use escrever_arquivo.');
     const txt = fs.readFileSync(targetFile, 'utf8');

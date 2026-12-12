@@ -5,6 +5,8 @@ import { $, COLORS, RANKS, STATUS, api, ago, toast, md } from './ui/util.ts';
 import { modal } from './ui/modal.ts';
 import { quotasModal } from './ui/quotas.ts';
 import { connectionsModal } from './ui/connections.ts';
+import { onboardingModal } from './ui/onboarding.ts';
+import { loadPrefs, savePrefs, applyPrefs, prefsFields, prefsFromForm } from './ui/prefs.ts';
 import { timelineHtml } from './ui/timeline.ts';
 
 /** Estado público que o servidor manda (GET /api/state e eventos SSE). */
@@ -45,6 +47,9 @@ const office = new Office($('#scene'), {
 office.onSelectMeeting = () => openMeeting();
 office.onQuality = (tier, fps) => toast(tier === 1 ? `3D estava lento (${fps} FPS): reduzi a nitidez` : `3D ainda lento (${fps} FPS): desliguei as sombras`);
 (window as any).__office = office;
+let prefs = loadPrefs();
+const usePrefs = () => { applyPrefs(prefs); office.setLowPower(prefs.lowPower); office.setReduceMotion(prefs.reduceMotion); };
+usePrefs();
 let buildingPanel; // prédio aberto no painel (para redesenhar só quando muda)
 office.onFloorChange = (current, fp, locked, building = null) => {
   if (building !== buildingPanel) return renderFloors(office.floors ?? []);
@@ -105,6 +110,7 @@ async function init() {
   render();
   connect();
   updateMeters();
+  if (!state.settings.onboarded) startOnboarding();
   setInterval(() => loadModels().then(() => selectedAgent && renderSidebar(true)), 30000);
   setInterval(updateMeters, 60000);
 }
@@ -939,6 +945,20 @@ async function deliverablesModal(open?) {
   });
 }
 
+// Primeiro uso: ao abrir Conexões no meio do assistente, ele volta no passo seguinte quando Conexões fecha.
+function startOnboarding(step = 1) {
+  onboardingModal(state.settings, () => {
+    connectionsModal().catch((e) => toast(e.message, 'erro'));
+    const root = $('#modal-root');
+    const obs = new MutationObserver(() => {
+      if (root.innerHTML || state.settings.onboarded) return;
+      obs.disconnect();
+      startOnboarding(3);
+    });
+    setTimeout(() => obs.observe(root, { childList: true }), 0);
+  }, () => api('/state').then((s) => { state = s; render(); }), step);
+}
+
 function settingsModal() {
   modal({
     title: 'Configurações da empresa',
@@ -947,6 +967,9 @@ function settingsModal() {
       <label class="f">Como os agentes devem te chamar?</label><input name="ownerName" value="${escape(state.settings.ownerName)}">
       <label class="f">Contexto sobre você (todos os agentes leem isso)</label>
       <textarea name="context" style="min-height:120px">${escape(state.settings.context)}</textarea>
+      <fieldset><legend class="f">Acessibilidade e desempenho (só neste computador)</legend>${prefsFields(prefs)}</fieldset>
+      <label class="check"><input type="checkbox" name="codeEditing" ${state.settings.codeEditing ? 'checked' : ''}> Permitir que agentes editem código</label>
+      <p class="sub aviso">Atenção: com isso ligado, agentes de Projetos e Arquitetura podem criar e alterar arquivos nas pastas de projeto liberadas. Cada mudança vira um commit e dá para desfazer, mas revise o que eles fizerem.</p>
       <label class="f">Cofre do Obsidian (pasta)</label><input name="obsidianVault" value="${escape(state.settings.obsidianVault)}" placeholder="C:\\Users\\voce\\Documents\\obsidian">
       <label class="f">Cérebro padrão dos funcionários em "Automático"</label>
       ${modelSelect(state.settings.defaultModel ?? '').replace('name="model"', 'name="defaultModel"')}
@@ -956,7 +979,14 @@ function settingsModal() {
         <button type="button" data-dep="${d.id}">Editar</button></div>`).join('')}
       <p class="sub">IA local (Ollama): ${models.providers.ollama.online ? 'ligada' : 'desligada'} · Gemini: ${models.providers.gemini.configured ? 'configurado' : 'sem chave (GEMINI_API_KEY no .env)'} · Claude Pro: ${models.providers.claude?.available ? 'instalado' : 'não instalado (rode instalar-claude.bat)'} · Copilot: ${models.providers.copilot?.available ? 'instalado' : 'não instalado'} · Gemini (agy): ${models.providers.agy?.available ? 'instalado' : 'não instalado'}</p>`,
     foot: '<button class="primary">Salvar</button>',
-    onSubmit: async (f) => { await api('/settings', { method: 'PATCH', body: Object.fromEntries(f) }); await loadModels(); },
+    onSubmit: async (f) => {
+      prefs = prefsFromForm(f);
+      savePrefs(prefs);
+      usePrefs();
+      const { fontScale, contrast, reduceMotion, lowPower, ...rest } = Object.fromEntries(f);
+      await api('/settings', { method: 'PATCH', body: { ...rest, codeEditing: f.get('codeEditing') === 'on' } });
+      await loadModels();
+    },
     onOpen: (form) => form.addEventListener('click', (e) => {
       const d = (e.target as any).closest('[data-dep]')?.dataset.dep;
       if (d) deptModal(dept(d));
