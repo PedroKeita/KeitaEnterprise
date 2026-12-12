@@ -153,7 +153,7 @@ async function atualizarMedidores() {
       // Claude: mostra também a semana; e há quanto tempo o número veio (só atualiza quando o app usa o Claude)
       const sem = c.id === 'claude' ? c.janelas[1]?.pct : null;
       const idade = j.atualizado ? Math.round((Date.now() - j.atualizado) / 60000) : null;
-      const dica = `${c.nome}: ${c.janelas.map((x) => `${x.nome} ${x.pct ?? '—'}%`).join(' · ')}${idade != null ? ` · atualizado há ${idade} min (só atualiza quando o app usa essa IA)` : ''}`;
+      const dica = `${c.nome}: ${c.janelas.map((x) => `${x.nome} ${x.pct ?? '—'}%`).join(' · ')}${idade != null ? ` · atualizado há ${idade} min` : ''}`;
       const valor = pct == null ? '—' : `${pct}%${sem != null ? ` · sem ${sem}%` : ''}${idade != null && idade > 30 ? ' ·?' : ''}`;
       return `<span class="medidor" title="${escape(dica)}"><span class="medidor-rot"><b>${escape(c.nome)}</b><span>${valor}</span></span>`
         + `<span class="medidor-barra"><span style="width:${pct ?? 0}%;background:${cor(pct ?? 0)}"></span></span></span>`;

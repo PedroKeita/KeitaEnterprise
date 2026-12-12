@@ -15,6 +15,7 @@ const COLORS = ['#3b82f6', '#10b981', '#f59e0b', '#ec4899', '#8b7cf6', '#ef4444'
 
 const app = express();
 app.use(express.json({ limit: '2mb' }));
+import { iniciarUsoClaude } from './cerebros/usoClaude.ts';
 import { estadoConexoes, salvarChaveGemini, removerChaveGemini, baixarModelo, abrirTerminal, escreverTerminal, redimensionarTerminal, fecharTerminal, ouvirTerminal } from './conexoes.ts';
 
 const api = express.Router();
@@ -325,6 +326,7 @@ if (PROD && fs.existsSync('dist')) {
 app.listen(PORT, '127.0.0.1', () => {
   console.log(`\n🏢 Keita Enterprise rodando em http://localhost:${PORT}`);
   iniciarRotinas();
+  iniciarUsoClaude(); // barra do Claude igual ao /usage (lê a cada 3 min)
   refreshProviders().then((p) => {
     console.log(p.ollama.online ? `💻 Ollama: ${p.ollama.models.map((m) => m.id).join(', ') || 'nenhum modelo baixado'}` : '💻 Ollama: não encontrado');
     console.log(p.gemini.configured ? '✨ Gemini: configurado' : '✨ Gemini: sem GEMINI_API_KEY no .env');
