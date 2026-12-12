@@ -13,7 +13,7 @@ export function skillsDir() {
   return v && fs.existsSync(v) ? path.join(v, 'Escritório IA', 'Skills') : path.join(DATA_DIR, 'skills');
 }
 
-const NOMES_ANTIGOS = Object.freeze({
+const OLD_NAMES = Object.freeze({
   'controlar-prazos': 'track-deadlines', 'nota-obsidian': 'obsidian-note', 'pesquisar-com-fontes': 'research-with-sources',
   'plano-semanal': 'weekly-plan', 'priorizar-tarefas': 'prioritize-tasks', 'quebrar-tarefa': 'break-down-task',
   'resumir-conteudo': 'summarize-content', 'revisar-entrega': 'review-deliverable',
@@ -25,11 +25,11 @@ export function seedSkills() {
   fs.mkdirSync(dir, { recursive: true });
   if (!fs.existsSync(SEED)) return;
   // nomes antigos (em português) viram os novos, guardando o que o dono editou
-  for (const [antigo, novo] of Object.entries(NOMES_ANTIGOS)) {
-    const de = path.join(dir, `${antigo}.md`), para = path.join(dir, `${novo}.md`);
-    if (fs.existsSync(de) && !fs.existsSync(para)) {
-      fs.renameSync(de, para);
-      fs.writeFileSync(para, fs.readFileSync(para, 'utf8').replace(/^name:\s*.+$/m, `name: ${novo}`));
+  for (const [old, newValue] of Object.entries(OLD_NAMES)) {
+    const fromPath = path.join(dir, `${old}.md`), toPath = path.join(dir, `${newValue}.md`);
+    if (fs.existsSync(fromPath) && !fs.existsSync(toPath)) {
+      fs.renameSync(fromPath, toPath);
+      fs.writeFileSync(toPath, fs.readFileSync(toPath, 'utf8').replace(/^name:\s*.+$/m, `name: ${newValue}`));
     }
   }
   for (const f of fs.readdirSync(SEED)) {
@@ -41,8 +41,8 @@ function meta(file) {
   const txt = fs.readFileSync(file, 'utf8');
   const fm = txt.match(/^---\r?\n([\s\S]*?)\r?\n---/)?.[1] ?? '';
   const get = (k) => fm.match(new RegExp(`^${k}:\\s*(.+)$`, 'm'))?.[1]?.trim();
-  const nome = path.basename(file, '.md');
-  return { name: get('name') ?? nome, file: nome, description: get('description') ?? '' };
+  const displayName = path.basename(file, '.md');
+  return { name: get('name') ?? displayName, file: displayName, description: get('description') ?? '' };
 }
 
 export function listSkills() {
@@ -51,22 +51,22 @@ export function listSkills() {
   } catch { return []; }
 }
 
-export function readSkill(nome) {
-  const alvo = slug(String(nome).replace(/\.md$/i, ''));
-  const achada = listSkills().find((s) => slug(s.file) === alvo || slug(s.name) === alvo);
-  if (!achada) return `Skill "${nome}" não existe. Skills disponíveis: ${listSkills().map((s) => s.name).join(', ') || 'nenhuma'}.`;
-  return fs.readFileSync(path.join(skillsDir(), achada.file + '.md'), 'utf8');
+export function readSkill(nameText) {
+  const targetPath = slug(String(nameText).replace(/\.md$/i, ''));
+  const found = listSkills().find((s) => slug(s.file) === targetPath || slug(s.name) === targetPath);
+  if (!found) return `Skill "${nameText}" não existe. Skills disponíveis: ${listSkills().map((s) => s.name).join(', ') || 'nenhuma'}.`;
+  return fs.readFileSync(path.join(skillsDir(), found.file + '.md'), 'utf8');
 }
 
-export function writeSkill(nome, conteudo) {
-  const arq = slug(String(nome).replace(/\.md$/i, '')) || 'skill';
+export function writeSkill(nameText, bodyText) {
+  const fileName = slug(String(nameText).replace(/\.md$/i, '')) || 'skill';
   fs.mkdirSync(skillsDir(), { recursive: true });
-  fs.writeFileSync(path.join(skillsDir(), arq + '.md'), String(conteudo));
-  return `Skill salva: ${arq}.md`;
+  fs.writeFileSync(path.join(skillsDir(), fileName + '.md'), String(bodyText));
+  return `Skill salva: ${fileName}.md`;
 }
 
 /** Linha para o prompt: o agente sabe que skills existem e consulta a que precisar. */
-export function skillsResumo() {
+export function skillsSummary() {
   const l = listSkills();
   if (!l.length) return '';
   return `Skills disponíveis (procedimentos prontos; leia com ler_skill antes de fazer algo parecido):\n${l.map((s) => `- ${s.name}: ${s.description}`).join('\n')}`;

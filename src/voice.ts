@@ -1,7 +1,7 @@
 // Microfone (grava WAV 16 kHz para transcrever) e voz dos funcionários (vozes do Windows/navegador).
 
 // ---------- microfone ----------
-export class Gravador {
+export class Recorder {
   // campos (declarados para o TypeScript; os valores são criados no construtor e nos métodos)
   declare chunks: any[];
   declare ctx: any;
@@ -9,25 +9,25 @@ export class Gravador {
   declare stream: any;
 
   /** onSilence: chamado quando a pessoa fala e depois fica ~1,3 s em silêncio. */
-  async start({ onSilence, onLevel }: { onSilence?: () => void; onLevel?: (nivel: number) => void } = {}) {
+  async start({ onSilence, onLevel }: { onSilence?: () => void; onLevel?: (tier: number) => void } = {}) {
     this.stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
     const ctx = (this.ctx = new AudioContext());
     const src = this.ctx.createMediaStreamSource(this.stream);
     this.proc = this.ctx.createScriptProcessor(4096, 1, 1);
     this.chunks = [];
-    let falou = false, quieto = 0, ruido = 0.01;
-    const inicio = performance.now();
+    let spoke = false, quiet = 0, noise = 0.01;
+    const startAt = performance.now();
     this.proc.onaudioprocess = (e) => {
       const d = e.inputBuffer.getChannelData(0);
       this.chunks.push(new Float32Array(d));
       let s = 0;
       for (let i = 0; i < d.length; i++) s += d[i] * d[i];
-      const nivel = Math.sqrt(s / d.length);
-      onLevel?.(nivel);
+      const levelNum = Math.sqrt(s / d.length);
+      onLevel?.(levelNum);
       const dt = d.length / ctx.sampleRate;
-      if (performance.now() - inicio < 400) { ruido = Math.max(ruido, nivel * 1.6); return; } // mede o ruído do ambiente
-      if (nivel > Math.max(0.02, ruido * 2)) { falou = true; quieto = 0; }
-      else if (falou && (quieto += dt) > 1.3) { falou = false; onSilence?.(); }
+      if (performance.now() - startAt < 400) { noise = Math.max(noise, levelNum * 1.6); return; } // mede o ruído do ambiente
+      if (levelNum > Math.max(0.02, noise * 2)) { spoke = true; quiet = 0; }
+      else if (spoke && (quiet += dt) > 1.3) { spoke = false; onSilence?.(); }
     };
     src.connect(this.proc);
     this.proc.connect(this.ctx.destination);
@@ -73,18 +73,18 @@ function wav(samples, rate) {
 }
 
 // ---------- voz ----------
-const FEMININOS = /^(alice|beatriz|isabel|raquel|ester|rute|ingrid|carmen|lis|liz|elis|ruth|miriam|yasmin|jasmin|agnes|ines|inês|rachel|nicole|gabrielle|michelle|danielle|esther|evelyn|karen|kim|sharon|vivian|lilian|eloise|heloise|heloíse|catherine|isis|ísis|madalena|abigail)$/i;
-const VOZ_F = /maria|francisca|thalita|leila|yara|raquel|brenda|elza|giovanna|leticia|manuela|fernanda|helena|female|feminina/i;
-const VOZ_M = /daniel|antonio|antônio|donato|fabio|humberto|julio|nicolau|valerio|male|masculina/i;
+const FEMININE_NAMES = /^(alice|beatriz|isabel|raquel|ester|rute|ingrid|carmen|lis|liz|elis|ruth|miriam|yasmin|jasmin|agnes|ines|inês|rachel|nicole|gabrielle|michelle|danielle|esther|evelyn|karen|kim|sharon|vivian|lilian|eloise|heloise|heloíse|catherine|isis|ísis|madalena|abigail)$/i;
+const VOICE_F = /maria|francisca|thalita|leila|yara|raquel|brenda|elza|giovanna|leticia|manuela|fernanda|helena|female|feminina/i;
+const VOICE_M = /daniel|antonio|antônio|donato|fabio|humberto|julio|nicolau|valerio|male|masculina/i;
 
-export function generoDe(nome) {
-  const n = String(nome).trim().split(/\s+/)[0];
-  return /a$/i.test(n) || FEMININOS.test(n) ? 'f' : 'm';
+export function genderOf(displayName) {
+  const n = String(displayName).trim().split(/\s+/)[0];
+  return /a$/i.test(n) || FEMININE_NAMES.test(n) ? 'f' : 'm';
 }
 const hash = (s) => [...String(s)].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7);
 
 /** Tira o que não deve ser lido em voz alta (código, markdown, emojis, links). */
-export function textoFalavel(t, max = 900) {
+export function speakableText(t, max = 900) {
   let s = String(t)
     .replace(/```[\s\S]*?```/g, ' ')
     .replace(/`([^`]*)`/g, '$1')
@@ -100,7 +100,7 @@ export function textoFalavel(t, max = 900) {
   return s;
 }
 
-export const voz = {
+export const voiceState = {
   /** fala em andamento (para cancelar quando outra começa) */
   atual: null as symbol | null,
   get ligada() {
@@ -112,52 +112,52 @@ export const voz = {
   },
   disponivel: 'speechSynthesis' in window,
   vozes() {
-    const todas = speechSynthesis.getVoices();
-    const pt = todas.filter((v) => /^pt[-_]?BR/i.test(v.lang));
-    const lista = pt.length ? pt : todas.filter((v) => /^pt/i.test(v.lang));
+    const allItems = speechSynthesis.getVoices();
+    const pt = allItems.filter((v) => /^pt[-_]?BR/i.test(v.lang));
+    const entries = pt.length ? pt : allItems.filter((v) => /^pt/i.test(v.lang));
     // vozes "Natural"/"Online" soam bem melhor: ficam na frente
-    return lista.sort((a, b) => (/natural|online|neural/i.test(b.name) ? 1 : 0) - (/natural|online|neural/i.test(a.name) ? 1 : 0));
+    return entries.sort((a, b) => (/natural|online|neural/i.test(b.name) ? 1 : 0) - (/natural|online|neural/i.test(a.name) ? 1 : 0));
   },
-  escolher(agente) {
-    const lista = this.vozes();
-    const g = generoDe(agente.name), h = hash(agente.id);
-    const mesmas = lista.filter((v) => (g === 'f' ? VOZ_F : VOZ_M).test(v.name));
-    const voice = mesmas.length ? mesmas[h % mesmas.length] : lista[0] ?? null;
+  escolher(member) {
+    const listArr = this.vozes();
+    const g = genderOf(member.name), h = hash(member.id);
+    const same = listArr.filter((v) => (g === 'f' ? VOICE_F : VOICE_M).test(v.name));
+    const voice = same.length ? same[h % same.length] : listArr[0] ?? null;
     // sem voz do gênero certo, muda o tom para diferenciar
-    const base = mesmas.length ? 1 : g === 'f' ? 1.25 : 0.75;
+    const base = same.length ? 1 : g === 'f' ? 1.25 : 0.75;
     return { voice, pitch: base + ((h % 7) - 3) * 0.03, rate: 1.05 + ((h >> 3) % 5) * 0.02 };
   },
   /** Fala o texto com a voz do funcionário. Devolve uma Promise que termina quando ele para de falar. */
-  falar(agente, texto, { onStart, onEnd, onWord }: { onStart?: () => void; onEnd?: () => void; onWord?: () => void } = {}): Promise<void> {
+  falar(agentEntry, textValue, { onStart, onEnd, onWord }: { onStart?: () => void; onEnd?: () => void; onWord?: () => void } = {}): Promise<void> {
     if (!this.disponivel || !this.ligada) return Promise.resolve();
     this.parar();
-    const limpo = textoFalavel(texto);
-    if (!limpo) return Promise.resolve();
-    const { voice, pitch, rate } = this.escolher(agente);
+    const cleaned = speakableText(textValue);
+    if (!cleaned) return Promise.resolve();
+    const { voice, pitch, rate } = this.escolher(agentEntry);
     // frases curtas: o Chrome corta falas muito longas
-    const partes = limpo.match(/[^.!?…]+[.!?…]*\s*/g)?.reduce((acc, f) => {
+    const parts = cleaned.match(/[^.!?…]+[.!?…]*\s*/g)?.reduce((acc, f) => {
       if (acc.length && (acc.at(-1) + f).length < 220) acc[acc.length - 1] += f; else acc.push(f);
       return acc;
-    }, []) ?? [limpo];
+    }, []) ?? [cleaned];
     const id = (this.atual = Symbol());
     return new Promise<void>((resolve) => {
       let i = 0;
-      const fim = () => { if (this.atual === id) this.atual = null; onEnd?.(); resolve(); };
-      const proxima = () => {
-        if (this.atual !== id) return fim();
-        if (i >= partes.length) return fim();
-        const u = new SpeechSynthesisUtterance(partes[i++].trim());
+      const endAt = () => { if (this.atual === id) this.atual = null; onEnd?.(); resolve(); };
+      const upcoming = () => {
+        if (this.atual !== id) return endAt();
+        if (i >= parts.length) return endAt();
+        const u = new SpeechSynthesisUtterance(parts[i++].trim());
         if (voice) u.voice = voice;
         u.lang = voice?.lang ?? 'pt-BR';
         u.pitch = pitch;
         u.rate = rate;
         u.onboundary = () => onWord?.();
-        u.onend = proxima;
-        u.onerror = proxima;
+        u.onend = upcoming;
+        u.onerror = upcoming;
         speechSynthesis.speak(u);
       };
       onStart?.();
-      proxima();
+      upcoming();
     });
   },
   parar() {
@@ -165,4 +165,4 @@ export const voz = {
     if (this.disponivel) speechSynthesis.cancel();
   },
 };
-if (voz.disponivel) speechSynthesis.getVoices(); // carrega a lista de vozes cedo
+if (voiceState.disponivel) speechSynthesis.getVoices(); // carrega a lista de vozes cedo

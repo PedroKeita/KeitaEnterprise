@@ -5,9 +5,9 @@ import fs from 'node:fs';
 import { spawn } from 'node:child_process';
 import { state, changed, bus, publicState, id, findAgent, findDept, findRoom, RANKS } from './core/store.ts';
 import { chat, createTask, runTask, listDeliverables, readDeliverable, iniciarReuniao, encerrarReuniao, falarNaReuniao, atualizarRadar, radarInfo, rodarRotina, rotinasInfo, iniciarRotinas } from './team/agents.ts';
-import { mudancasDeAgentes, reverterMudanca, escritoresCodigo } from './code/writer.ts';
-import { modeloValido, segundos, nomeValido, corValida, textoValido, guardaLocal, lerPrazo, modoComPrazo } from './core/validation.ts';
-import { providers, refreshProviders, modelOptions, resolveModel, transcribe, testarCerebro, statusCerebros, cotas, amostrasUso } from './ai/providers.ts';
+import { agentChanges, revertChange, codeWriters } from './code/writer.ts';
+import { validModel, seconds, isValidName, isValidColor, isValidText, localGuard, readDeadline, modeWithDeadline } from './core/validation.ts';
+import { providers, refreshProviders, modelOptions, resolveModel, transcribe, testBrain, statusCerebros, cotas, amostrasUso } from './ai/providers.ts';
 
 const PORT = Number(process.env.PORT) || 5173;
 const PROD = process.argv.includes('--prod');
@@ -15,14 +15,14 @@ const COLORS = ['#3b82f6', '#10b981', '#f59e0b', '#ec4899', '#8b7cf6', '#ef4444'
 
 const app = express();
 app.use(express.json({ limit: '2mb' }));
-import { iniciarUsoClaude } from './ai/claudeUsage.ts';
-import { estadoConexoes, salvarChaveApi, removerChaveApi, salvarChaveGemini, removerChaveGemini, baixarModelo, abrirTerminal, escreverTerminal, redimensionarTerminal, fecharTerminal, ouvirTerminal } from './core/connections.ts';
+import { startClaudeUsage } from './ai/claudeUsage.ts';
+import { connectionsState, saveApiKey, removeApiKey, saveGeminiKey, removeGeminiKey, downloadModel, openTerminal, writeTerminal, resizeTerminal, closeTerminal, listenTerminal } from './core/connections.ts';
 
 const api = express.Router();
 // QA: só a tela do próprio app pode chamar a API (bloqueia sites externos e DNS rebinding)
-api.use(guardaLocal(PORT));
+api.use(localGuard(PORT));
 // segundo plano: erro de tarefa nunca derruba o servidor
-const emSegundoPlano = (p) => Promise.resolve(p).catch((e) => console.error('[tarefa]', e?.message ?? e));
+const inBackground = (p) => Promise.resolve(p).catch((e) => console.error('[tarefa]', e?.message ?? e));
 const wrap = (fn) => async (req, res) => {
   try { await fn(req, res); } catch (e) { res.status(400).json({ error: e.message }); }
 };
@@ -31,31 +31,31 @@ const wrap = (fn) => async (req, res) => {
 api.get('/state', (req, res) => res.json(publicState()));
 
 // Cérebros disponíveis (modelos locais do Ollama e do Gemini)
-api.get('/codigo/mudancas', async (req, res) => res.json({ escritores: escritoresCodigo(), mudancas: await mudancasDeAgentes(30) }));
+api.get('/codigo/mudancas', async (req, res) => res.json({ escritores: codeWriters(), mudancas: await agentChanges(30) }));
 api.post('/codigo/reverter', async (req, res) => {
-  try { res.json({ ok: true, resultado: await reverterMudanca(String(req.body?.hash ?? '')) }); } catch (e) { res.status(400).json({ ok: false, erro: e.message }); }
+  try { res.json({ ok: true, resultado: await revertChange(String(req.body?.hash ?? '')) }); } catch (e) { res.status(400).json({ ok: false, erro: e.message }); }
 });
 api.post('/cerebro/testar', async (req, res) => {
-  try { res.json(await testarCerebro(modeloValido(req.body?.spec))); } catch (e) { res.status(400).json({ ok: false, erro: e.message }); }
+  try { res.json(await testBrain(validModel(req.body?.spec))); } catch (e) { res.status(400).json({ ok: false, erro: e.message }); }
 });
 // Conexões: chave do Gemini, Ollama e terminal de login das assinaturas
-api.get('/conexoes', async (req, res) => { await refreshProviders(); res.json(estadoConexoes()); });
-api.put('/conexoes/gemini', wrap(async (req, res) => { const r = await salvarChaveGemini(req.body?.chave); await refreshProviders(); res.json(r); }));
-api.put('/conexoes/api/:id', wrap(async (req, res) => res.json(await salvarChaveApi(req.params.id, req.body?.chave))));
-api.delete('/conexoes/api/:id', wrap(async (req, res) => res.json(await removerChaveApi(req.params.id))));
-api.delete('/conexoes/gemini', (req, res) => res.json(removerChaveGemini()));
-api.post('/conexoes/ollama/baixar', wrap((req, res) => res.json(baixarModelo(req.body?.modelo))));
-api.post('/terminal', wrap(async (req, res) => res.json(await abrirTerminal(req.body?.provedor, req.body?.cols, req.body?.rows))));
-api.post('/terminal/:id/entrada', wrap((req, res) => { escreverTerminal(req.params.id, req.body?.dados); res.json({ ok: true }); }));
-api.post('/terminal/:id/tamanho', wrap((req, res) => { redimensionarTerminal(req.params.id, req.body?.cols, req.body?.rows); res.json({ ok: true }); }));
-api.delete('/terminal/:id', (req, res) => { fecharTerminal(req.params.id); res.json({ ok: true }); });
+api.get('/conexoes', async (req, res) => { await refreshProviders(); res.json(connectionsState()); });
+api.put('/conexoes/gemini', wrap(async (req, res) => { const r = await saveGeminiKey(req.body?.chave); await refreshProviders(); res.json(r); }));
+api.put('/conexoes/api/:id', wrap(async (req, res) => res.json(await saveApiKey(req.params.id, req.body?.chave))));
+api.delete('/conexoes/api/:id', wrap(async (req, res) => res.json(await removeApiKey(req.params.id))));
+api.delete('/conexoes/gemini', (req, res) => res.json(removeGeminiKey()));
+api.post('/conexoes/ollama/baixar', wrap((req, res) => res.json(downloadModel(req.body?.modelo))));
+api.post('/terminal', wrap(async (req, res) => res.json(await openTerminal(req.body?.provedor, req.body?.cols, req.body?.rows))));
+api.post('/terminal/:id/entrada', wrap((req, res) => { writeTerminal(req.params.id, req.body?.dados); res.json({ ok: true }); }));
+api.post('/terminal/:id/tamanho', wrap((req, res) => { resizeTerminal(req.params.id, req.body?.cols, req.body?.rows); res.json({ ok: true }); }));
+api.delete('/terminal/:id', (req, res) => { closeTerminal(req.params.id); res.json({ ok: true }); });
 api.get('/terminal/:id/saida', (req, res) => {
-  let parar = () => {};
+  let unsubscribe = () => {};
   try {
     res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' });
-    parar = ouvirTerminal(req.params.id, (t) => res.write(`data: ${JSON.stringify(t)}\n\n`));
+    unsubscribe = listenTerminal(req.params.id, (t) => res.write(`data: ${JSON.stringify(t)}\n\n`));
   } catch (e) { res.end(`event: erro\ndata: ${JSON.stringify(e.message)}\n\n`); }
-  req.on('close', () => parar());
+  req.on('close', () => unsubscribe());
 });
 api.get('/cotas', (req, res) => res.json({ cotas: cotas(), orcamentos: state.settings.orcamentos ?? {} }));
 api.get('/cotas/amostras', (req, res) => res.json(amostrasUso()));
@@ -88,7 +88,7 @@ api.get('/events', (req, res) => {
 api.patch('/settings', wrap((req, res) => {
   const { ownerName, context, defaultModel, obsidianVault } = req.body ?? {};
   if (obsidianVault !== undefined) state.settings.obsidianVault = String(obsidianVault).trim();
-  if (defaultModel !== undefined) state.settings.defaultModel = modeloValido(defaultModel);
+  if (defaultModel !== undefined) state.settings.defaultModel = validModel(defaultModel);
   if (ownerName !== undefined) state.settings.ownerName = String(ownerName).trim() || 'Chefe';
   if (context !== undefined) state.settings.context = String(context);
   changed();
@@ -97,7 +97,7 @@ api.patch('/settings', wrap((req, res) => {
 
 // Validação dos campos de departamento e sala (erros viram 400 pelo wrap)
 // Grupo = edifício do campus. Vazio = sem grupo (vai para a Expansão). O Central só aceita a Diretoria (andares fixos).
-const grupoValido = (v, depId) => {
+const isValidGroup = (v, depId) => {
   if (v == null || v === '') return null;
   const g = String(v);
   if (!(state.grupos ?? []).some((x) => x.id === g)) throw new Error('Grupo desconhecido');
@@ -107,15 +107,15 @@ const grupoValido = (v, depId) => {
 
 // Departamentos
 api.post('/departments', wrap((req, res) => {
-  const { name, description = '', color, grupo } = req.body ?? {};
+  const { name, description = '', color, grupo: group } = req.body ?? {};
   const dep = {
     id: id('dep'),
-    name: nomeValido(name, 'ao departamento'),
-    description: textoValido(description),
-    color: color === undefined || color === null ? COLORS[state.departments.length % COLORS.length] : corValida(color),
+    name: isValidName(name, 'ao departamento'),
+    description: isValidText(description),
+    color: color === undefined || color === null ? COLORS[state.departments.length % COLORS.length] : isValidColor(color),
     grupo: null,
   };
-  dep.grupo = grupoValido(grupo, dep.id);
+  dep.grupo = isValidGroup(group, dep.id);
   state.departments.push(dep);
   changed();
   res.json(dep);
@@ -125,12 +125,12 @@ api.patch('/departments/:id', wrap((req, res) => {
   if (!dep) throw new Error('Departamento não encontrado');
   const b = req.body ?? {};
   // valida tudo antes de mudar qualquer campo
-  const novo: Record<string, any> = {};
-  if (b.name !== undefined) novo.name = nomeValido(b.name, 'ao departamento');
-  if (b.color !== undefined) novo.color = corValida(b.color);
-  if (b.description !== undefined) novo.description = textoValido(b.description);
-  if (b.grupo !== undefined) novo.grupo = grupoValido(b.grupo, dep.id);
-  Object.assign(dep, novo);
+  const newValue: Record<string, any> = {};
+  if (b.name !== undefined) newValue.name = isValidName(b.name, 'ao departamento');
+  if (b.color !== undefined) newValue.color = isValidColor(b.color);
+  if (b.description !== undefined) newValue.description = isValidText(b.description);
+  if (b.grupo !== undefined) newValue.grupo = isValidGroup(b.grupo, dep.id);
+  Object.assign(dep, newValue);
   changed();
   res.json(dep);
 }));
@@ -140,7 +140,7 @@ api.delete('/departments/:id', wrap((req, res) => {
   state.rooms = state.rooms.filter((r) => r.departmentId !== req.params.id);
   state.agents = state.agents.filter((a) => !gone.includes(a.id));
   for (const g of gone) delete state.chats[g];
-  cancelarTarefasDe(gone);
+  cancelTasksOf(gone);
   changed();
   res.json({ ok: true });
 }));
@@ -148,9 +148,9 @@ api.delete('/departments/:id', wrap((req, res) => {
 // Salas (subdivisões de um departamento)
 api.post('/rooms', wrap((req, res) => {
   const { name, description = '', departmentId } = req.body ?? {};
-  const nome = nomeValido(name, 'à sala');
+  const displayName = isValidName(name, 'à sala');
   if (!findDept(departmentId)) throw new Error('Escolha um departamento');
-  const room = { id: id('sala'), departmentId, name: nome, description: textoValido(description) };
+  const room = { id: id('sala'), departmentId, name: displayName, description: isValidText(description) };
   state.rooms.push(room);
   changed();
   res.json(room);
@@ -160,10 +160,10 @@ api.patch('/rooms/:id', wrap((req, res) => {
   if (!room) throw new Error('Sala não encontrada');
   const b = req.body ?? {};
   // valida antes de mudar qualquer campo
-  const novo: Record<string, any> = {};
-  if (b.name !== undefined) novo.name = nomeValido(b.name, 'à sala');
-  if (b.description !== undefined) novo.description = textoValido(b.description);
-  Object.assign(room, novo);
+  const updated: Record<string, any> = {};
+  if (b.name !== undefined) updated.name = isValidName(b.name, 'à sala');
+  if (b.description !== undefined) updated.description = isValidText(b.description);
+  Object.assign(room, updated);
   changed();
   res.json(room);
 }));
@@ -176,21 +176,21 @@ api.delete('/rooms/:id', wrap((req, res) => {
 
 // Funcionários (agentes)
 /** Tarefas ainda não começadas de funcionários removidos viram erro (em vez de quebrar quando chegar a vez). */
-function cancelarTarefasDe(ids) {
+function cancelTasksOf(ids) {
   for (const t of state.tasks) if (ids.includes(t.agentId) && ['pendente', 'aguardando'].includes(t.status)) {
     t.status = 'erro';
     t.result = 'Erro: o funcionário desta tarefa foi removido';
     t.log.push({ at: Date.now(), text: 'Funcionário removido: tarefa cancelada' });
   }
 }
-const salaDoDept = (roomId, depId) => (roomId && findRoom(roomId)?.departmentId === depId ? roomId : null);
+const deptRoom = (roomId, depId) => (roomId && findRoom(roomId)?.departmentId === depId ? roomId : null);
 api.post('/agents', wrap((req, res) => {
   const b = req.body ?? {};
   const { departmentId, rank = 'agente' } = b;
   if (!findDept(departmentId)) throw new Error('Escolha um departamento');
   if (!RANKS[rank]) throw new Error('Nível inválido');
-  const ag = { id: id('ag'), name: nomeValido(b.name, 'ao funcionário'), role: nomeValido(b.role, 'ao cargo', 120), departmentId, rank,
-    roomId: salaDoDept(b.roomId, departmentId), personality: textoValido(b.personality, 4000), model: modeloValido(b.model), pensarMin: segundos(b.pensarMin), status: 'livre' };
+  const ag = { id: id('ag'), name: isValidName(b.name, 'ao funcionário'), role: isValidName(b.role, 'ao cargo', 120), departmentId, rank,
+    roomId: deptRoom(b.roomId, departmentId), personality: isValidText(b.personality, 4000), model: validModel(b.model), pensarMin: seconds(b.pensarMin), status: 'livre' };
   state.agents.push(ag);
   changed();
   res.json(ag);
@@ -200,23 +200,23 @@ api.patch('/agents/:id', wrap((req, res) => {
   if (!ag) throw new Error('Funcionário não encontrado');
   const b = req.body ?? {};
   // QA: valida tudo antes de mudar qualquer campo
-  const novo: Record<string, any> = {};
-  if (b.name !== undefined) novo.name = nomeValido(b.name, 'ao funcionário');
-  if (b.role !== undefined) novo.role = nomeValido(b.role, 'ao cargo', 120);
-  if (b.departmentId !== undefined) { if (!findDept(b.departmentId)) throw new Error('Departamento não encontrado'); novo.departmentId = b.departmentId; }
-  if (b.rank !== undefined) { if (!RANKS[b.rank]) throw new Error('Nível inválido'); novo.rank = b.rank; }
-  if (b.personality !== undefined) novo.personality = textoValido(b.personality, 4000);
-  if (b.model !== undefined) novo.model = modeloValido(b.model);
-  if (b.pensarMin !== undefined) novo.pensarMin = segundos(b.pensarMin);
-  novo.roomId = salaDoDept(b.roomId !== undefined ? b.roomId : ag.roomId, novo.departmentId ?? ag.departmentId);
-  Object.assign(ag, novo);
+  const updated: Record<string, any> = {};
+  if (b.name !== undefined) updated.name = isValidName(b.name, 'ao funcionário');
+  if (b.role !== undefined) updated.role = isValidName(b.role, 'ao cargo', 120);
+  if (b.departmentId !== undefined) { if (!findDept(b.departmentId)) throw new Error('Departamento não encontrado'); updated.departmentId = b.departmentId; }
+  if (b.rank !== undefined) { if (!RANKS[b.rank]) throw new Error('Nível inválido'); updated.rank = b.rank; }
+  if (b.personality !== undefined) updated.personality = isValidText(b.personality, 4000);
+  if (b.model !== undefined) updated.model = validModel(b.model);
+  if (b.pensarMin !== undefined) updated.pensarMin = seconds(b.pensarMin);
+  updated.roomId = deptRoom(b.roomId !== undefined ? b.roomId : ag.roomId, updated.departmentId ?? ag.departmentId);
+  Object.assign(ag, updated);
   changed();
   res.json(ag);
 }));
 api.delete('/agents/:id', wrap((req, res) => {
   state.agents = state.agents.filter((a) => a.id !== req.params.id);
   delete state.chats[req.params.id];
-  cancelarTarefasDe([req.params.id]);
+  cancelTasksOf([req.params.id]);
   changed();
   res.json({ ok: true });
 }));
@@ -226,17 +226,17 @@ api.post('/reuniao/iniciar', (req, res) => { iniciarReuniao(); res.json({ ok: tr
 api.post('/reuniao/encerrar', (req, res) => { encerrarReuniao(); res.json({ ok: true }); });
 api.post('/reuniao/falar', wrap(async (req, res) => {
   const b = req.body ?? {};
-  const texto = String(b.texto ?? '').trim();
-  if (!texto) return res.status(400).json({ error: 'Mensagem vazia' });
-  res.json(falarNaReuniao(texto, { falado: !!b.falado, modo: b.modo }));
+  const textValue = String(b.texto ?? '').trim();
+  if (!textValue) return res.status(400).json({ error: 'Mensagem vazia' });
+  res.json(falarNaReuniao(textValue, { falado: !!b.falado, modo: b.modo }));
 }));
 
 // Conversa
 api.get('/agents/:id/chat', (req, res) => res.json(state.chats[req.params.id] ?? []));
 api.post('/agents/:id/chat', wrap(async (req, res) => {
-  const texto = String(req.body?.message ?? '').trim();
-  if (!texto) throw new Error('Escreva uma mensagem');
-  const reply = await chat(req.params.id, texto, { falado: !!req.body?.falado });
+  const textArg = String(req.body?.message ?? '').trim();
+  if (!textArg) throw new Error('Escreva uma mensagem');
+  const reply = await chat(req.params.id, textArg, { falado: !!req.body?.falado });
   res.json({ reply });
 }));
 // Microfone: recebe o áudio (WAV) e devolve o texto transcrito pelo Gemini
@@ -264,12 +264,12 @@ api.get('/tasks/:id', wrap((req, res) => {
   res.json({ ...t, subtasks: state.tasks.filter((x) => x.parentId === t.id) });
 }));
 api.post('/tasks', wrap((req, res) => {
-  const { agentId, title, description = '', modo = 'normal', prazo = '', model = '' } = req.body ?? {};
+  const { agentId, title, description = '', modo: taskMode = 'normal', prazo: deadline = '', model = '' } = req.body ?? {};
   if (typeof title !== 'string' || !title.trim()) throw new Error('Dê um título à tarefa');
-  const quando = lerPrazo(prazo);
-  const modoFinal = modoComPrazo(modo, quando);
-  const t = createTask({ agentId, title: title.trim().slice(0, 200), description: textoValido(description, 20000), modo: modoFinal, prazo: Number.isFinite(quando) ? quando : null, model: modeloValido(model) });
-  emSegundoPlano(runTask(t.id)); // roda em segundo plano
+  const when = readDeadline(deadline);
+  const finalMode = modeWithDeadline(taskMode, when);
+  const t = createTask({ agentId, title: title.trim().slice(0, 200), description: isValidText(description, 20000), modo: finalMode, prazo: Number.isFinite(when) ? when : null, model: validModel(model) });
+  inBackground(runTask(t.id)); // roda em segundo plano
   res.json(t);
 }));
 api.post('/tasks/:id/retry', wrap((req, res) => {
@@ -283,8 +283,8 @@ api.post('/tasks/:id/retry', wrap((req, res) => {
     t.log.push({ at: Date.now(), text: `Passada de ${findAgent(t.agentId)?.name ?? '?'} para ${findAgent(req.body.agentId).name}` });
     t.agentId = req.body.agentId;
   }
-  if (req.body?.model !== undefined) t.model = modeloValido(req.body.model);
-  emSegundoPlano(runTask(t.id));
+  if (req.body?.model !== undefined) t.model = validModel(req.body.model);
+  inBackground(runTask(t.id));
   res.json({ ok: true });
 }));
 api.delete('/tasks/:id', wrap((req, res) => {
@@ -295,10 +295,10 @@ api.delete('/tasks/:id', wrap((req, res) => {
   res.json({ ok: true });
 }));
 api.post('/tasks/clear-done', (req, res) => {
-  const antes = state.tasks.length;
+  const before = state.tasks.length;
   state.tasks = state.tasks.filter((t) => t.status !== 'concluida');
   changed();
-  res.json({ ok: true, removidas: antes - state.tasks.length });
+  res.json({ ok: true, removidas: before - state.tasks.length });
 });
 
 // Entregas (documentos que os agentes salvaram)
@@ -328,7 +328,7 @@ if (PROD && fs.existsSync('dist')) {
 app.listen(PORT, '127.0.0.1', () => {
   console.log(`\n🏢 Keita Enterprise rodando em http://localhost:${PORT}`);
   iniciarRotinas();
-  iniciarUsoClaude(); // barra do Claude igual ao /usage (lê a cada 3 min)
+  startClaudeUsage(); // barra do Claude igual ao /usage (lê a cada 3 min)
   refreshProviders().then((p) => {
     console.log(p.ollama.online ? `💻 Ollama: ${p.ollama.models.map((m) => m.id).join(', ') || 'nenhum modelo baixado'}` : '💻 Ollama: não encontrado');
     console.log(p.gemini.configured ? '✨ Gemini: configurado' : '✨ Gemini: sem GEMINI_API_KEY no .env');

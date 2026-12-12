@@ -4,15 +4,15 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { state, findDept } from '../core/store.ts';
-import { previsaoDeFim } from './forecast.ts';
-import type { RespostaJson, Saida, SaudeProvedor, UsoCerebros } from '../core/types.ts';
+import { forecastEnd } from './forecast.ts';
+import type { JsonResponse, Output, ProviderHealth, BrainUsage } from '../core/types.ts';
 import { GEMINI_KEY, GEMINI_DEFAULT, CLI, providers } from './common.ts';
 
 // ---------- saúde dos cérebros (cota) ----------
 // Quando um provedor avisa que a cota acabou, ele fica bloqueado até a hora de volta (ou 1 h se não disser).
 // Nenhuma tarefa gasta tentativas nele enquanto estiver bloqueado, e a tela mostra o estado.
-export const saude: Record<string, SaudeProvedor> = {};
-export function horaDeVolta(msg) {
+export const health: Record<string, ProviderHealth> = {};
+export function returnTime(msg) {
   const t = String(msg);
   const rel = /resets?\s+in\s*(?:(\d+)\s*h)?\s*(?:(\d+)\s*m)?/i.exec(t);
   if (rel && (rel[1] || rel[2])) return Date.now() + ((+rel[1] || 0) * 60 + (+rel[2] || 0)) * 60000;
@@ -27,112 +27,112 @@ export function horaDeVolta(msg) {
   }
   return null;
 }
-export function marcarLimite(provider, msg) {
-  const ate = horaDeVolta(msg) ?? Date.now() + 60 * 60000;
-  saude[provider] = { ...(saude[provider] ?? {}), bloqueadoAte: ate, ultimoErro: String(msg).slice(0, 200) };
-  salvarUso();
-  console.log(`[ia] ${provider} sem cota até ${new Date(ate).toLocaleString('pt-BR')}`);
+export function markLimit(provider, msg) {
+  const until = returnTime(msg) ?? Date.now() + 60 * 60000;
+  health[provider] = { ...(health[provider] ?? {}), bloqueadoAte: until, ultimoErro: String(msg).slice(0, 200) };
+  saveUsage();
+  console.log(`[ia] ${provider} sem cota até ${new Date(until).toLocaleString('pt-BR')}`);
 }
-export function marcarOk(provider) {
-  const s = saude[provider] ?? {};
-  saude[provider] = { ...s, bloqueadoAte: 0, ultimoOk: Date.now(), chamadas: (s.chamadas ?? 0) + 1 };
+export function markOk(provider) {
+  const s = health[provider] ?? {};
+  health[provider] = { ...s, bloqueadoAte: 0, ultimoOk: Date.now(), chamadas: (s.chamadas ?? 0) + 1 };
 }
 // ---------- uso e cotas (tela de Cotas) ----------
 // Cada pedido feito a um cérebro fica registrado (hora e tokens, quando a CLI informa) em data/uso-cerebros.json.
 // O Claude Code informa a porcentagem real do limite (janela de 5 h e semanal) nos eventos do modo stream-json.
-export const USO_ARQ = path.resolve('data', 'uso-cerebros.json');
-export let uso: UsoCerebros = { pedidos: [], limites: {}, amostras: {} };
-try { uso = { ...uso, ...JSON.parse(fs.readFileSync(USO_ARQ, 'utf8')) }; } catch { /* primeira vez */ }
-for (const [p, s] of Object.entries(uso.bloqueios ?? {})) if (s > Date.now()) saude[p] = { ...(saude[p] ?? {}), bloqueadoAte: s, ultimoErro: 'sem cota (antes de reiniciar)' };
-export let salvarUsoTimer = null;
-export function salvarUso() {
-  clearTimeout(salvarUsoTimer);
-  salvarUsoTimer = setTimeout(() => {
-    const limite = Date.now() - 31 * 86400000;
-    uso.pedidos = uso.pedidos.filter((x) => x.t > limite).slice(-8000);
-    uso.bloqueios = Object.fromEntries(Object.entries(saude).filter(([, s]) => s.bloqueadoAte > Date.now()).map(([p, s]) => [p, s.bloqueadoAte]));
-    try { fs.mkdirSync(path.dirname(USO_ARQ), { recursive: true }); fs.writeFileSync(USO_ARQ + '.tmp', JSON.stringify(uso)); fs.renameSync(USO_ARQ + '.tmp', USO_ARQ); } catch (e) { console.log('[ia] não salvei o uso:', e.message); }
+export const USAGE_FILE = path.resolve('data', 'uso-cerebros.json');
+export let usageInfo: BrainUsage = { pedidos: [], limites: {}, amostras: {} };
+try { usageInfo = { ...usageInfo, ...JSON.parse(fs.readFileSync(USAGE_FILE, 'utf8')) }; } catch { /* primeira vez */ }
+for (const [p, s] of Object.entries(usageInfo.bloqueios ?? {})) if (s > Date.now()) health[p] = { ...(health[p] ?? {}), bloqueadoAte: s, ultimoErro: 'sem cota (antes de reiniciar)' };
+export let saveUsageTimer = null;
+export function saveUsage() {
+  clearTimeout(saveUsageTimer);
+  saveUsageTimer = setTimeout(() => {
+    const limit = Date.now() - 31 * 86400000;
+    usageInfo.pedidos = usageInfo.pedidos.filter((x) => x.t > limit).slice(-8000);
+    usageInfo.bloqueios = Object.fromEntries(Object.entries(health).filter(([, s]) => s.bloqueadoAte > Date.now()).map(([p, s]) => [p, s.bloqueadoAte]));
+    try { fs.mkdirSync(path.dirname(USAGE_FILE), { recursive: true }); fs.writeFileSync(USAGE_FILE + '.tmp', JSON.stringify(usageInfo)); fs.renameSync(USAGE_FILE + '.tmp', USAGE_FILE); } catch (e) { console.log('[ia] não salvei o uso:', e.message); }
   }, 1500);
 }
-export function registrarUso(provider, tokens = 0) {
-  uso.pedidos.push({ p: provider, t: Date.now(), k: Math.round(Number(tokens) || 0) });
-  salvarUso();
+export function recordUsage(provider, tokens = 0) {
+  usageInfo.pedidos.push({ p: provider, t: Date.now(), k: Math.round(Number(tokens) || 0) });
+  saveUsage();
 }
 /** Guarda o que o provedor disse sobre o limite (porcentagem usada e quando volta). */
-export const emMs = (v) => (v == null ? null : typeof v === 'number' ? (v < 1e12 ? v * 1000 : v) : Date.parse(v) || null);
-export function registrarLimite(provider, ev) {
+export const toMs = (v) => (v == null ? null : typeof v === 'number' ? (v < 1e12 ? v * 1000 : v) : Date.parse(v) || null);
+export function recordLimit(provider, ev) {
   const info0 = ev.rate_limit_info ?? ev.rateLimitInfo ?? ev.rate_limits ?? ev;
   // o Claude Code manda as janelas em unifiedWindows: { five_hour: { utilization: 0.33, resetsAt }, seven_day: {...} }
   const info = info0?.unifiedWindows ?? info0;
-  const lista = Array.isArray(info) ? info : info && typeof info === 'object' && !('utilization' in info) && !('used_percentage' in info) && !('status' in info) ? Object.entries(info).map(([k, v]) => ({ rateLimitType: k, ...(v as object) })) : [info];
-  for (const i of lista) {
+  const entries = Array.isArray(info) ? info : info && typeof info === 'object' && !('utilization' in info) && !('used_percentage' in info) && !('status' in info) ? Object.entries(info).map(([k, v]) => ({ rateLimitType: k, ...(v as object) })) : [info];
+  for (const i of entries) {
     if (!i || typeof i !== 'object') continue;
-    const tipo = i.rateLimitType ?? i.type ?? i.window ?? 'geral';
+    const typeName = i.rateLimitType ?? i.type ?? i.window ?? 'geral';
     let pct = i.used_percentage ?? i.usedPercentage ?? i.utilization ?? null;
     if (pct != null && i.utilization != null && i.utilization <= 1) pct *= 100;
-    uso.limites[provider] ??= {};
-    uso.limites[provider][tipo] = { pct: pct == null ? null : Math.round(pct), volta: emMs(i.resets_at ?? i.resetsAt ?? i.reset_at), status: i.status ?? null, em: Date.now() };
+    usageInfo.limites[provider] ??= {};
+    usageInfo.limites[provider][typeName] = { pct: pct == null ? null : Math.round(pct), volta: toMs(i.resets_at ?? i.resetsAt ?? i.reset_at), status: i.status ?? null, em: Date.now() };
   }
-  uso.amostras[provider + ':limite'] = JSON.stringify(ev).slice(0, 600);
-  salvarUso();
+  usageInfo.amostras[provider + ':limite'] = JSON.stringify(ev).slice(0, 600);
+  saveUsage();
 }
 /** Para descobrir o formato de cada CLI: guarda um exemplo de cada tipo de evento. */
-export function amostra(provider, ev) {
+export function sample(provider, ev) {
   const k = `${provider}:${ev.type ?? ev.event ?? '?'}`;
-  if (!uso.amostras[k]) { uso.amostras[k] = JSON.stringify(ev).slice(0, 600); salvarUso(); }
+  if (!usageInfo.amostras[k]) { usageInfo.amostras[k] = JSON.stringify(ev).slice(0, 600); saveUsage(); }
 }
-export const JANELAS = { claude: [['five_hour', '5 horas', 5 * 3600000], ['seven_day', 'Semana', 7 * 86400000]], agy: [['semana', 'Semana', 7 * 86400000]], copilot: [['mes', 'Mês (plano, zera dia 1º)', 30 * 86400000]] };
+export const WINDOWS = { claude: [['five_hour', '5 horas', 5 * 3600000], ['seven_day', 'Semana', 7 * 86400000]], agy: [['semana', 'Semana', 7 * 86400000]], copilot: [['mes', 'Mês (plano, zera dia 1º)', 30 * 86400000]] };
 /** Dados da tela de Cotas. Porcentagem real quando o provedor informa; senão, o uso medido pelo app contra o orçamento definido por você. */
 /** Uso de cada janela (5 h, semana, mês) de um provedor, sem considerar bloqueio por erro de cota. */
-function medirJanelas(id) {
-  const orc = state.settings?.orcamentos ?? {};
-  return (JANELAS[id] ?? []).map(([tipo, nome, dur]) => {
+function measureWindows(id) {
+  const budget = state.settings?.orcamentos ?? {};
+  return (WINDOWS[id] ?? []).map(([typeName, displayName, dur]) => {
       // Copilot (plano): a franquia de créditos zera no dia 1º de cada mês, 00:00 UTC
-      const agora = new Date(), mesUTC = id === 'copilot' ? Date.UTC(agora.getUTCFullYear(), agora.getUTCMonth(), 1) : null;
-      const desde = mesUTC ?? Date.now() - dur;
-      const viraMes = mesUTC ? Date.UTC(agora.getUTCFullYear(), agora.getUTCMonth() + 1, 1) : null;
-      const pedidos = uso.pedidos.filter((x) => x.p === id && x.t > desde);
-      const real = uso.limites[id]?.[tipo];
-      const realValido = real && real.pct != null && (!real.volta || real.volta > Date.now());
-      const limite = Number(orc[`${id}:${tipo}`]) || null;
-      let pct = null, fonte = 'sem dado';
-      if (realValido) { pct = real.pct; fonte = 'informado pelo provedor'; }
-      else if (limite) { pct = Math.round((pedidos.length / limite) * 100); fonte = `estimado: ${pedidos.length} de ${limite} pedidos`; }
+      const now = new Date(), monthUtc = id === 'copilot' ? Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1) : null;
+      const since = monthUtc ?? Date.now() - dur;
+      const monthRollover = monthUtc ? Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1) : null;
+      const requests = usageInfo.pedidos.filter((x) => x.p === id && x.t > since);
+      const real = usageInfo.limites[id]?.[typeName];
+      const realValid = real && real.pct != null && (!real.volta || real.volta > Date.now());
+      const maxAllowed = Number(budget[`${id}:${typeName}`]) || null;
+      let pct = null, source = 'sem dado';
+      if (realValid) { pct = real.pct; source = 'informado pelo provedor'; }
+      else if (maxAllowed) { pct = Math.round((requests.length / maxAllowed) * 100); source = `estimado: ${requests.length} de ${maxAllowed} pedidos`; }
       // quando a janela libera de novo: o provedor diz; senão, a virada do mês ou o pedido mais antigo saindo da janela
-      const maisAntigo = pedidos.reduce((m, x) => Math.min(m, x.t), Infinity);
-      const volta = realValido && real.volta ? real.volta : viraMes ?? (Number.isFinite(maisAntigo) ? maisAntigo + dur : null);
+      const oldest = requests.reduce((m, x) => Math.min(m, x.t), Infinity);
+      const returnsAt = realValid && real.volta ? real.volta : monthRollover ?? (Number.isFinite(oldest) ? oldest + dur : null);
       // a janela começou: Claude informa quando renova (início = renovação - duração); orçamento conta do 1º pedido
-      const inicio = realValido && real.volta ? real.volta - dur : mesUTC ?? (Number.isFinite(maisAntigo) ? maisAntigo : Date.now());
-      const acabaEm = previsaoDeFim({ pct, inicio, volta });
-      return { tipo, nome, dur, acabaEm, pct: pct == null ? null : Math.min(100, pct), fonte, pedidos: pedidos.length, tokens: pedidos.reduce((s, x) => s + x.k, 0),
-        volta, limite, desde, atualizado: realValido ? real.em ?? null : null };
+      const startAt = realValid && real.volta ? real.volta - dur : monthUtc ?? (Number.isFinite(oldest) ? oldest : Date.now());
+      const endsAt = forecastEnd({ pct, inicio: startAt, volta: returnsAt });
+      return { tipo: typeName, nome: displayName, dur, acabaEm: endsAt, pct: pct == null ? null : Math.min(100, pct), fonte: source, pedidos: requests.length, tokens: requests.reduce((s, x) => s + x.k, 0),
+        volta: returnsAt, limite: maxAllowed, desde: since, atualizado: realValid ? real.em ?? null : null };
   });
 }
 
 /** Esgotou pelo uso (porcentagem informada ou orçamento definido por você)? Devolve até quando, ou null. */
-export function esgotadoAte(id): number | null {
-  const cheia = medirJanelas(id).find((j) => j.pct != null && j.pct >= 100);
-  return cheia ? cheia.volta ?? Date.now() + 3600000 : null;
+export function exhaustedUntil(id): number | null {
+  const fullWindow = measureWindows(id).find((j) => j.pct != null && j.pct >= 100);
+  return fullWindow ? fullWindow.volta ?? Date.now() + 3600000 : null;
 }
 
 /** Dados da tela de Cotas. Porcentagem real quando o provedor informa; senão, o uso medido pelo app contra o orçamento definido por você. */
-export function cotas() {
+export function quotas() {
   return ['claude', 'copilot', 'agy'].map((id) => {
-    const bloq = semCota(id) ? Math.max(saude[id]?.bloqueadoAte ?? 0, esgotadoAte(id) ?? 0) : null;
-    const janelas = medirJanelas(id).map(({ dur, desde, ...j }) => (bloq ? { ...j, pct: 100, fonte: 'cota esgotada', volta: bloq } : j));
-    return { id, nome: NOMES[id], instalado: !!providers[id].available, estado: !providers[id].available ? 'desligado' : bloq ? 'sem_cota' : 'ok', janelas };
+    const blocked = outOfQuota(id) ? Math.max(health[id]?.bloqueadoAte ?? 0, exhaustedUntil(id) ?? 0) : null;
+    const windowList = measureWindows(id).map(({ dur, desde: sinceMs, ...j }) => (blocked ? { ...j, pct: 100, fonte: 'cota esgotada', volta: blocked } : j));
+    return { id, nome: NAMES[id], instalado: !!providers[id].available, estado: !providers[id].available ? 'desligado' : blocked ? 'sem_cota' : 'ok', janelas: windowList };
   });
 }
-export function amostrasUso() { return { limites: uso.limites, amostras: uso.amostras }; }
+export function usageSamples() { return { limites: usageInfo.limites, amostras: usageInfo.amostras }; }
 
 /** Sem cota: bloqueado por erro de limite (salvo entre reinícios) ou com o uso da janela em 100%. */
-export function semCota(provider) {
-  if ((saude[provider]?.bloqueadoAte ?? 0) > Date.now()) return true;
-  return ['claude', 'copilot', 'agy'].includes(provider) && (esgotadoAte(provider) ?? 0) > Date.now();
+export function outOfQuota(provider) {
+  if ((health[provider]?.bloqueadoAte ?? 0) > Date.now()) return true;
+  return ['claude', 'copilot', 'agy'].includes(provider) && (exhaustedUntil(provider) ?? 0) > Date.now();
 }
-export const NOMES = { claude: 'Claude', copilot: 'Copilot', agy: 'Antigravity', gemini: 'Gemini (API)', ollama: 'Local' };
-export function disponivel(p) {
-  if (semCota(p)) return false;
+export const NAMES = { claude: 'Claude', copilot: 'Copilot', agy: 'Antigravity', gemini: 'Gemini (API)', ollama: 'Local' };
+export function available(p) {
+  if (outOfQuota(p)) return false;
   if (p === 'claude') return providers.claude.available;
   if (p === 'copilot' || p === 'agy') return providers[p].available;
   if (p === 'gemini') return !!GEMINI_KEY;
@@ -140,9 +140,9 @@ export function disponivel(p) {
   return false;
 }
 /** Próximo cérebro com cota, na ordem: Claude, Antigravity, Gemini (API), Copilot, local. */
-export function alternativa(tentados, soGratis = false) {
-  for (const p of soGratis ? ['ollama', 'gemini'] : ['claude', 'agy', 'gemini', 'copilot', 'ollama']) {
-    if (tentados.includes(p) || !disponivel(p)) continue;
+export function alternative(tried, freeOnly = false) {
+  for (const p of freeOnly ? ['ollama', 'gemini'] : ['claude', 'agy', 'gemini', 'copilot', 'ollama']) {
+    if (tried.includes(p) || !available(p)) continue;
     if (p === 'claude') return 'claude:sonnet';
     if (p === 'agy') return `agy:${providers.agy.models.find((m) => /high/.test(m)) ?? 'default'}`;
     if (p === 'gemini') return `gemini:${GEMINI_DEFAULT}`;
@@ -151,18 +151,18 @@ export function alternativa(tentados, soGratis = false) {
   }
   return null;
 }
-export function msgSemCota() {
-  const partes = ['claude', 'copilot', 'agy'].filter(semCota)
-    .map((p) => `${NOMES[p]} volta ${new Date(saude[p].bloqueadoAte).toLocaleString('pt-BR', { weekday: 'short', hour: '2-digit', minute: '2-digit' })}`);
-  return `Sem cota em nenhum cérebro disponível agora${partes.length ? ` (${partes.join('; ')})` : ''}. A tarefa parou sem gastar mais.`;
+export function noQuotaMessage() {
+  const parts = ['claude', 'copilot', 'agy'].filter(outOfQuota)
+    .map((p) => `${NAMES[p]} volta ${new Date(health[p].bloqueadoAte).toLocaleString('pt-BR', { weekday: 'short', hour: '2-digit', minute: '2-digit' })}`);
+  return `Sem cota em nenhum cérebro disponível agora${parts.length ? ` (${parts.join('; ')})` : ''}. A tarefa parou sem gastar mais.`;
 }
 /** Estado para o indicador da tela. */
-export function statusCerebros() {
+export function brainStatus() {
   return ['claude', 'copilot', 'agy'].map((id) => {
-    const s = saude[id] ?? {};
-    const instalado = !!providers[id].available;
-    const bloq = semCota(id);
-    return { id, nome: NOMES[id], instalado, versao: providers[id].version || '', estado: !instalado ? 'desligado' : bloq ? 'sem_cota' : 'ok',
-      volta: bloq ? Math.max(s.bloqueadoAte ?? 0, esgotadoAte(id) ?? 0) : null, ultimoErro: s.ultimoErro || '', ultimoOk: s.ultimoOk || null, chamadas: s.chamadas || 0 };
+    const s = health[id] ?? {};
+    const installed = !!providers[id].available;
+    const blockedUntil = outOfQuota(id);
+    return { id, nome: NAMES[id], instalado: installed, versao: providers[id].version || '', estado: !installed ? 'desligado' : blockedUntil ? 'sem_cota' : 'ok',
+      volta: blockedUntil ? Math.max(s.bloqueadoAte ?? 0, exhaustedUntil(id) ?? 0) : null, ultimoErro: s.ultimoErro || '', ultimoOk: s.ultimoOk || null, chamadas: s.chamadas || 0 };
   });
 }

@@ -2,8 +2,8 @@
 
 Uso:
   python scripts/restart.py            # para, gera o build da tela, sobe e confere
-  python scripts/restart.py --sem-build
-  python scripts/restart.py --parar    # só para
+  python scripts/restart.py --no-build
+  python scripts/restart.py --stop     # só para
 
 Sai com código 0 se o servidor respondeu; senão mostra o fim de logs/servidor.log e sai com 1.
 """
@@ -20,7 +20,7 @@ ESPERA_MAX_S = 60
 WIN = sys.platform == "win32"
 
 
-def porta() -> int:
+def read_port() -> int:
     env = os.path.join(RAIZ, ".env")
     if os.path.exists(env):
         with open(env, encoding="utf-8", errors="ignore") as f:
@@ -31,7 +31,7 @@ def porta() -> int:
     return 5173
 
 
-def pids_na_porta(p: int) -> set[int]:
+def pids_on_port(p: int) -> set[int]:
     if not WIN:
         r = subprocess.run(["lsof", "-ti", f"tcp:{p}", "-sTCP:LISTEN"], capture_output=True, text=True)
         return {int(x) for x in r.stdout.split()}
@@ -44,13 +44,13 @@ def pids_na_porta(p: int) -> set[int]:
     return pids - {0}
 
 
-def parar(p: int) -> None:
-    pids = pids_na_porta(p)
+def stop(p: int) -> None:
+    pids = pids_on_port(p)
     for pid in pids:
         cmd = ["taskkill", "/PID", str(pid), "/T", "/F"] if WIN else ["kill", "-9", str(pid)]
         subprocess.run(cmd, capture_output=True)
     for _ in range(20):  # espera a porta liberar
-        if not pids_na_porta(p):
+        if not pids_on_port(p):
             break
         time.sleep(0.25)
     print(f"parado ({len(pids)} processo(s))" if pids else "nada rodando na porta")
@@ -64,7 +64,7 @@ def build() -> None:
         sys.exit("build falhou; servidor não foi iniciado")
 
 
-def subir() -> None:
+def start() -> None:
     global LOG
     os.makedirs(os.path.dirname(LOG), exist_ok=True)
     try:
@@ -81,7 +81,7 @@ def subir() -> None:
     subprocess.Popen("npm start", shell=True, **opcoes)
 
 
-def esperar(p: int) -> bool:
+def wait_until_up(p: int) -> bool:
     url = f"http://127.0.0.1:{p}/api/state"
     fim = time.time() + ESPERA_MAX_S
     while time.time() < fim:
@@ -97,15 +97,15 @@ def esperar(p: int) -> bool:
 
 
 def main() -> None:
-    p = porta()
-    parar(p)
-    if "--parar" in sys.argv:
+    p = read_port()
+    stop(p)
+    if "--stop" in sys.argv or "--parar" in sys.argv:
         return
-    if "--sem-build" not in sys.argv:
+    if not {"--no-build", "--sem-build"} & set(sys.argv):
         build()
-    subir()
+    start()
     t0 = time.time()
-    if esperar(p):
+    if wait_until_up(p):
         print(f"servidor no ar em http://localhost:{p} ({time.time() - t0:.0f} s) · log: {os.path.relpath(LOG, RAIZ)}")
         return
     print(f"o servidor não respondeu em {ESPERA_MAX_S} s. Fim do log:")

@@ -2,36 +2,36 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {
-  state, changed, emit, id, findAgent, findDept, findRoom, slug, ENTREGAS_DIR, RANKS,
+  state, changed, emit, id, findAgent, findDept, findRoom, slug, DELIVERABLES_DIR, RANKS,
 } from '../core/store.ts';
 import { resolveModel, llmLoop, providers, GEMINI_BRACO } from '../ai/providers.ts';
-import { seedSkills, readSkill, writeSkill, skillsResumo } from './skills.ts';
-import { listarProjeto, lerProjeto, buscarProjeto, raizesProjetos } from '../code/projects.ts';
-import { escaparRegex } from '../core/validation.ts';
-import { escreverArquivo, editarArquivo, verificarProjeto, podeEscrever } from '../code/writer.ts';
-import type { Ferramenta, Rotina } from '../core/types.ts';
+import { seedSkills, readSkill, writeSkill, skillsSummary } from './skills.ts';
+import { listProject, readProject, searchProject, projectRoots } from '../code/projects.ts';
+import { escapeRegex } from '../core/validation.ts';
+import { writeProjectFile, editFile, verifyProject, canWrite } from '../code/writer.ts';
+import type { Tool, Routine } from '../core/types.ts';
 
 
 // ---------- entregas ----------
-export function saveDeliverable(agent, nome, conteudo) {
+export function saveDeliverable(agent, displayName, bodyText) {
   const dept = findDept(agent.departmentId);
-  const dir = path.join(ENTREGAS_DIR, slug(dept?.name ?? 'geral'));
+  const dir = path.join(DELIVERABLES_DIR, slug(dept?.name ?? 'geral'));
   fs.mkdirSync(dir, { recursive: true });
-  const base = slug(path.basename(nome).replace(/\.[a-z0-9]+$/i, '')), ext = path.extname(nome) || '.md';
+  const base = slug(path.basename(displayName).replace(/\.[a-z0-9]+$/i, '')), ext = path.extname(displayName) || '.md';
   // QA: nunca sobrescreve uma entrega anterior com o mesmo nome (vira -2, -3…)
   let file = base + ext;
   for (let n = 2; fs.existsSync(path.join(dir, file)); n++) file = `${base}-${n}${ext}`;
-  fs.writeFileSync(path.join(dir, file), conteudo, 'utf8');
+  fs.writeFileSync(path.join(dir, file), bodyText, 'utf8');
   const rel = `${path.basename(dir)}/${file}`;
   emit({ type: 'toast', kind: 'ok', text: `📄 ${agent.name} salvou ${rel}` });
   return rel;
 }
 
 export function listDeliverables() {
-  if (!fs.existsSync(ENTREGAS_DIR)) return [];
+  if (!fs.existsSync(DELIVERABLES_DIR)) return [];
   const out = [];
-  for (const dep of fs.readdirSync(ENTREGAS_DIR)) {
-    const dir = path.join(ENTREGAS_DIR, dep);
+  for (const dep of fs.readdirSync(DELIVERABLES_DIR)) {
+    const dir = path.join(DELIVERABLES_DIR, dep);
     if (!fs.statSync(dir).isDirectory()) continue;
     for (const f of fs.readdirSync(dir)) {
       const st = fs.statSync(path.join(dir, f));
@@ -42,8 +42,8 @@ export function listDeliverables() {
 }
 
 export function readDeliverable(rel) {
-  const full = path.resolve(ENTREGAS_DIR, rel);
-  if (!full.startsWith(path.resolve(ENTREGAS_DIR) + path.sep)) throw new Error('Caminho inválido');
+  const full = path.resolve(DELIVERABLES_DIR, rel);
+  if (!full.startsWith(path.resolve(DELIVERABLES_DIR) + path.sep)) throw new Error('Caminho inválido');
   return fs.readFileSync(full, 'utf8');
 }
 
@@ -69,22 +69,22 @@ export function insideVault(rel) {
   return full;
 }
 
-export function searchDocs(consulta) {
+export function searchDocs(query) {
   if (!vault() || !fs.existsSync(vault())) return 'Cofre do Obsidian não encontrado. Configure o caminho em ⚙️.';
-  const termos = consulta.toLowerCase().split(/\s+/).filter((t) => t.length > 1);
+  const words = query.toLowerCase().split(/\s+/).filter((t) => t.length > 1);
   const res = [];
   for (const rel of walkNotes(vault())) {
-    const nome = rel.toLowerCase();
+    const nameText = rel.toLowerCase();
     let txt = '';
     try { txt = fs.readFileSync(path.join(vault(), rel), 'utf8'); } catch { continue; }
     const low = txt.toLowerCase();
     let score = 0;
-    for (const t of termos) {
-      if (nome.includes(t)) score += 5;
+    for (const t of words) {
+      if (nameText.includes(t)) score += 5;
       score += Math.min(10, low.split(t).length - 1);
     }
     if (score > 0) {
-      const i = Math.max(0, low.indexOf(termos.find((t) => low.includes(t)) ?? ''));
+      const i = Math.max(0, low.indexOf(words.find((t) => low.includes(t)) ?? ''));
       res.push({ rel, score, trecho: txt.slice(Math.max(0, i - 80), i + 220).replace(/\s+/g, ' ') });
     }
   }
@@ -99,11 +99,11 @@ export function readDoc(rel) {
   return txt.length > 20000 ? txt.slice(0, 20000) + '\n\n[…nota cortada…]' : txt;
 }
 
-export function writeDoc(agent, rel, conteudo) {
+export function writeDoc(agent, rel, fileContent) {
   const clean = rel.replace(/^[/\\]+/, '').replace(new RegExp(`^${OBS_FOLDER}[/\\\\]`), '');
   const full = insideVault(path.join(OBS_FOLDER, clean.endsWith('.md') ? clean : `${clean}.md`));
   fs.mkdirSync(path.dirname(full), { recursive: true });
-  fs.writeFileSync(full, conteudo, 'utf8');
+  fs.writeFileSync(full, fileContent, 'utf8');
   const shown = path.relative(vault(), full);
   emit({ type: 'toast', kind: 'ok', text: `🗂️ ${agent.name} escreveu no Obsidian: ${shown}` });
   return `Nota salva em ${shown}`;

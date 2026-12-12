@@ -13,12 +13,12 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { state, findDept } from '../core/store.ts';
 
-import { APIS, IDS_API, ehApi, estadoApis, atualizarApis, cabecalhos, modeloPadrao, configurada } from './apis.ts';
-import { OLLAMA_URL, GEMINI_KEY, GEMINI_URL, GEMINI_DEFAULT, GEMINI_BRACO, MAX_TURNS, CLI, providers, toolDefs, clean, podarMsgs, postJson } from './common.ts';
-import { Vagas, LIMITES_PADRAO } from './slots.ts';
-import { saude, marcarLimite, marcarOk, semCota, NOMES, alternativa, msgSemCota } from './quota.ts';
+import { APIS, API_IDS, isApi, apiState, refreshApis, buildHeaders, defaultModelFor, isConfigured } from './apis.ts';
+import { OLLAMA_URL, GEMINI_KEY, GEMINI_URL, GEMINI_DEFAULT, GEMINI_RIGHT_HAND, MAX_TURNS, CLI, providers, toolDefs, clean, pruneMsgs, postJson } from './common.ts';
+import { Slots, DEFAULT_LIMITS } from './slots.ts';
+import { health, markLimit, markOk, outOfQuota, NAMES, alternative, noQuotaMessage } from './quota.ts';
 import { checkClaude, claudeLoop } from './claude.ts';
-import { runCli, textoCli, checkCli, cliLoop } from './cli.ts';
+import { runCli, cliText, checkCli, cliLoop } from './cli.ts';
 // No Windows, conexões IPv6 quebradas fazem o Gemini "travar"; IPv4 primeiro resolve
 dns.setDefaultResultOrder('ipv4first');
 
@@ -42,7 +42,7 @@ export async function refreshProviders() {
         .filter((m) => /^gemini-.*(flash|pro)/.test(m.id) && !/(tts|audio|image|live|embedding)/.test(m.id));
     } catch { /* tenta de novo depois */ }
   }
-  await atualizarApis();
+  await refreshApis();
   return providers;
 }
 refreshProviders();
@@ -53,7 +53,7 @@ export function modelOptions() {
   const opts: { id: string; label: string; group?: string }[] = [{ id: '', label: 'Automático' }];
   for (const m of providers.ollama.models) opts.push({ id: `ollama:${m.id}`, label: `💻 Local · ${m.id}`, group: 'Local (Ollama)' });
   if (GEMINI_KEY) {
-    const ids = new Set([GEMINI_DEFAULT, GEMINI_BRACO, ...providers.gemini.models.map((m) => m.id)]);
+    const ids = new Set([GEMINI_DEFAULT, GEMINI_RIGHT_HAND, ...providers.gemini.models.map((m) => m.id)]);
     for (const m of ids) opts.push({ id: `gemini:${m}`, label: `✨ Gemini · ${m}`, group: 'Gemini' });
   }
   if (providers.claude.available) {
@@ -66,8 +66,8 @@ export function modelOptions() {
     opts.push({ id: 'agy:default', label: '🔷 Gemini (Antigravity) · padrão', group: 'Gemini pelo plano Google (agy)' });
     for (const m of providers.agy.models) opts.push({ id: `agy:${m}`, label: `🔷 Gemini (Antigravity) · ${m}`, group: 'Gemini pelo plano Google (agy)' });
   }
-  for (const id of IDS_API) {
-    for (const m of estadoApis[id].models.slice(0, 40)) opts.push({ id: `${id}:${m.id}`, label: `${APIS[id].nome} · ${m.id}`, group: APIS[id].nome });
+  for (const id of API_IDS) {
+    for (const m of apiState[id].models.slice(0, 40)) opts.push({ id: `${id}:${m.id}`, label: `${APIS[id].nome} · ${m.id}`, group: APIS[id].nome });
   }
   opts.push({ id: 'simulacao', label: '🎭 Simulação (sem IA)' });
   return opts;
@@ -89,15 +89,15 @@ export async function resolveModel(agent) {
     const gem = (m) => (GEMINI_KEY ? `gemini:${m}` : null);
     if (['dep_ux', 'dep_qa'].includes(agent.departmentId)) { spec = claude ?? gem(GEMINI_DEFAULT) ?? local ?? 'simulacao'; return resolveSpec(spec); } // UX e QA leem código: Claude
     if (agent.departmentId === 'dep_pesquisa') { spec = claude ?? 'simulacao'; return resolveSpec(spec); } // pesquisa: só o Claude (busca web nativa dele)
-    const ordem = {
+    const sequence = {
       diretora: [claude, gem(GEMINI_DEFAULT), local],
       chefe: agent.departmentId === 'dep_projetos' ? [copilot, claude, gem(GEMINI_DEFAULT), local] : [claude, gem(GEMINI_DEFAULT), local], // Projetos Pessoais: líder é o Copilot
-      braco: [gem(GEMINI_BRACO), agy, local],
-      agente: [local, gem(GEMINI_BRACO), agy],
-    }[rank] ?? [local, gem(GEMINI_BRACO)];
+      braco: [gem(GEMINI_RIGHT_HAND), agy, local],
+      agente: [local, gem(GEMINI_RIGHT_HAND), agy],
+    }[rank] ?? [local, gem(GEMINI_RIGHT_HAND)];
     // por último, qualquer IA por API que o usuário conectou
-    const api = IDS_API.map((id) => (configurada(id) && estadoApis[id].online && modeloPadrao(id) ? `${id}:${modeloPadrao(id)}` : null)).find(Boolean);
-    spec = [...ordem, api].find(Boolean) ?? 'simulacao';
+    const api = API_IDS.map((id) => (isConfigured(id) && apiState[id].online && defaultModelFor(id) ? `${id}:${defaultModelFor(id)}` : null)).find(Boolean);
+    spec = [...sequence, api].find(Boolean) ?? 'simulacao';
   }
   return resolveSpec(spec);
 }
@@ -106,56 +106,56 @@ function resolveSpec(spec) {
   if (spec === 'simulacao') return { mock: true, spec, label: 'simulação' };
   const i = spec.indexOf(':');
   const provider = spec.slice(0, i), model = spec.slice(i + 1);
-  const nome = ehApi(provider) ? APIS[provider].nome : { ollama: 'local', gemini: 'Gemini', claude: 'Claude Pro', copilot: 'Copilot', agy: 'Gemini (plano Google)' }[provider] ?? provider;
-  return { mock: false, spec, provider, model, label: `${nome} · ${model}` };
+  const displayName = isApi(provider) ? APIS[provider].nome : { ollama: 'local', gemini: 'Gemini', claude: 'Claude Pro', copilot: 'Copilot', agy: 'Gemini (plano Google)' }[provider] ?? provider;
+  return { mock: false, spec, provider, model, label: `${displayName} · ${model}` };
 }
 
 /** Loop de conversa com ferramentas: o modelo pede ferramentas até dar a resposta final. */
 // no máximo N chamadas simultâneas por IA paga (settings.concorrencia sobrepõe os padrões)
-export const vagas = new Vagas((p) => Number(state.settings?.concorrencia?.[p] ?? LIMITES_PADRAO[p] ?? 0));
+export const slotPool = new Slots((p) => Number(state.settings?.concorrencia?.[p] ?? DEFAULT_LIMITS[p] ?? 0));
 
 export async function llmLoop(opts) {
   const agent = opts.agent;
-  const tentados = agent._tentados ?? [];
+  const tried = agent._tentados ?? [];
   const r = await resolveModel(agent);
-  const comCota = ['claude', 'copilot', 'agy'].includes(r.provider);
-  const evento = (tipo, texto, extra = {}) => { try { opts.aoEvento?.({ tipo, texto, ...extra }); } catch { /* registro não derruba a tarefa */ } };
-  const trocar = () => {
-    const alt = opts.web ? null : alternativa([...tentados, r.provider], !!agent._soGratis);
-    if (!alt) throw new Error(msgSemCota());
-    evento('troca', `${NOMES[r.provider] ?? r.provider} sem cota: trocando para ${alt}`, { ia: alt });
-    console.log(`[ia] ${agent.name}: ${NOMES[r.provider]} sem cota, usando ${alt}`);
-    return llmLoop({ ...opts, agent: { ...agent, model: alt, _tentados: [...tentados, r.provider] } });
+  const hasQuota = ['claude', 'copilot', 'agy'].includes(r.provider);
+  const emitEvent = (typeName, textValue, extra = {}) => { try { opts.aoEvento?.({ tipo: typeName, texto: textValue, ...extra }); } catch { /* registro não derruba a tarefa */ } };
+  const fallbackTo = () => {
+    const alt = opts.web ? null : alternative([...tried, r.provider], !!agent._soGratis);
+    if (!alt) throw new Error(noQuotaMessage());
+    emitEvent('troca', `${NAMES[r.provider] ?? r.provider} sem cota: trocando para ${alt}`, { ia: alt });
+    console.log(`[ia] ${agent.name}: ${NAMES[r.provider]} sem cota, usando ${alt}`);
+    return llmLoop({ ...opts, agent: { ...agent, model: alt, _tentados: [...tried, r.provider] } });
   };
-  if (comCota && semCota(r.provider)) return trocar();
+  if (hasQuota && outOfQuota(r.provider)) return fallbackTo();
   // a vaga fica livre enquanto o agente usa ferramentas: um chefe esperando a subtarefa
   // (que pode usar a mesma IA) não segura a vaga, então ninguém trava esperando o outro
-  if (vagas.situacao(r.provider).emUso >= (Number(state.settings?.concorrencia?.[r.provider] ?? LIMITES_PADRAO[r.provider] ?? 0) || Infinity)) {
-    evento('espera', `Esperando vaga: ${NOMES[r.provider] ?? r.provider} já está com o máximo de tarefas ao mesmo tempo`, { ia: r.spec });
+  if (slotPool.snapshot(r.provider).emUso >= (Number(state.settings?.concorrencia?.[r.provider] ?? DEFAULT_LIMITS[r.provider] ?? 0) || Infinity)) {
+    emitEvent('espera', `Esperando vaga: ${NAMES[r.provider] ?? r.provider} já está com o máximo de tarefas ao mesmo tempo`, { ia: r.spec });
   }
-  let soltar = await vagas.ocupar(r.provider);
-  if (semCota(r.provider) && comCota) { soltar(); return trocar(); } // a cota pode ter acabado enquanto esperava
-  const onTool = opts.onTool && (async (nome, args) => {
-    soltar();
-    try { return await opts.onTool(nome, args); } finally { soltar = await vagas.ocupar(r.provider); }
+  let release = await slotPool.acquire(r.provider);
+  if (outOfQuota(r.provider) && hasQuota) { release(); return fallbackTo(); } // a cota pode ter acabado enquanto esperava
+  const onTool = opts.onTool && (async (nameText, args) => {
+    release();
+    try { return await opts.onTool(nameText, args); } finally { release = await slotPool.acquire(r.provider); }
   });
   const t0 = Date.now();
-  evento('ia', `Pensando com ${r.spec}`, { ia: r.spec });
+  emitEvent('ia', `Pensando com ${r.spec}`, { ia: r.spec });
   try {
-    const out = await llmLoopBruto({ ...opts, onTool }, r);
-    if (comCota) marcarOk(r.provider);
-    evento('ia', `${r.spec} respondeu em ${Math.round((Date.now() - t0) / 1000)} s`, { ia: r.spec, ms: Date.now() - t0 });
+    const out = await llmLoopRaw({ ...opts, onTool }, r);
+    if (hasQuota) markOk(r.provider);
+    emitEvent('ia', `${r.spec} respondeu em ${Math.round((Date.now() - t0) / 1000)} s`, { ia: r.spec, ms: Date.now() - t0 });
     return out;
   } catch (e) {
-    if (comCota && /^Limite d/.test(e.message)) { marcarLimite(r.provider, e.message); soltar(); return trocar(); }
-    if (comCota) saude[r.provider] = { ...(saude[r.provider] ?? {}), ultimoErro: e.message.slice(0, 200) };
+    if (hasQuota && /^Limite d/.test(e.message)) { markLimit(r.provider, e.message); release(); return fallbackTo(); }
+    if (hasQuota) health[r.provider] = { ...(health[r.provider] ?? {}), ultimoErro: e.message.slice(0, 200) };
     throw e;
   } finally {
-    soltar();
+    release();
   }
 }
 
-async function llmLoopBruto({ agent, system, messages, tools, onTool, effort, web = false, maxTurns = MAX_TURNS }, r) {
+async function llmLoopRaw({ agent, system, messages, tools, onTool, effort, web = false, maxTurns = MAX_TURNS }, r) {
   if (r.provider === 'claude') return claudeLoop({ agent, model: r.model, system, messages, tools, onTool, effort, web, maxTurns });
   if (r.provider === 'copilot' || r.provider === 'agy') return cliLoop({ agent, provider: r.provider, model: r.model, system, messages, tools, onTool, maxTurns });
   let url: string, headers: Record<string, string> = { 'Content-Type': 'application/json' };
@@ -167,10 +167,10 @@ async function llmLoopBruto({ agent, system, messages, tools, onTool, effort, we
     if (!GEMINI_KEY) throw new Error('Gemini sem chave: coloque GEMINI_API_KEY no arquivo .env e reinicie');
     url = `${GEMINI_URL}/chat/completions`;
     headers.Authorization = `Bearer ${GEMINI_KEY}`;
-  } else if (ehApi(r.provider)) {
-    if (!configurada(r.provider)) throw new Error(`${APIS[r.provider].nome} sem chave: conecte em Conexões`);
+  } else if (isApi(r.provider)) {
+    if (!isConfigured(r.provider)) throw new Error(`${APIS[r.provider].nome} sem chave: conecte em Conexões`);
     url = `${APIS[r.provider].url}/chat/completions`;
-    headers = cabecalhos(r.provider);
+    headers = buildHeaders(r.provider);
   } else {
     throw new Error(`Cérebro desconhecido: ${r.spec}`);
   }
@@ -178,12 +178,12 @@ async function llmLoopBruto({ agent, system, messages, tools, onTool, effort, we
   const msgs = [{ role: 'system', content: system }, ...messages];
   for (let turn = 0; turn < maxTurns; turn++) {
     let res;
-    podarMsgs(msgs);
+    pruneMsgs(msgs);
     const t0 = Date.now();
     console.log(`[ia] ${agent.name} → ${r.spec} (passo ${turn + 1})`);
     try {
       // até 5 tentativas se a conexão falhar
-      for (let tentativa = 1; ; tentativa++) {
+      for (let attempt = 1; ; attempt++) {
         try {
           res = await fetch(url, {
             method: 'POST',
@@ -193,9 +193,9 @@ async function llmLoopBruto({ agent, system, messages, tools, onTool, effort, we
           });
           break;
         } catch (e) {
-          if (tentativa >= 5 || e.name === 'TimeoutError') throw e;
+          if (attempt >= 5 || e.name === 'TimeoutError') throw e;
           console.log(`[ia] conexão falhou (${e.cause?.code ?? e.message}), tentando de novo...`);
-          await new Promise((ok) => setTimeout(ok, 1500 * tentativa));
+          await new Promise((ok) => setTimeout(ok, 1500 * attempt));
         }
       }
     } catch (e) {
@@ -243,14 +243,14 @@ async function llmLoopBruto({ agent, system, messages, tools, onTool, effort, we
   return 'Parei aqui porque atingi o limite de passos para esta tarefa.';
 }
 
-export async function testarCerebro(spec) {
+export async function testBrain(spec) {
   const r = resolveSpec(spec);
   if (r.mock) return { ok: true, saida: '(simulação)', ms: 0 };
   const t0 = Date.now();
   try {
     if (r.provider === 'copilot' || r.provider === 'agy') {
       const res = await runCli(r.provider, r.model, 'Responda só com a palavra: ok', 3 * 60 * 1000);
-      return { ok: res.code === 0 && !!textoCli(r.provider, res.out), saida: textoCli(r.provider, res.out).slice(0, 300), erro: res.err.trim().slice(0, 400), codigo: res.code, bruto: res.out.split('\n').filter((l) => !/"init"/.test(l)).join('\n').slice(-2500), ms: Date.now() - t0 };
+      return { ok: res.code === 0 && !!cliText(r.provider, res.out), saida: cliText(r.provider, res.out).slice(0, 300), erro: res.err.trim().slice(0, 400), codigo: res.code, bruto: res.out.split('\n').filter((l) => !/"init"/.test(l)).join('\n').slice(-2500), ms: Date.now() - t0 };
     }
     return { ok: false, erro: 'Esse teste é só para Copilot e Antigravity' };
   } catch (e) { return { ok: false, erro: e.message, ms: Date.now() - t0 }; }
@@ -260,7 +260,7 @@ export async function testarCerebro(spec) {
 export async function transcribe(buf, mime = 'audio/wav') {
   if (!GEMINI_KEY) throw new Error('Para usar o microfone, coloque GEMINI_API_KEY no .env (a transcrição usa o Gemini)');
   if (!buf?.length) throw new Error('Áudio vazio');
-  const model = process.env.GEMINI_STT_MODEL || GEMINI_BRACO;
+  const model = process.env.GEMINI_STT_MODEL || GEMINI_RIGHT_HAND;
   const t0 = Date.now();
   const r = await postJson(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, { 'x-goog-api-key': GEMINI_KEY }, {
     contents: [{ parts: [
@@ -270,13 +270,13 @@ export async function transcribe(buf, mime = 'audio/wav') {
     generationConfig: { temperature: 0 },
   });
   if (!r.ok) throw new Error(`Gemini (transcrição): ${r.json.error?.message ?? r.status}`);
-  const texto = (r.json.candidates?.[0]?.content?.parts ?? []).filter((p) => !p.thought).map((p) => p.text ?? '').join('').trim();
-  console.log(`[transcrição] ${Math.round(buf.length / 1024)} KB em ${Date.now() - t0} ms: ${texto.slice(0, 60)}`);
-  const limpo = texto.replace(/<[^>]*>|\[[^\]]*\]/g, ' ').replace(/\s+/g, ' ').trim();
-  return /^[\d:\s.]*$/.test(limpo) ? '' : limpo;
+  const textArg = (r.json.candidates?.[0]?.content?.parts ?? []).filter((p) => !p.thought).map((p) => p.text ?? '').join('').trim();
+  console.log(`[transcrição] ${Math.round(buf.length / 1024)} KB em ${Date.now() - t0} ms: ${textArg.slice(0, 60)}`);
+  const cleaned = textArg.replace(/<[^>]*>|\[[^\]]*\]/g, ' ').replace(/\s+/g, ' ').trim();
+  return /^[\d:\s.]*$/.test(cleaned) ? '' : cleaned;
 }
 
 // O resto do app importa tudo de providers.ts; as peças moram nesta pasta (server/ai/).
-export { providers, GEMINI_DEFAULT, GEMINI_BRACO } from './common.ts';
-export { saude, marcarLimite, registrarUso, cotas, amostrasUso, semCota, statusCerebros } from './quota.ts';
+export { providers, GEMINI_DEFAULT, GEMINI_RIGHT_HAND as GEMINI_BRACO } from './common.ts';
+export { health as saude, markLimit as marcarLimite, recordUsage as registrarUso, quotas as cotas, usageSamples as amostrasUso, outOfQuota as semCota, brainStatus as statusCerebros } from './quota.ts';
 export { prewarmClaude } from './claude.ts';

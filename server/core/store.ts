@@ -5,9 +5,9 @@ import path from 'node:path';
 import { EventEmitter } from 'node:events';
 import { randomUUID } from 'node:crypto';
 
-import type { GrupoPadrao } from './types.ts';
+import type { DefaultGroup } from './types.ts';
 export const DATA_DIR = path.resolve('data');
-export const ENTREGAS_DIR = path.join(DATA_DIR, 'entregas');
+export const DELIVERABLES_DIR = path.join(DATA_DIR, 'entregas');
 const FILE = path.join(DATA_DIR, 'empresa.json');
 
 export const bus = new EventEmitter();
@@ -23,30 +23,30 @@ export const RANKS = {
 };
 
 // Grupos = edifícios do campus (só dados; o layout fica em src/scene/campus.ts). O Central tem andares fixos.
-export const GRUPOS_PADRAO: ReadonlyArray<Readonly<GrupoPadrao>> = Object.freeze([
+export const DEFAULT_GROUPS: ReadonlyArray<Readonly<DefaultGroup>> = Object.freeze([
   Object.freeze({ id: 'central', nome: 'Central', fixo: Object.freeze(['recepcao', 'dep_diretoria', 'reuniao']) }),
   Object.freeze({ id: 'vida', nome: 'Vida e Estudos' }),
   Object.freeze({ id: 'trabalho', nome: 'Trabalho e Conhecimento' }),
   Object.freeze({ id: 'qualidade', nome: 'Qualidade e Arquitetura' }),
 ]);
 // grupo de cada departamento padrão (a ordem dentro do grupo = ordem dos andares)
-const GRUPO_DO_DEPT = Object.freeze({
+const DEPT_GROUP = Object.freeze({
   diretoria: 'central',
   faculdade: 'vida', estudos: 'vida', projetos: 'vida',
   empresa: 'trabalho', docs: 'trabalho', pesquisa: 'trabalho',
   ux: 'qualidade', qa: 'qualidade', arquitetura: 'qualidade',
 });
-const gruposPadrao = () => GRUPOS_PADRAO.map((g) => (g.fixo ? { ...g, fixo: [...g.fixo] } : { ...g }));
+const defaultGroups = () => DEFAULT_GROUPS.map((g) => (g.fixo ? { ...g, fixo: [...g.fixo] } : { ...g }));
 
 function defaultStructure() {
-  const d = (key, name, color, description) => ({ id: `dep_${key}`, name, color, description, grupo: GRUPO_DO_DEPT[key] ?? null });
+  const d = (key, name, color, description) => ({ id: `dep_${key}`, name, color, description, grupo: DEPT_GROUP[key] ?? null });
   const r = (key, dep, name, description) => ({ id: `sala_${key}`, departmentId: `dep_${dep}`, name, description });
   const a = (key, name, role, dep, rank, personality, room = null) => ({
     id: `ag_${key}`, name, role, departmentId: `dep_${dep}`, rank, roomId: room ? `sala_${room}` : null,
     personality, model: '', status: 'livre',
   });
   return {
-    grupos: gruposPadrao(),
+    grupos: defaultGroups(),
     departments: [
       d('diretoria', 'Diretoria', '#8b7cf6', 'Visão geral da vida do dono: prioridades, agenda e coordenação de todos os departamentos.'),
       d('faculdade', 'Universidade X', '#10b981', 'Faculdade na Universidade X: faltas, conteúdos, matérias, trabalhos, provas e prazos.'),
@@ -148,9 +148,9 @@ function load() {
     s.chats ??= {};
     if ((s.version ?? 1) < 2) {
       // migração para a estrutura com salas e níveis (mantém configurações, tarefas e conversas)
-      const novo = defaultState();
+      const newValue = defaultState();
       Object.assign(s, defaultStructure(), { version: 2 });
-      s.settings = { ...novo.settings, ...s.settings, context: novo.settings.context };
+      s.settings = { ...newValue.settings, ...s.settings, context: newValue.settings.context };
       const ids = new Set(s.agents.map((a) => a.id));
       for (const k of Object.keys(s.chats)) if (!ids.has(k)) delete s.chats[k];
       console.log('📦 Escritório atualizado para a estrutura com salas e níveis');
@@ -159,26 +159,26 @@ function load() {
     // adiciona departamentos, salas e funcionários novos da estrutura padrão (sem mexer no que já existe)
     if ((s.version ?? 1) < 5) {
     s.version = 5;
-    const padrao = defaultStructure();
+    const fallback = defaultStructure();
     for (const k of ['departments', 'rooms', 'agents']) {
-      const tem = new Set(s[k].map((x) => x.id));
-      const novos = padrao[k].filter((x) => !tem.has(x.id));
-      if (novos.length) { s[k].push(...novos); console.log(`📦 Novidades em ${k}: ${novos.map((x) => x.name).join(', ')}`); }
+      const has = new Set(s[k].map((x) => x.id));
+      const added = fallback[k].filter((x) => !has.has(x.id));
+      if (added.length) { s[k].push(...added); console.log(`📦 Novidades em ${k}: ${added.map((x) => x.name).join(', ')}`); }
     }
     }
     // campus: grupos (edifícios) e grupo em cada departamento; só preenche o que está vazio, nada é apagado
     if ((s.version ?? 1) < 6) {
       s.version = 6;
-      if (!Array.isArray(s.grupos) || !s.grupos.length) s.grupos = gruposPadrao();
-      const preenchidos = [];
+      if (!Array.isArray(s.grupos) || !s.grupos.length) s.grupos = defaultGroups();
+      const filled = [];
       for (const dep of s.departments) {
         if (dep.grupo) continue;
-        dep.grupo = GRUPO_DO_DEPT[String(dep.id).replace(/^dep_/, '')] ?? null;
-        if (dep.grupo) preenchidos.push(dep.name);
+        dep.grupo = DEPT_GROUP[String(dep.id).replace(/^dep_/, '')] ?? null;
+        if (dep.grupo) filled.push(dep.name);
       }
-      console.log(`📦 Campus: grupos definidos para ${preenchidos.length} departamento(s)`);
+      console.log(`📦 Campus: grupos definidos para ${filled.length} departamento(s)`);
     }
-    if (!Array.isArray(s.grupos) || !s.grupos.length) s.grupos = gruposPadrao();
+    if (!Array.isArray(s.grupos) || !s.grupos.length) s.grupos = defaultGroups();
     return s;
   } catch {
     return defaultState();

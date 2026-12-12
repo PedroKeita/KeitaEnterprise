@@ -1,25 +1,25 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { lerDificuldade, pedidoDeClassificacao } from './difficulty.ts';
+import { readDifficulty, classificationPrompt } from './difficulty.ts';
 
 test('entende FACIL e DIFICIL, com ou sem acento e caixa', () => {
-  assert.equal(lerDificuldade('FACIL'), 'facil');
-  assert.equal(lerDificuldade('fácil'), 'facil');
-  assert.equal(lerDificuldade('Resposta: DIFÍCIL.'), 'dificil');
+  assert.equal(readDifficulty('FACIL'), 'facil');
+  assert.equal(readDifficulty('fácil'), 'facil');
+  assert.equal(readDifficulty('Resposta: DIFÍCIL.'), 'dificil');
 });
 
 test('ignora o raciocínio <think> do qwen3', () => {
-  assert.equal(lerDificuldade('<think>parece difícil? não, é simples</think>\nFACIL'), 'facil');
+  assert.equal(readDifficulty('<think>parece difícil? não, é simples</think>\nFACIL'), 'facil');
 });
 
 test('resposta ambígua ou vazia não decide', () => {
-  assert.equal(lerDificuldade(''), null);
-  assert.equal(lerDificuldade('talvez'), null);
-  assert.equal(lerDificuldade('FACIL ou DIFICIL, depende'), null);
+  assert.equal(readDifficulty(''), null);
+  assert.equal(readDifficulty('talvez'), null);
+  assert.equal(readDifficulty('FACIL ou DIFICIL, depende'), null);
 });
 
 test('o pedido leva título e descrição, cortando descrições enormes', () => {
-  const p = pedidoDeClassificacao({ title: 'Resumo', description: 'x'.repeat(10000) });
+  const p = classificationPrompt({ title: 'Resumo', description: 'x'.repeat(10000) });
   assert.match(p, /Resumo/);
   assert.ok(p.length < 3000);
 });

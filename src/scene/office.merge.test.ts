@@ -1,50 +1,50 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { mesclarEstaticos } from './office.ts';
+import { mergeStatics } from './office.ts';
 
-const caixa = (mat: THREE.Material, x: number) => {
+const box = (mat: THREE.Material, x: number) => {
   const m = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), mat);
   m.position.x = x;
   return m;
 };
-const malhas = (o: THREE.Object3D) => { let n = 0; o.traverse((x: any) => { if (x.isMesh) n++; }); return n; };
+const meshList = (o: THREE.Object3D) => { let n = 0; o.traverse((x: any) => { if (x.isMesh) n++; }); return n; };
 
 test('junta caixas do mesmo material dentro de cada grupo', () => {
-  const mundo = new THREE.Group();
-  const sala = new THREE.Group();
-  const branco = new THREE.MeshBasicMaterial(), azul = new THREE.MeshBasicMaterial();
-  sala.add(caixa(branco, 0), caixa(branco, 2), caixa(branco, 4), caixa(azul, 6));
-  mundo.add(sala);
-  const removidas = mesclarEstaticos(mundo);
-  assert.equal(removidas, 2);
-  assert.equal(malhas(sala), 2); // uma malha branca unida + a azul
+  const worldGroup = new THREE.Group();
+  const roomObj = new THREE.Group();
+  const white = new THREE.MeshBasicMaterial(), blue = new THREE.MeshBasicMaterial();
+  roomObj.add(box(white, 0), box(white, 2), box(white, 4), box(blue, 6));
+  worldGroup.add(roomObj);
+  const removed = mergeStatics(worldGroup);
+  assert.equal(removed, 2);
+  assert.equal(meshList(roomObj), 2); // uma malha branca unida + a azul
 });
 
 test('mantém a posição das peças ao juntar', () => {
-  const mundo = new THREE.Group();
-  const sala = new THREE.Group();
-  sala.position.set(10, 0, 0);
+  const worldRoot = new THREE.Group();
+  const roomEntry = new THREE.Group();
+  roomEntry.position.set(10, 0, 0);
   const mat = new THREE.MeshBasicMaterial();
-  sala.add(caixa(mat, 0), caixa(mat, 5));
-  mundo.add(sala);
-  mesclarEstaticos(mundo);
-  const unida = sala.children.find((c: any) => c.isMesh) as THREE.Mesh;
-  unida.geometry.computeBoundingBox();
-  assert.equal(unida.geometry.boundingBox.min.x, -0.5);
-  assert.equal(unida.geometry.boundingBox.max.x, 5.5);
+  roomEntry.add(box(mat, 0), box(mat, 5));
+  worldRoot.add(roomEntry);
+  mergeStatics(worldRoot);
+  const merged = roomEntry.children.find((c: any) => c.isMesh) as THREE.Mesh;
+  merged.geometry.computeBoundingBox();
+  assert.equal(merged.geometry.boundingBox.min.x, -0.5);
+  assert.equal(merged.geometry.boundingBox.max.x, 5.5);
 });
 
 test('não mistura grupos diferentes nem mexe em luminária pendente', () => {
-  const mundo = new THREE.Group();
-  const a = new THREE.Group(), b = new THREE.Group(), pendente = new THREE.Group();
+  const worldRoot = new THREE.Group();
+  const a = new THREE.Group(), b = new THREE.Group(), pending = new THREE.Group();
   const mat = new THREE.MeshBasicMaterial();
-  a.add(caixa(mat, 0));
-  b.add(caixa(mat, 0));
-  pendente.userData.pendant = true;
-  pendente.add(caixa(mat, 0), caixa(mat, 1));
-  b.add(pendente);
-  mundo.add(a, b);
-  assert.equal(mesclarEstaticos(mundo), 0);
-  assert.equal(malhas(pendente), 2);
+  a.add(box(mat, 0));
+  b.add(box(mat, 0));
+  pending.userData.pendant = true;
+  pending.add(box(mat, 0), box(mat, 1));
+  b.add(pending);
+  worldRoot.add(a, b);
+  assert.equal(mergeStatics(worldRoot), 0);
+  assert.equal(meshList(pending), 2);
 });

@@ -4,13 +4,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { state, findDept } from '../core/store.ts';
-import type { RespostaJson, Saida, SaudeProvedor, UsoCerebros } from '../core/types.ts';
-import { MAX_TURNS, CLAUDE_CMD, CLAUDE_DIR, providers, podar } from './common.ts';
-import { uso, registrarUso, registrarLimite, amostra } from './quota.ts';
-import { candidatos } from './cli.ts';
+import type { JsonResponse, Output, ProviderHealth, BrainUsage } from '../core/types.ts';
+import { MAX_TURNS, CLAUDE_CMD, CLAUDE_DIR, providers, prune } from './common.ts';
+import { usageInfo, recordUsage, recordLimit, sample } from './quota.ts';
+import { candidateList } from './cli.ts';
 
 /** Roda o Claude Code (claude -p) e devolve a saída. O texto vai pelo stdin para evitar problemas de aspas. */
-export function runClaude(args: string[], input = '', timeoutMs = 5 * 60 * 1000): Promise<Saida> {
+export function runClaude(args: string[], input = '', timeoutMs = 5 * 60 * 1000): Promise<Output> {
   return new Promise((resolve, reject) => {
     fs.mkdirSync(CLAUDE_DIR, { recursive: true });
     const env = { ...process.env };
@@ -45,32 +45,32 @@ export async function checkClaude() {
 // As ferramentas do escritório viram um protocolo simples em texto: o Claude responde com
 // um bloco ```acao {json}``` quando quer usar uma, e o escritório devolve o resultado.
 /** Acha o pedido de ferramenta na resposta: bloco ```acao, bloco ```json ou o JSON solto (o Copilot costuma responder assim). */
-export function extrairAcao(texto) {
-  const t = String(texto ?? '');
-  const cercado = t.match(/```(?:acao|json)?\s*(\{[\s\S]*?\})\s*```/);
-  const candidatos = cercado ? [[cercado[1], cercado[0]]] : [];
-  const solto = t.trim();
-  if (/^\{[\s\S]*\}$/.test(solto)) candidatos.push([solto, solto]);
+export function extractAction(textValue) {
+  const t = String(textValue ?? '');
+  const fenced = t.match(/```(?:acao|json)?\s*(\{[\s\S]*?\})\s*```/);
+  const candidates = fenced ? [[fenced[1], fenced[0]]] : [];
+  const loose = t.trim();
+  if (/^\{[\s\S]*\}$/.test(loose)) candidates.push([loose, loose]);
   // JSON de pedido no meio de um texto: acha o '{' antes de "ferramenta" e fecha as chaves
   const k = t.indexOf('"ferramenta"');
-  if (k >= 0 && !cercado) {
-    for (let ini = t.lastIndexOf('{', k); ini >= 0 && ini > k - 400; ini = t.lastIndexOf('{', ini - 1)) {
-      let nivel = 0, fim = -1, str = false;
-      for (let i = ini; i < t.length; i++) {
+  if (k >= 0 && !fenced) {
+    for (let startIdx = t.lastIndexOf('{', k); startIdx >= 0 && startIdx > k - 400; startIdx = t.lastIndexOf('{', startIdx - 1)) {
+      let depth = 0, endAt = -1, str = false;
+      for (let i = startIdx; i < t.length; i++) {
         const c = t[i];
         if (str) { if (c === '\\') i++; else if (c === '"') str = false; continue; }
-        if (c === '"') str = true; else if (c === '{') nivel++; else if (c === '}' && --nivel === 0) { fim = i; break; }
+        if (c === '"') str = true; else if (c === '{') depth++; else if (c === '}' && --depth === 0) { endAt = i; break; }
       }
-      if (fim > 0) { candidatos.push([t.slice(ini, fim + 1), t.slice(ini, fim + 1)]); break; }
+      if (endAt > 0) { candidates.push([t.slice(startIdx, endAt + 1), t.slice(startIdx, endAt + 1)]); break; }
     }
   }
-  for (const [json, bloco] of candidatos) {
-    try { const a = JSON.parse(json); if (a?.ferramenta) return { acao: a, bloco }; } catch { /* não é um pedido */ }
+  for (const [json, block] of candidates) {
+    try { const a = JSON.parse(json); if (a?.ferramenta) return { acao: a, bloco: block }; } catch { /* não é um pedido */ }
   }
   return null;
 }
 
-export function protocolo(tools) {
+export function protocol(tools) {
   if (!tools?.length) return '';
   return `\n\n# Ferramentas do escritório
 Você não tem ferramentas nativas. Para usar uma ferramenta do escritório, responda SOMENTE com um bloco assim (uma ação por resposta):
@@ -87,13 +87,13 @@ ${tools.map((t) => `- ${t.name}: ${t.description}\n  args: ${JSON.stringify(t.in
 export let fastFlags = true;
 export function claudeArgs(model, sysFile, effort, web = false) {
   const base = ['-p', '--output-format', 'json', '--model', model, '--system-prompt-file', `"${sysFile}"`];
-  const nativas = web ? ['--tools', '"WebSearch,WebFetch"', '--allowedTools', '"WebSearch,WebFetch"'] : ['--tools', '""'];
-  if (!fastFlags) return [...base, ...(web ? nativas.slice(2) : ['--disallowedTools', '"*"'])];
+  const nativeTools = web ? ['--tools', '"WebSearch,WebFetch"', '--allowedTools', '"WebSearch,WebFetch"'] : ['--tools', '""'];
+  if (!fastFlags) return [...base, ...(web ? nativeTools.slice(2) : ['--disallowedTools', '"*"'])];
   const mcp = path.join(CLAUDE_DIR, 'mcp-vazio.json');
   const settings = path.join(CLAUDE_DIR, 'config-rapida.json');
   if (!fs.existsSync(mcp)) fs.writeFileSync(mcp, '{"mcpServers":{}}');
   if (!fs.existsSync(settings)) fs.writeFileSync(settings, '{"disableAllHooks":true}');
-  return [...base, ...nativas, '--strict-mcp-config', '--mcp-config', `"${mcp}"`, '--settings', `"${settings}"`,
+  return [...base, ...nativeTools, '--strict-mcp-config', '--mcp-config', `"${mcp}"`, '--settings', `"${settings}"`,
     // --safe-mode + sem config do usuário: não carrega CLAUDE.md, regras, skills e plugins (~15k -> ~1k tokens por chamada)
     '--safe-mode', '--setting-sources', 'project,local',
     '--disable-slash-commands', '--no-session-persistence', ...(effort ? ['--effort', effort] : [])];
@@ -129,8 +129,8 @@ export function spawnWarm(model, effort) {
       proc.buf = proc.buf.slice(i + 1);
       if (!line) continue;
       let ev; try { ev = JSON.parse(line); } catch { continue; }
-      if (ev.type === 'rate_limit_event' || ev.rate_limit_info) registrarLimite('claude', ev);
-      else if (ev.type !== 'assistant' && ev.type !== 'user') amostra('claude', ev);
+      if (ev.type === 'rate_limit_event' || ev.rate_limit_info) recordLimit('claude', ev);
+      else if (ev.type !== 'assistant' && ev.type !== 'user') sample('claude', ev);
       if (ev.type === 'result' && proc.waiter) { proc.waiter.resolve(ev); proc.waiter = null; }
     }
   });
@@ -205,23 +205,23 @@ export async function claudeLoop({ agent, model, system, messages, tools, onTool
   if (web) system += '\n\nVocê PODE pesquisar na internet com as ferramentas nativas WebSearch e WebFetch. Use-as para achar informação atual; confira a data e a fonte de cada fato.';
   const sysFile = path.join(CLAUDE_DIR, `sistema-${agent.id}-${Date.now()}.txt`);
   fs.mkdirSync(CLAUDE_DIR, { recursive: true });
-  fs.writeFileSync(sysFile, system + protocolo(tools), 'utf8');
+  fs.writeFileSync(sysFile, system + protocol(tools), 'utf8');
   const transcript = messages.map((m) => `[${m.role === 'user' ? 'MENSAGEM PARA VOCÊ' : 'VOCÊ'}]\n${m.content}`);
   try {
     for (let turn = 0; turn < maxTurns; turn++) {
       const t0 = Date.now();
       console.log(`[ia] ${agent.name} → claude:${model} (passo ${turn + 1})`);
-      await podar(transcript);
+      await prune(transcript);
       const prompt = transcript.join('\n\n') + `\n\n[Responda agora como ${agent.name}.]`;
-      const limite = web || effort !== 'low' ? 12 * 60 * 1000 : 5 * 60 * 1000; // raciocínio alto e prompts grandes demoram mais
+      const limit = web || effort !== 'low' ? 12 * 60 * 1000 : 5 * 60 * 1000; // raciocínio alto e prompts grandes demoram mais
       const call = () => (web
         ? runClaude(claudeArgs(model, sysFile, effort, true), prompt, 12 * 60 * 1000) // com busca na web: processo próprio (o aquecido não tem ferramentas)
         : warmBroken || !fastFlags
-        ? runClaude(claudeArgs(model, sysFile, effort), prompt, limite)
-        : runClaudeWarm(model, effort, system + protocolo(tools), prompt, limite).catch((e) => {
+        ? runClaude(claudeArgs(model, sysFile, effort), prompt, limit)
+        : runClaudeWarm(model, effort, system + protocol(tools), prompt, limit).catch((e) => {
           console.log(`[ia] processo aquecido falhou (${e.message}); usando o modo normal`);
           if (/unknown option|error: option|input-format/i.test(e.message)) warmBroken = true;
-          return runClaude(claudeArgs(model, sysFile, effort), prompt, limite);
+          return runClaude(claudeArgs(model, sysFile, effort), prompt, limit);
         })
       ).catch((e) => {
         if (e.code === 'ENOENT') throw new Error('Claude Code não está instalado (instale o Claude Code e faça login em Conexões)');
@@ -235,24 +235,24 @@ export async function claudeLoop({ agent, model, system, messages, tools, onTool
       }
       let data = null;
       try { data = JSON.parse(res.out.trim().split('\n').pop()); } catch { /* não veio JSON */ }
-      const texto = (data?.result ?? '').toString();
-      if (res.code === 0 && data && !data.is_error) { const u = data.usage ?? {}; registrarUso('claude', (u.input_tokens ?? 0) + (u.output_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0)); }
+      const textArg = (data?.result ?? '').toString();
+      if (res.code === 0 && data && !data.is_error) { const u = data.usage ?? {}; recordUsage('claude', (u.input_tokens ?? 0) + (u.output_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0)); }
       console.log(`[ia] ${agent.name} ← claude ${res.code === 0 ? 'ok' : 'erro ' + res.code} em ${((Date.now() - t0) / 1000).toFixed(1)}s`);
       if (res.code !== 0 || !data || data.is_error) {
-        const msg = (texto || res.err || res.out).trim().slice(0, 300);
+        const msg = (textArg || res.err || res.out).trim().slice(0, 300);
         if (/log ?in|login|authenticat|não reconhecido|not recognized/i.test(msg)) {
           throw new Error('Claude Code não está logado ou instalado: faça login em Conexões → Assinaturas');
         }
         if (/limit|quota|usage/i.test(msg)) throw new Error(`Limite do plano Pro atingido: ${msg}`);
         throw new Error(`Claude: ${msg || 'erro desconhecido'}`);
       }
-      const ex = extrairAcao(texto);
-      const acao = ex?.acao;
-      if (!acao?.ferramenta) return texto.replace(/```acao[\s\S]*?```/g, '').trim() || '(sem resposta)';
-      console.log(`[ia] ${agent.name} usou: ${acao.ferramenta}`);
+      const ex = extractAction(textArg);
+      const action = ex?.acao;
+      if (!action?.ferramenta) return textArg.replace(/```acao[\s\S]*?```/g, '').trim() || '(sem resposta)';
+      console.log(`[ia] ${agent.name} usou: ${action.ferramenta}`);
       let out;
-      try { out = await onTool(acao.ferramenta, acao.args ?? {}); } catch (e) { out = `Erro: ${e.message}`; }
-      transcript.push(`[VOCÊ]\n${ex.bloco}`, `[RESULTADO DE ${acao.ferramenta}]\n${out}`);
+      try { out = await onTool(action.ferramenta, action.args ?? {}); } catch (e) { out = `Erro: ${e.message}`; }
+      transcript.push(`[VOCÊ]\n${ex.bloco}`, `[RESULTADO DE ${action.ferramenta}]\n${out}`);
     }
     return 'Parei aqui porque atingi o limite de passos para esta tarefa.';
   } finally {

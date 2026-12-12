@@ -1,14 +1,14 @@
 // Interface: liga o escritório 3D ao servidor dos agentes
 import { Office, escape } from './scene/office.ts';
-import { Gravador, voz } from './voice.ts';
+import { Recorder, voiceState } from './voice.ts';
 import { $, COLORS, RANKS, STATUS, api, ago, toast, md } from './ui/util.ts';
 import { modal } from './ui/modal.ts';
-import { cotasModal } from './ui/quotas.ts';
-import { conexoesModal } from './ui/connections.ts';
-import { linhaDoTempoHtml } from './ui/timeline.ts';
+import { quotasModal } from './ui/quotas.ts';
+import { connectionsModal } from './ui/connections.ts';
+import { timelineHtml } from './ui/timeline.ts';
 
 /** Estado público que o servidor manda (GET /api/state e eventos SSE). */
-interface EstadoApp {
+interface AppState {
   departments: any[];
   rooms: any[];
   agents: any[];
@@ -18,15 +18,15 @@ interface EstadoApp {
   reuniao?: any;
 }
 /** Cérebros disponíveis (GET /api/models). */
-interface Modelos {
+interface Models {
   providers: Record<string, any>;
   options: any[];
   brains: Record<string, any>;
   cerebros?: any[];
 }
 
-let state: EstadoApp = { departments: [], rooms: [], agents: [], tasks: [], settings: {} };
-let models: Modelos = { providers: { ollama: {}, gemini: {} }, options: [], brains: {} };
+let state: AppState = { departments: [], rooms: [], agents: [], tasks: [], settings: {} };
+let models: Models = { providers: { ollama: {}, gemini: {} }, options: [], brains: {} };
 let selectedAgent = null;
 let sidebarTab = 'chat';
 let chatCache = {};
@@ -42,12 +42,12 @@ const office = new Office($('#scene'), {
   onSelectRoom: (id) => roomModal(room(id)),
   onLayout: (floors) => renderFloors(floors),
 });
-office.onSelectMeeting = () => abrirReuniao();
-office.onQualidade = (nivel, fps) => toast(nivel === 1 ? `3D estava lento (${fps} FPS): reduzi a nitidez` : `3D ainda lento (${fps} FPS): desliguei as sombras`);
+office.onSelectMeeting = () => openMeeting();
+office.onQuality = (tier, fps) => toast(tier === 1 ? `3D estava lento (${fps} FPS): reduzi a nitidez` : `3D ainda lento (${fps} FPS): desliguei as sombras`);
 (window as any).__office = office;
-let painelPredio; // prédio aberto no painel (para redesenhar só quando muda)
+let buildingPanel; // prédio aberto no painel (para redesenhar só quando muda)
 office.onFloorChange = (current, fp, locked, building = null) => {
-  if (building !== painelPredio) return renderFloors(office.floors ?? []);
+  if (building !== buildingPanel) return renderFloors(office.floors ?? []);
   document.querySelectorAll<HTMLElement>('#floors [data-floor]').forEach((b) => b.classList.toggle('on', b.dataset.floor === String(current)));
   document.querySelectorAll<HTMLElement>('#floors [data-building]').forEach((b) => b.classList.toggle('on', !current && b.dataset.building === building));
   $('#floors [data-campus]')?.classList.toggle('on', !current && !building && !fp);
@@ -65,11 +65,11 @@ office.onFloorChange = (current, fp, locked, building = null) => {
 function renderFloors(floors) {
   const el = $('#floors');
   const cur = office.currentBuilding ?? null;
-  painelPredio = cur;
-  const predios = office.buildings ?? [];
+  buildingPanel = cur;
+  const towers = office.buildings ?? [];
   el.innerHTML = `<div class="ftitle">Campus</div>
     <button data-campus>Campus todo</button>
-    ${predios.map((b) => `<button data-building="${escape(b.id)}" class="bld">${escape(b.name)}</button>
+    ${towers.map((b) => `<button data-building="${escape(b.id)}" class="bld">${escape(b.name)}</button>
       ${b.id === cur ? floors.filter((f) => f.b === b.id).sort((x, y) => y.level - x.level)
         .map((f) => `<button data-floor="${escape(f.key)}" class="sub"><span class="fn">${f.level === 0 ? 'T' : f.level}</span><span class="sw" style="background:${f.color}"></span>${escape(f.name)}</button>`).join('') : ''}`).join('')}
     <button data-fp>1ª pessoa</button>`;
@@ -88,15 +88,15 @@ $('#floors').addEventListener('click', (e) => {
 function connect() {
   const es = new EventSource('/api/events');
   es.onmessage = (m) => {
-    semConexao(false);
+    offline(false);
     const ev = JSON.parse(m.data);
-    if (ev.type === 'state') { state = ev.state; agendarRender(); }
+    if (ev.type === 'state') { state = ev.state; scheduleRender(); }
     if (ev.type === 'speech') office.speech(ev.agentId, ev.text);
     if (ev.type === 'visit') office.visit(ev.from, ev.to, ev.text);
     if (ev.type === 'toast') toast(ev.text, ev.kind);
-    if (ev.type === 'reuniao') eventoReuniao(ev);
+    if (ev.type === 'reuniao') meetingEvent(ev);
   };
-  es.onerror = () => { semConexao(true); es.close(); setTimeout(connect, 2000); };
+  es.onerror = () => { offline(true); es.close(); setTimeout(connect, 2000); };
 }
 
 async function init() {
@@ -104,9 +104,9 @@ async function init() {
   await loadModels();
   render();
   connect();
-  atualizarMedidores();
+  updateMeters();
   setInterval(() => loadModels().then(() => selectedAgent && renderSidebar(true)), 30000);
-  setInterval(atualizarMedidores, 60000);
+  setInterval(updateMeters, 60000);
 }
 
 async function loadModels() {
@@ -115,9 +115,9 @@ async function loadModels() {
   const badge = $('#mode-badge');
   // indicador dos cérebros que rendem: Claude, Copilot e Antigravity (verde = conectado, amarelo = sem cota, cinza = desligado)
   const ic = { ok: 'ok', sem_cota: 'sem-cota', desligado: 'desligado' };
-  const falta = (t) => { const h = Math.max(0, Math.round((t - Date.now()) / 3600000)); return h >= 24 ? `${Math.round(h / 24)}d` : `${h}h`; };
+  const missing = (t) => { const h = Math.max(0, Math.round((t - Date.now()) / 3600000)); return h >= 24 ? `${Math.round(h / 24)}d` : `${h}h`; };
   const cb = models.cerebros ?? [];
-  badge.innerHTML = cb.map((c) => `<span class="estado ${ic[c.estado] ?? 'desligado'}"><span class="bolinha" aria-hidden="true"></span>${escape(c.nome)}${c.estado === 'sem_cota' ? ` (volta ${falta(c.volta)})` : ''}</span>`).join('');
+  badge.innerHTML = cb.map((c) => `<span class="estado ${ic[c.estado] ?? 'desligado'}"><span class="bolinha" aria-hidden="true"></span>${escape(c.nome)}${c.estado === 'sem_cota' ? ` (volta ${missing(c.volta)})` : ''}</span>`).join('');
   badge.className = 'badge ' + (cb.some((c) => c.estado === 'ok') ? 'live' : 'mock');
   badge.title = cb.map((c) => `${c.nome}: ${c.estado === 'ok' ? `conectado${c.versao ? ` (${c.versao})` : ''}${c.chamadas ? ` · ${c.chamadas} tarefas ok desde que abriu` : ''}`
     : c.estado === 'sem_cota' ? `sem cota, volta ${new Date(c.volta).toLocaleString('pt-BR')}` : 'não instalado ou não logado'}${c.ultimoErro && c.estado === 'ok' ? `\n   último erro: ${c.ultimoErro}` : ''}`).join('\n') +
@@ -135,38 +135,38 @@ const modelSelect = (current = '', name = 'model', auto = 'Automático') => {
 
 // O servidor manda o estado inteiro a cada mudança (às vezes várias por segundo durante uma tarefa):
 // redesenha no máximo uma vez por quadro.
-let renderAgendado = false;
-function agendarRender() {
-  if (renderAgendado) return;
-  renderAgendado = true;
-  requestAnimationFrame(() => { renderAgendado = false; render(); atualizarTarefaAberta(); });
+let renderScheduled = false;
+function scheduleRender() {
+  if (renderScheduled) return;
+  renderScheduled = true;
+  requestAnimationFrame(() => { renderScheduled = false; render(); updateOpenTask(); });
 }
 
 /** Medidores de cota na barra de cima: a primeira janela de cada IA (Claude 5 h, Antigravity semana, Copilot mês). */
-async function atualizarMedidores() {
+async function updateMeters() {
   try {
-    const { cotas } = await api('/cotas');
-    const cor = (p) => (p >= 90 ? '#b91c1c' : p >= 70 ? '#b45309' : '#047857');
-    $('#medidores').innerHTML = cotas.filter((c) => c.instalado).map((c) => {
+    const { cotas: quotas } = await api('/cotas');
+    const hexColor = (p) => (p >= 90 ? '#b91c1c' : p >= 70 ? '#b45309' : '#047857');
+    $('#medidores').innerHTML = quotas.filter((c) => c.instalado).map((c) => {
       const j = c.janelas[0] ?? {};
       const pct = c.estado === 'sem_cota' ? 100 : j.pct;
       // Claude: mostra também a semana; e há quanto tempo o número veio (só atualiza quando o app usa o Claude)
-      const sem = c.id === 'claude' ? c.janelas[1]?.pct : null;
-      const idade = j.atualizado ? Math.round((Date.now() - j.atualizado) / 60000) : null;
-      const dica = `${c.nome}: ${c.janelas.map((x) => `${x.nome} ${x.pct ?? '—'}%`).join(' · ')}${idade != null ? ` · atualizado há ${idade} min` : ''}`;
-      const valor = pct == null ? '—' : `${pct}%${sem != null ? ` · sem ${sem}%` : ''}${idade != null && idade > 30 ? ' ·?' : ''}`;
-      return `<span class="medidor" title="${escape(dica)}"><span class="medidor-rot"><b>${escape(c.nome)}</b><span>${valor}</span></span>`
-        + `<span class="medidor-barra"><span style="width:${pct ?? 0}%;background:${cor(pct ?? 0)}"></span></span></span>`;
+      const without = c.id === 'claude' ? c.janelas[1]?.pct : null;
+      const age = j.atualizado ? Math.round((Date.now() - j.atualizado) / 60000) : null;
+      const hint = `${c.nome}: ${c.janelas.map((x) => `${x.nome} ${x.pct ?? '—'}%`).join(' · ')}${age != null ? ` · atualizado há ${age} min` : ''}`;
+      const value = pct == null ? '—' : `${pct}%${without != null ? ` · sem ${without}%` : ''}${age != null && age > 30 ? ' ·?' : ''}`;
+      return `<span class="medidor" title="${escape(hint)}"><span class="medidor-rot"><b>${escape(c.nome)}</b><span>${value}</span></span>`
+        + `<span class="medidor-barra"><span style="width:${pct ?? 0}%;background:${hexColor(pct ?? 0)}"></span></span></span>`;
     }).join('');
   } catch { /* sem conexão: mantém o último */ }
 }
 
 /** Barra de baixo: tarefas rodando ou na fila agora (clique abre a tarefa). */
-function renderFila() {
-  const ativas = state.tasks.filter((t) => ['em_andamento', 'aguardando', 'pendente'].includes(t.status) && !t.parentId)
+function renderQueue() {
+  const activeTasks = state.tasks.filter((t) => ['em_andamento', 'aguardando', 'pendente'].includes(t.status) && !t.parentId)
     .sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0)).slice(0, 8);
-  $('#fila').innerHTML = `<span class="fila-rot">Fila agora</span>${ativas.length
-    ? ativas.map((t) => `<button type="button" class="fila-item st-${t.status}" data-abrir-tarefa="${escape(t.id)}"><span class="bolinha" aria-hidden="true"></span>${escape(t.title)} · ${escape(agent(t.agentId)?.name ?? '?')}</button>`).join('')
+  $('#fila').innerHTML = `<span class="fila-rot">Fila agora</span>${activeTasks.length
+    ? activeTasks.map((t) => `<button type="button" class="fila-item st-${t.status}" data-abrir-tarefa="${escape(t.id)}"><span class="bolinha" aria-hidden="true"></span>${escape(t.title)} · ${escape(agent(t.agentId)?.name ?? '?')}</button>`).join('')
     : '<span class="sub">nenhuma tarefa rodando</span>'}`;
 }
 $('#fila').addEventListener('click', (e) => {
@@ -176,7 +176,7 @@ $('#fila').addEventListener('click', (e) => {
 
 function render() {
   office.setState(state);
-  renderFila();
+  renderQueue();
   const active = state.tasks.filter((t) => ['pendente', 'em_andamento', 'aguardando'].includes(t.status)).length;
   $('#task-count').textContent = active || '';
   if (selectedAgent) {
@@ -184,18 +184,18 @@ function render() {
     else renderSidebar(true);
   }
   if (!$('#board').classList.contains('hidden')) renderBoard();
-  sincronizarReuniao();
-  barraReuniao();
+  syncMeeting();
+  meetingBar();
 }
 
 // ---------- barra superior ----------
-function acaoDoMenu(e) {
+function menuAction(e) {
   const a = (e.target as any).closest('[data-action]')?.dataset.action;
   if (a === 'new-task') newTaskModal();
-  if (a === 'reuniao') abrirReuniao();
-  if (a === 'equipe') equipeModal();
-  if (a === 'cotas') cotasModal();
-  if (a === 'conexoes') conexoesModal().catch((e) => toast(e.message, 'erro'));
+  if (a === 'reuniao') openMeeting();
+  if (a === 'equipe') teamModal();
+  if (a === 'cotas') quotasModal();
+  if (a === 'conexoes') connectionsModal().catch((e) => toast(e.message, 'erro'));
   if (a === 'radar') {
     api('/rotinas/radar', { method: 'POST', body: {} })
       .then((r) => toast(r.ok ? 'Pesquisa começou: acompanhe em Tarefas' : r.motivo, r.ok ? 'ok' : 'erro'))
@@ -214,36 +214,36 @@ function acaoDoMenu(e) {
   if (a === 'new-dept') deptModal();
   if (a === 'new-agent') agentModal();
   if (a === 'tasks') toggleBoard();
-  if (a === 'entregas') entregasModal();
+  if (a === 'entregas') deliverablesModal();
   if (a === 'settings') settingsModal();
 }
-document.querySelectorAll('.topbar, .rail').forEach((el) => el.addEventListener('click', acaoDoMenu));
+document.querySelectorAll('.topbar, .rail').forEach((el) => el.addEventListener('click', menuAction));
 
 // ---------- rastreabilidade: onde está cada funcionário ----------
-function ondeEsta(a) {
+function whereIs(a) {
   const f = office.floors?.find((x) => x.deptId === a.departmentId);
   if (!f) return dept(a.departmentId)?.name ?? '—';
   return `${f.bname} · ${f.level === 0 ? 'Térreo' : `${f.level}º andar`}`;
 }
-function tarefaAtual(a) {
+function currentTask(a) {
   return state.tasks.filter((t) => t.agentId === a.id && ['em_andamento', 'aguardando', 'pendente'].includes(t.status)).sort((x, y) => y.updatedAt - x.updatedAt)[0];
 }
-async function trocarCerebro(agentId, spec) {
+async function switchBrain(agentId, spec) {
   await api(`/agents/${agentId}`, { method: 'PATCH', body: { model: spec } });
   await loadModels();
   toast(`${agent(agentId)?.name}: agora com ${models.brains[agentId] ?? 'automático'}`);
 }
 
 /** Equipe (Ctrl+K): busca rápida por nome, cargo, departamento ou prédio; troca de IA na hora. */
-function equipeModal() {
-  const linhas = () => state.agents.map((a) => {
-    const d = dept(a.departmentId), t = tarefaAtual(a);
-    const feitas = state.tasks.filter((x) => x.agentId === a.id && x.status === 'concluida').length;
-    const busca = `${a.name} ${a.role} ${d?.name ?? ''} ${ondeEsta(a)} ${models.brains[a.id] ?? ''}`.toLowerCase();
-    return `<tr data-busca="${escape(busca)}">
+function teamModal() {
+  const textLines = () => state.agents.map((a) => {
+    const d = dept(a.departmentId), t = currentTask(a);
+    const doneItems = state.tasks.filter((x) => x.agentId === a.id && x.status === 'concluida').length;
+    const search = `${a.name} ${a.role} ${d?.name ?? ''} ${whereIs(a)} ${models.brains[a.id] ?? ''}`.toLowerCase();
+    return `<tr data-busca="${escape(search)}">
       <td><button type="button" class="link" data-abrir="${a.id}"><b>${escape(a.name)}</b></button><div class="sub">${RANKS[a.rank] ?? ''} · ${escape(a.role)}</div></td>
-      <td><span class="sw" style="background:${d?.color}"></span> ${escape(d?.name ?? '—')}<div class="sub">${escape(ondeEsta(a))}</div></td>
-      <td><span class="chip">${escape(a.status)}</span><div class="sub">${t ? `${escape(t.title)}` : `${feitas} concluída(s)`}</div></td>
+      <td><span class="sw" style="background:${d?.color}"></span> ${escape(d?.name ?? '—')}<div class="sub">${escape(whereIs(a))}</div></td>
+      <td><span class="chip">${escape(a.status)}</span><div class="sub">${t ? `${escape(t.title)}` : `${doneItems} concluída(s)`}</div></td>
       <td>${modelSelect(a.model ?? '', `cerebro:${a.id}`)}<div class="sub">agora: ${escape(models.brains[a.id] ?? '…')}</div></td>
     </tr>`;
   }).join('');
@@ -251,7 +251,7 @@ function equipeModal() {
     title: 'Equipe',
     wide: true,
     body: `<input name="q" placeholder="Buscar por nome, cargo, departamento, prédio ou IA… (Ctrl+K abre esta tela)" autocomplete="off">
-      <div class="equipe"><table><thead><tr><th>Funcionário</th><th>Onde</th><th>Agora</th><th>IA</th></tr></thead><tbody>${linhas()}</tbody></table></div>`,
+      <div class="equipe"><table><thead><tr><th>Funcionário</th><th>Onde</th><th>Agora</th><th>IA</th></tr></thead><tbody>${textLines()}</tbody></table></div>`,
     onOpen: (form, close) => {
       const q = $('input[name=q]', form);
       q.addEventListener('input', () => {
@@ -261,8 +261,8 @@ function equipeModal() {
       q.addEventListener('keydown', (e) => {
         if (e.key !== 'Enter') return;
         e.preventDefault();
-        const primeiro = [...form.querySelectorAll<HTMLElement>('tbody tr')].find((tr) => tr.style.display !== 'none');
-        primeiro?.querySelector<HTMLElement>('[data-abrir]')?.click();
+        const firstItem = [...form.querySelectorAll<HTMLElement>('tbody tr')].find((tr) => tr.style.display !== 'none');
+        firstItem?.querySelector<HTMLElement>('[data-abrir]')?.click();
       });
       form.addEventListener('click', (e) => {
         const id = (e.target as any).closest('[data-abrir]')?.dataset.abrir;
@@ -271,19 +271,19 @@ function equipeModal() {
       form.addEventListener('change', async (e) => {
         const n = (e.target as any).name ?? '';
         if (!n.startsWith('cerebro:')) return;
-        try { await trocarCerebro(n.slice(8), (e.target as any).value); (e.target as any).closest('td').querySelector('.sub').textContent = `agora: ${models.brains[n.slice(8)] ?? '…'}`; } catch (err) { toast(err.message, 'erro'); }
+        try { await switchBrain(n.slice(8), (e.target as any).value); (e.target as any).closest('td').querySelector('.sub').textContent = `agora: ${models.brains[n.slice(8)] ?? '…'}`; } catch (err) { toast(err.message, 'erro'); }
       });
     },
   });
 }
 addEventListener('keydown', (e) => {
-  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); equipeModal(); }
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); teamModal(); }
 });
 
 // ---------- painel do funcionário ----------
 async function openAgent(id) {
-  if (selectedAgent !== id) { voz.parar(); pararMicrofone(true); }
-  fecharPainelReuniao();
+  if (selectedAgent !== id) { voiceState.parar(); stopMic(true); }
+  closeMeetingPanel();
   selectedAgent = id;
   office.select(id);
   office.focus(id);
@@ -294,8 +294,8 @@ async function openAgent(id) {
   renderSidebar();
 }
 function closeSidebar() {
-  voz.parar();
-  pararMicrofone(true);
+  voiceState.parar();
+  stopMic(true);
   if (selectedAgent) office.setSpeaking(selectedAgent, false);
   selectedAgent = null;
   office.select(null);
@@ -314,7 +314,7 @@ function renderSidebar(soft = false) {
         <div style="flex:1">
           <h2>${escape(a.name)}</h2>
           <div class="sub">${RANKS[a.rank] ?? ''} · ${escape(a.role)} · <span class="chip">${a.status}</span></div>
-          <div class="sub" style="font-size:12px">${escape(d?.name)} · ${escape(room(a.roomId)?.name ?? 'Chefia')} · ${escape(ondeEsta(a))}</div>
+          <div class="sub" style="font-size:12px">${escape(d?.name)} · ${escape(room(a.roomId)?.name ?? 'Chefia')} · ${escape(whereIs(a))}</div>
           <div class="sub cerebro" style="font-size:12px">${modelSelect(a.model ?? '', 'cerebro-agente')} <span title="IA em uso agora">${escape(models.brains[a.id] ?? '…')}</span></div>
         </div>
         <button class="ghost" data-act="edit" title="Editar" aria-label="Editar funcionário">Editar</button>
@@ -346,7 +346,7 @@ function renderSidebar(soft = false) {
           <button class="primary">Enviar</button>
         </form>
         <div class="chat-tools">
-          <button type="button" class="ghost sub" data-act="voz" title="Ler as respostas em voz alta">${voz.ligada ? 'Voz ligada' : 'Voz desligada'}</button>
+          <button type="button" class="ghost sub" data-act="voz" title="Ler as respostas em voz alta">${voiceState.ligada ? 'Voz ligada' : 'Voz desligada'}</button>
           <span class="mic-status sub"></span>
           <button class="ghost sub" data-act="clear-chat">Limpar conversa</button>
         </div>
@@ -359,7 +359,7 @@ function renderSidebar(soft = false) {
       const text = ta.value.trim();
       if (!text) return;
       ta.value = '';
-      enviarMensagem(a.id, text, false);
+      sendMessage(a.id, text, false);
     });
     if (!office.fp.on) ta.focus();
   } else {
@@ -384,19 +384,19 @@ function renderSidebar(soft = false) {
         btn.disabled = true; btn.textContent = 'Enviando…';
         const t = await api('/tasks', { method: 'POST', body: { agentId: a.id, title: f.get('title'), description: f.get('description'), modo: f.get('modo'), prazo: f.get('prazo'), model: f.get('model') } });
         e.target.reset();
-        toast(`Tarefa enviada para ${a.name}${rotuloModo(t)}`);
+        toast(`Tarefa enviada para ${a.name}${modeLabel(t)}`);
       } catch (err) { toast(err.message, 'erro'); } finally { btn.disabled = false; btn.textContent = 'Atribuir tarefa'; }
     });
   }
 }
 
-async function enviarMensagem(id, text, falado) {
-  chatCache[id].push({ role: 'user', content: text, falado });
+async function sendMessage(id, text, spoken) {
+  chatCache[id].push({ role: 'user', content: text, falado: spoken });
   pendingChat.add(id);
   renderMsgs();
   let reply = null;
   try {
-    reply = (await api(`/agents/${id}/chat`, { method: 'POST', body: { message: text, falado } })).reply;
+    reply = (await api(`/agents/${id}/chat`, { method: 'POST', body: { message: text, falado: spoken } })).reply;
   } catch (err) {
     toast(`Mensagem não enviada: ${err.message}. O texto voltou para a caixa.`, 'erro');
     // devolve o texto para você tentar de novo
@@ -407,8 +407,8 @@ async function enviarMensagem(id, text, falado) {
   try { chatCache[id] = await api(`/agents/${id}/chat`); } catch { chatCache[id] = chatCache[id].filter((m) => !(m.role === 'user' && m.content === text && !reply)); }
   if (selectedAgent === id) renderMsgs();
   // lê a resposta em voz alta, com a boca mexendo
-  if (reply && selectedAgent === id && voz.ligada) {
-    voz.falar(agent(id), reply, {
+  if (reply && selectedAgent === id && voiceState.ligada) {
+    voiceState.falar(agent(id), reply, {
       onStart: () => office.setSpeaking(id, true),
       onEnd: () => office.setSpeaking(id, false),
       onWord: () => office.pulseMouth(id),
@@ -422,13 +422,13 @@ function micUI(status = '') {
   document.querySelectorAll<HTMLElement>('[data-act="mic"]').forEach((b) => { b.setAttribute('aria-pressed', String(mic.on)); b.classList.toggle('rec', mic.on); b.classList.toggle('busy', mic.busy); });
   document.querySelectorAll<HTMLElement>('.mic-status').forEach((st) => { st.textContent = status; });
 }
-async function iniciarMicrofone() {
-  if (mic.on || mic.busy || (!selectedAgent && !reuniaoAberta)) return;
-  voz.parar();
+async function startMic() {
+  if (mic.on || mic.busy || (!selectedAgent && !meetingOpen)) return;
+  voiceState.parar();
   if (selectedAgent) office.setSpeaking(selectedAgent, false);
-  mic.rec = new Gravador();
+  mic.rec = new Recorder();
   try {
-    await mic.rec.start({ onSilence: () => pararMicrofone() });
+    await mic.rec.start({ onSilence: () => stopMic() });
   } catch (err) {
     mic.rec = null;
     return toast(`Não consegui usar o microfone: ${err.message}`, 'erro');
@@ -436,24 +436,24 @@ async function iniciarMicrofone() {
   mic.on = true;
   micUI('Ouvindo… fale e faça uma pausa para enviar');
 }
-async function pararMicrofone(descartar = false) {
+async function stopMic(discard = false) {
   if (!mic.on) return;
   mic.on = false;
-  const id = reuniaoAberta ? 'reuniao' : selectedAgent;
+  const id = meetingOpen ? 'reuniao' : selectedAgent;
   const audio = await mic.rec.stop();
   mic.rec = null;
-  if (descartar || !audio || !id) return micUI('');
+  if (discard || !audio || !id) return micUI('');
   mic.busy = true;
   micUI('Transcrevendo…');
   try {
     const r = await fetch('/api/transcrever', { method: 'POST', headers: { 'Content-Type': 'audio/wav', 'X-Keita': '1' }, body: audio });
     const j = await r.json();
     if (!r.ok) throw new Error(j.error || r.statusText);
-    const texto = (j.texto || '').trim();
+    const textValue = (j.texto || '').trim();
     mic.busy = false;
-    micUI(texto ? '' : 'Não entendi nada, tente de novo.');
-    if (texto && id === 'reuniao' && reuniaoAberta) falarNaReuniao(texto, true);
-    else if (texto && selectedAgent === id) enviarMensagem(id, texto, true);
+    micUI(textValue ? '' : 'Não entendi nada, tente de novo.');
+    if (textValue && id === 'reuniao' && meetingOpen) speakInMeeting(textValue, true);
+    else if (textValue && selectedAgent === id) sendMessage(id, textValue, true);
   } catch (err) {
     mic.busy = false;
     micUI('');
@@ -461,105 +461,105 @@ async function pararMicrofone(descartar = false) {
   }
 }
 addEventListener('keydown', (e) => {
-  if (e.ctrlKey && e.key.toLowerCase() === 'm' && (selectedAgent || reuniaoAberta)) {
+  if (e.ctrlKey && e.key.toLowerCase() === 'm' && (selectedAgent || meetingOpen)) {
     e.preventDefault();
-    mic.on ? pararMicrofone() : iniciarMicrofone();
-  } else if (e.key === 'Escape' && voz.atual) {
-    voz.parar();
+    mic.on ? stopMic() : startMic();
+  } else if (e.key === 'Escape' && voiceState.atual) {
+    voiceState.parar();
   }
 });
 
 // ---------- reunião geral ----------
-let reuniaoAberta = false, reuniaoEmCurso = false, pensandoId = null, filaVoz = Promise.resolve();
-const ORDEM_RANK = { diretora: 0, chefe: 1, braco: 2, agente: 3 };
-const reuniaoModo = () => { try { return localStorage.getItem('reuniaoModo') || 'lideres'; } catch { return 'lideres'; } };
+let meetingOpen = false, meetingInProgress = false, thinkingId = null, voiceQueue = Promise.resolve();
+const RANK_ORDER = { diretora: 0, chefe: 1, braco: 2, agente: 3 };
+const meetingMode = () => { try { return localStorage.getItem('reuniaoModo') || 'lideres'; } catch { return 'lideres'; } };
 
 /** O 3D acompanha o estado do servidor: reunião ativa = todo mundo na sala. */
-function sincronizarReuniao() {
-  const ativa = !!state.reuniao?.ativa;
-  if (ativa && !reuniaoEmCurso) {
-    reuniaoEmCurso = true;
-    const ids = [...state.agents].sort((a, b) => (ORDEM_RANK[a.rank] ?? 3) - (ORDEM_RANK[b.rank] ?? 3)).map((a) => a.id);
+function syncMeeting() {
+  const isActive = !!state.reuniao?.ativa;
+  if (isActive && !meetingInProgress) {
+    meetingInProgress = true;
+    const ids = [...state.agents].sort((a, b) => (RANK_ORDER[a.rank] ?? 3) - (RANK_ORDER[b.rank] ?? 3)).map((a) => a.id);
     office.startMeeting(ids);
-  } else if (!ativa && reuniaoEmCurso) {
-    reuniaoEmCurso = false;
+  } else if (!isActive && meetingInProgress) {
+    meetingInProgress = false;
     office.endMeeting();
-    voz.parar();
-    filaVoz = Promise.resolve();
+    voiceState.parar();
+    voiceQueue = Promise.resolve();
   }
-  $('.btn-reuniao')?.classList.toggle('ativa', ativa);
-  if (reuniaoAberta) renderReuniao(true);
+  $('.btn-reuniao')?.classList.toggle('ativa', isActive);
+  if (meetingOpen) renderMeeting(true);
 }
 
-async function abrirReuniao() {
+async function openMeeting() {
   if (!state.reuniao?.ativa) {
     try { await api('/reuniao/iniciar', { method: 'POST' }); } catch (err) { return toast(`Não consegui começar a reunião: ${err.message}`, 'erro'); }
     toast('Todo mundo foi chamado para a sala de reunião');
   }
   closeSidebar();
   $('#board').classList.add('hidden');
-  reuniaoAberta = true;
+  meetingOpen = true;
   if (!office.fp.on) office.goToMeeting(false);
-  renderReuniao();
+  renderMeeting();
 }
 
-function fecharPainelReuniao() {
-  if (!reuniaoAberta) return;
-  reuniaoAberta = false;
-  setTimeout(barraReuniao);
-  pararMicrofone(true);
+function closeMeetingPanel() {
+  if (!meetingOpen) return;
+  meetingOpen = false;
+  setTimeout(meetingBar);
+  stopMic(true);
   $('#meeting').classList.add('hidden');
 }
 
-function eventoReuniao(ev) {
-  if (ev.acao === 'pensando') { pensandoId = ev.agentId; office.setThinking(ev.agentId, true); }
-  if (ev.acao === 'pronto') { pensandoId = null; office.setThinking(null, false); }
+function meetingEvent(ev) {
+  if (ev.acao === 'pensando') { thinkingId = ev.agentId; office.setThinking(ev.agentId, true); }
+  if (ev.acao === 'pronto') { thinkingId = null; office.setThinking(null, false); }
   if (ev.acao === 'fala' && ev.msg.from !== 'ceo') {
-    pensandoId = null;
+    thinkingId = null;
     office.setThinking(null, false);
     const id = ev.msg.from;
     office.speech(id, ev.msg.text.length > 90 ? ev.msg.text.slice(0, 90) + '…' : ev.msg.text, 8);
-    if (voz.ligada) {
-      filaVoz = filaVoz.then(() => (state.reuniao?.ativa ? voz.falar(agent(id) ?? { id, name: '' }, ev.msg.text, {
+    if (voiceState.ligada) {
+      voiceQueue = voiceQueue.then(() => (state.reuniao?.ativa ? voiceState.falar(agent(id) ?? { id, name: '' }, ev.msg.text, {
         onStart: () => office.setSpeaking(id, true),
         onEnd: () => office.setSpeaking(id, false),
         onWord: () => office.pulseMouth(id),
       }) : null));
     }
   }
-  if (ev.acao === 'fim') fecharPainelReuniao();
-  if (reuniaoAberta) renderReuniao(true);
+  if (ev.acao === 'fim') closeMeetingPanel();
+  if (meetingOpen) renderMeeting(true);
 }
 
-async function falarNaReuniao(texto, falado = false) {
+async function speakInMeeting(textArg, spokenText = false) {
   try {
-    await api('/reuniao/falar', { method: 'POST', body: { texto, falado, modo: reuniaoModo() } });
+    await api('/reuniao/falar', { method: 'POST', body: { texto: textArg, falado: spokenText, modo: meetingMode() } });
   } catch (err) {
     toast(err.message, 'erro');
   }
 }
 
-function renderReuniao(soft = false) {
+function renderMeeting(soft = false) {
   const el = $('#meeting');
   el.classList.remove('hidden');
   const r = state.reuniao ?? { mensagens: [] };
-  const dono = state.settings.ownerName || 'CEO';
+  const owner = state.settings.ownerName || 'CEO';
   const msgs = r.mensagens.map((m) => {
     if (m.from === 'ceo') return `<div class="msg user">${m.falado ? '' : ''}${escape(m.text)}</div>`;
     const a = agent(m.from), d = a && dept(a.departmentId);
     return `<div class="msg assistant"><div class="quem" style="color:${d?.color ?? '#475569'}">${escape(a?.name ?? 'Alguém')} <span>${escape(a?.role ?? '')}</span></div>${escape(m.text)}</div>`;
-  }).join('') + (pensandoId ? `<div class="msg assistant typing">${escape(agent(pensandoId)?.name ?? '')} está pensando…</div>` : '');
-  const vazia = `<div class="sub" style="padding:6px 2px">Você é o CEO, ${escape(dono)}. Fale com a empresa toda: dê avisos, peça opiniões ou chame alguém pelo nome. Quem responde depende da opção lá embaixo.</div>`;
+  }).join('') + (thinkingId ? `<div class="msg assistant typing">${escape(agent(thinkingId)?.name ?? '')} está pensando…</div>` : '');
+  const empty = `<div class="sub" style="padding:6px 2px">Você é o CEO, ${escape(owner)}. Fale com a empresa toda: dê avisos, peça opiniões ou chame alguém pelo nome. Quem responde depende da opção lá embaixo.</div>`;
   if (soft && el.dataset.built) {
     const box = $('.msgs', el);
-    const fim = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
-    box.innerHTML = msgs || vazia;
-    if (fim) box.scrollTop = box.scrollHeight;
+    const endAt = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
+    box.innerHTML = msgs || empty;
+    if (endAt) box.scrollTop = box.scrollHeight;
     $('.presentes', el).textContent = `${state.agents.length} presentes`;
     return;
   }
   el.dataset.built = '1';
-  const modo = reuniaoModo();
+  const taskMode = meetingMode();
   el.innerHTML = `
     <div class="panel-head">
       <div class="row"><h2>Reunião geral</h2><button class="ghost" data-mt="fechar" title="Esconder o painel (a reunião continua)">✕</button></div>
@@ -569,7 +569,7 @@ function renderReuniao(soft = false) {
         <button data-mt="palco">Subir no palco (1ª pessoa)</button>
       </div>
     </div>
-    <div class="panel-body"><div class="msgs">${msgs || vazia}</div></div>
+    <div class="panel-body"><div class="msgs">${msgs || empty}</div></div>
     <div class="panel-foot">
       <form class="chat-form">
         <textarea placeholder="Fale com a empresa… (Enter envia · Ctrl+M microfone)"></textarea>
@@ -578,11 +578,11 @@ function renderReuniao(soft = false) {
       </form>
       <div class="chat-tools">
         <select data-mt="modo" title="Quem responde">
-          <option value="lideres"${modo === 'lideres' ? ' selected' : ''}>Respondem: diretoria e chefes</option>
-          <option value="todos"${modo === 'todos' ? ' selected' : ''}>Respondem: todos</option>
-          <option value="ninguem"${modo === 'ninguem' ? ' selected' : ''}>Só comunicar (ninguém responde)</option>
+          <option value="lideres"${taskMode === 'lideres' ? ' selected' : ''}>Respondem: diretoria e chefes</option>
+          <option value="todos"${taskMode === 'todos' ? ' selected' : ''}>Respondem: todos</option>
+          <option value="ninguem"${taskMode === 'ninguem' ? ' selected' : ''}>Só comunicar (ninguém responde)</option>
         </select>
-        <button type="button" class="ghost sub" data-act="voz" aria-label="Ler respostas em voz alta" aria-pressed="${voz.ligada}">${voz.ligada ? 'Voz on' : 'Voz off'}</button>
+        <button type="button" class="ghost sub" data-act="voz" aria-label="Ler respostas em voz alta" aria-pressed="${voiceState.ligada}">${voiceState.ligada ? 'Voz on' : 'Voz off'}</button>
         <span class="mic-status sub"></span>
         <button type="button" class="danger" data-mt="encerrar">Encerrar</button>
       </div>
@@ -594,10 +594,10 @@ function renderReuniao(soft = false) {
   ta.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); form.requestSubmit(); } });
   form.addEventListener('submit', (e) => {
     e.preventDefault();
-    const texto = ta.value.trim();
-    if (!texto) return;
+    const textArg = ta.value.trim();
+    if (!textArg) return;
     ta.value = '';
-    falarNaReuniao(texto, false);
+    speakInMeeting(textArg, false);
   });
   if (!office.fp.on) ta.focus();
 }
@@ -608,15 +608,15 @@ $('#meeting').addEventListener('change', (e) => {
 $('#meeting').addEventListener('click', async (e) => {
   const mt = (e.target as any).closest('[data-mt]')?.dataset.mt;
   const act = (e.target as any).closest('[data-act]')?.dataset.act;
-  if (act === 'mic') return mic.on ? pararMicrofone() : iniciarMicrofone();
-  if (act === 'voz') { voz.ligada = !voz.ligada; (e.target as any).closest('[data-act]').textContent = voz.ligada ? 'Voz on' : 'Voz off'; return; }
-  if (mt === 'fechar') fecharPainelReuniao();
+  if (act === 'mic') return mic.on ? stopMic() : startMic();
+  if (act === 'voz') { voiceState.ligada = !voiceState.ligada; (e.target as any).closest('[data-act]').textContent = voiceState.ligada ? 'Voz on' : 'Voz off'; return; }
+  if (mt === 'fechar') closeMeetingPanel();
   if (mt === 'ver') office.goToMeeting(false);
   if (mt === 'palco') office.goToMeeting(true);
   if (mt === 'encerrar') {
     if (!confirm('Encerrar a reunião? Todo mundo volta para a sua mesa (o que foi dito fica guardado como ata).')) return;
     try { await api('/reuniao/encerrar', { method: 'POST' }); } catch (err) { return toast(`Não consegui encerrar: ${err.message}`, 'erro'); }
-    fecharPainelReuniao();
+    closeMeetingPanel();
     toast('Reunião encerrada. Todos voltando ao trabalho.');
   }
 });
@@ -625,15 +625,15 @@ $('#sidebar').addEventListener('click', async (e) => {
   const tab = (e.target as any).closest('.tabs [data-tab]')?.dataset.tab;
   if (tab) { sidebarTab = tab; renderSidebar(); return; }
   const act = (e.target as any).closest('[data-act]')?.dataset.act;
-  if (act === 'mic') return mic.on ? pararMicrofone() : iniciarMicrofone();
+  if (act === 'mic') return mic.on ? stopMic() : startMic();
   if (act === 'voz') {
-    voz.ligada = !voz.ligada;
-    if (!voz.ligada && selectedAgent) office.setSpeaking(selectedAgent, false);
-    (e.target as any).closest('[data-act]').textContent = voz.ligada ? 'Voz ligada' : 'Voz desligada';
+    voiceState.ligada = !voiceState.ligada;
+    if (!voiceState.ligada && selectedAgent) office.setSpeaking(selectedAgent, false);
+    (e.target as any).closest('[data-act]').textContent = voiceState.ligada ? 'Voz ligada' : 'Voz desligada';
     return;
   }
   if (act === 'close') closeSidebar();
-  if (act === 'equipe') equipeModal();
+  if (act === 'equipe') teamModal();
   if (act === 'edit') agentModal(agent(selectedAgent));
   if (act === 'clear-chat' && confirm('Apagar o histórico desta conversa?')) {
     await api(`/agents/${selectedAgent}/chat`, { method: 'DELETE' });
@@ -675,7 +675,7 @@ function toggleBoard() {
   b.classList.toggle('hidden');
   if (!b.classList.contains('hidden')) { closeSidebar(); renderBoard(); }
 }
-const MAX_CARTOES_POR_COLUNA = 40;
+const MAX_CARDS_PER_COLUMN = 40;
 function renderBoard() {
   const cols = [
     ['Pendentes', ['pendente']],
@@ -694,9 +694,9 @@ function renderBoard() {
     <div class="columns">${cols.map(([name, sts]) => {
       const ts = sorted.filter((t) => sts.includes(t.status));
       // o histórico cresce sem fim: desenha só as mais recentes de cada coluna
-      const vistas = ts.slice(0, MAX_CARTOES_POR_COLUNA);
-      const resto = ts.length - vistas.length;
-      return `<div class="col"><h3>${name}<span class="sub">${ts.length}</span></h3>${vistas.map(taskCard).join('')}${resto > 0 ? `<div class="mais">+${resto} mais antigas (use "Limpar concluídas")</div>` : ''}</div>`;
+      const views = ts.slice(0, MAX_CARDS_PER_COLUMN);
+      const rest = ts.length - views.length;
+      return `<div class="col"><h3>${name}<span class="sub">${ts.length}</span></h3>${views.map(taskCard).join('')}${rest > 0 ? `<div class="mais">+${rest} mais antigas (use "Limpar concluídas")</div>` : ''}</div>`;
     }).join('')}</div>`;
 }
 $('#board').addEventListener('click', async (e) => {
@@ -718,11 +718,11 @@ const colorPicker = (current) => `<div class="colors">${COLORS.map((c) =>
   `<label><input type="radio" name="color" value="${c}" aria-label="Cor ${c}" ${c === current ? 'checked' : ''}><span style="background:${c}"></span></label>`).join('')}</div>`;
 
 // Grupo = edifício do campus. O Central tem andares fixos: só a Diretoria fica nele.
-function grupoOptions(d) {
-  const atual = d?.grupo ?? '';
-  const grupos = (state.grupos ?? []).filter((g) => g.id !== 'central' || d?.id === 'dep_diretoria');
-  return `<option value="">Sem grupo (edifício de expansão)</option>` + grupos
-    .map((g) => `<option value="${escape(g.id)}" ${g.id === atual ? 'selected' : ''}>${escape(g.nome)}</option>`).join('');
+function groupOptions(d) {
+  const currentOne = d?.grupo ?? '';
+  const groupList = (state.grupos ?? []).filter((g) => g.id !== 'central' || d?.id === 'dep_diretoria');
+  return `<option value="">Sem grupo (edifício de expansão)</option>` + groupList
+    .map((g) => `<option value="${escape(g.id)}" ${g.id === currentOne ? 'selected' : ''}>${escape(g.nome)}</option>`).join('');
 }
 
 function deptModal(d?) {
@@ -734,7 +734,7 @@ function deptModal(d?) {
       <label class="f">Do que esse departamento cuida?</label>
       <textarea name="description" placeholder="Os agentes usam isso para entender a missão do departamento">${escape(d?.description)}</textarea>
       <label class="f">Cor</label>${colorPicker(color)}
-      <label class="f">Edifício (grupo)</label><select name="grupo">${grupoOptions(d)}</select>
+      <label class="f">Edifício (grupo)</label><select name="grupo">${groupOptions(d)}</select>
       <div class="sub">Cada edifício tem até 3 andares; se o do grupo estiver cheio, abre um edifício novo.</div>
       ${d ? `<label class="f">Salas</label>
         ${state.rooms.filter((r) => r.departmentId === d.id).map((r) => `<div class="deptrow"><b>${escape(r.name)}</b>
@@ -819,9 +819,9 @@ function agentModal(a?, presetDept?, presetRoom?) {
       const body = Object.fromEntries(f);
       if (a) { await api(`/agents/${a.id}`, { method: 'PATCH', body }); await loadModels(); render(); }
       else {
-        const novo = await api('/agents', { method: 'POST', body });
-        toast(`${novo.name} foi contratado(a)!`);
-        setTimeout(() => openAgent(novo.id), 600);
+        const newValue = await api('/agents', { method: 'POST', body });
+        toast(`${newValue.name} foi contratado(a)!`);
+        setTimeout(() => openAgent(newValue.id), 600);
       }
     },
   });
@@ -844,29 +844,29 @@ function newTaskModal() {
     foot: '<button class="primary">Atribuir</button>',
     onSubmit: async (f) => {
       const t = await api('/tasks', { method: 'POST', body: Object.fromEntries(f) });
-      toast(`Tarefa enviada para ${agent(t.agentId)?.name ?? '?'}${rotuloModo(t)}`);
+      toast(`Tarefa enviada para ${agent(t.agentId)?.name ?? '?'}${modeLabel(t)}`);
     },
   });
 }
 
-let tarefaAberta = null; // { id, updatedAt } do detalhe aberto
-function atualizarTarefaAberta() {
-  if (!tarefaAberta || !document.querySelector('#modal-root .modal[data-tarefa]')) return (tarefaAberta = null);
-  const t = state.tasks.find((x) => x.id === tarefaAberta.id);
-  const ocupado = document.activeElement?.closest?.('#modal-root') && ['SELECT', 'INPUT', 'TEXTAREA'].includes((document.activeElement as HTMLElement).tagName);
-  if (t && t.updatedAt !== tarefaAberta.updatedAt && !ocupado) taskModal(t.id, true);
+let openTask = null; // { id, updatedAt } do detalhe aberto
+function updateOpenTask() {
+  if (!openTask || !document.querySelector('#modal-root .modal[data-tarefa]')) return (openTask = null);
+  const t = state.tasks.find((x) => x.id === openTask.id);
+  const busy = document.activeElement?.closest?.('#modal-root') && ['SELECT', 'INPUT', 'TEXTAREA'].includes((document.activeElement as HTMLElement).tagName);
+  if (t && t.updatedAt !== openTask.updatedAt && !busy) taskModal(t.id, true);
 }
-const textoDoStatus = (t) => ({
+const statusText = (t) => ({
   pendente: 'Na fila, ainda não começou.',
   em_andamento: `Trabalhando nisso… (última ação ${ago(t.log.at(-1)?.at ?? t.updatedAt)})`,
   aguardando: 'Esperando um colega terminar a parte dele.',
   erro: 'Falhou: veja o motivo na linha do tempo e use "Tentar de novo".',
   interrompida: 'Interrompida (o app foi fechado no meio). Use "Tentar de novo".',
 }[t.status] ?? 'Sem resultado.');
-async function taskModal(id, atualizando = false) {
+async function taskModal(id, updating = false) {
   let t;
-  try { t = await api(`/tasks/${id}`); } catch (err) { if (!atualizando) toast(`Não consegui abrir a tarefa: ${err.message}`, 'erro'); return; }
-  tarefaAberta = { id, updatedAt: t.updatedAt };
+  try { t = await api(`/tasks/${id}`); } catch (err) { if (!updating) toast(`Não consegui abrir a tarefa: ${err.message}`, 'erro'); return; }
+  openTask = { id, updatedAt: t.updatedAt };
   const a = agent(t.agentId);
   modal({
     title: escape(t.title),
@@ -878,13 +878,13 @@ async function taskModal(id, atualizando = false) {
       ${t.subtasks.length ? `<h3 style="font-size:14px">Colaborações</h3>${t.subtasks.map(taskCard).join('')}` : ''}
       ${t.files?.length ? `<h3 style="font-size:14px">Entregas</h3>${t.files.map((f) => `<button type="button" data-file="${escape(f)}">${escape(f)}</button> `).join('')}` : ''}
       <h3 style="font-size:14px">Resultado</h3>
-      <div class="md">${t.result ? md(t.result) : `<span class="sub">${textoDoStatus(t)}</span>`}</div>
+      <div class="md">${t.result ? md(t.result) : `<span class="sub">${statusText(t)}</span>`}</div>
       ${['erro', 'interrompida'].includes(t.status) ? `<h3 style="font-size:14px">Tentar de novo com</h3>
         <div style="display:flex;gap:6px"><select name="agentId" style="flex:1">${state.agents.map((x) => `<option value="${x.id}" ${x.id === t.agentId ? 'selected' : ''}>${escape(x.name)} — ${escape(x.role)}</option>`).join('')}</select>
         <div style="flex:1">${modelSelect(t.model ?? '', 'model', 'IA: automática')}</div></div>` : ''}
       <div class="sub">${t.model ? `IA escolhida: ${escape(t.model)}` : 'IA automática'}${t.modo && t.modo !== 'normal' ? ` · ${t.modo === 'urgente' ? 'urgente' : 'com prazo'}` : ''}${t.prazo ? ` · prazo ${new Date(t.prazo).toLocaleDateString('pt-BR')}` : ''}</div>
       <h3 style="font-size:14px">Linha do tempo</h3>
-      <div class="log">${linhaDoTempoHtml(t.log)}</div>`,
+      <div class="log">${timelineHtml(t.log)}</div>`,
     foot: `<button type="submit" value="delete" class="danger" style="margin-right:auto">Excluir</button>
       ${['erro', 'interrompida'].includes(t.status) ? '<button type="submit" value="retry">Tentar de novo</button>' : ''}
       <button type="submit" value="ok" class="primary">Fechar</button>`,
@@ -900,12 +900,12 @@ async function taskModal(id, atualizando = false) {
       const sub = (e.target as any).closest('[data-task]')?.dataset.task || (e.target as any).closest('[data-goto]')?.dataset.goto;
       if (sub) { e.preventDefault(); taskModal(sub); }
       const file = (e.target as any).closest('[data-file]')?.dataset.file;
-      if (file) entregasModal(file);
+      if (file) deliverablesModal(file);
     }),
   });
 }
 
-async function entregasModal(open?) {
+async function deliverablesModal(open?) {
   let files;
   try { files = await api('/entregas'); } catch (err) { return toast(`Não consegui listar as entregas: ${err.message}`, 'erro'); }
   modal({
@@ -956,39 +956,39 @@ function settingsModal() {
 }
 
 // ---------- utilidades ----------
-const rotuloModo = (t) => (t?.modo === 'prazo' ? ' · fila da IA local (sem custo)' : t?.modo === 'urgente' ? ' · urgente' : '');
+const modeLabel = (t) => (t?.modo === 'prazo' ? ' · fila da IA local (sem custo)' : t?.modo === 'urgente' ? ' · urgente' : '');
 
 /** Aviso fixo quando o servidor some (ou não abriu). */
-function semConexao(on, msg = 'Sem conexão com o servidor, tentando reconectar…', comBotao = false) {
+function offline(on, msg = 'Sem conexão com o servidor, tentando reconectar…', withButton = false) {
   let el = $('#sem-conexao');
   if (!on) return el?.remove();
   if (!el) { el = document.createElement('div'); el.id = 'sem-conexao'; el.setAttribute('role', 'alert'); document.body.append(el); }
-  el.innerHTML = `${escape(msg)}${comBotao ? ' <button type="button" onclick="location.reload()">Tentar de novo</button>' : ''}`;
+  el.innerHTML = `${escape(msg)}${withButton ? ' <button type="button" onclick="location.reload()">Tentar de novo</button>' : ''}`;
 }
 
 // prazo de 2 dias ou mais com urgência "Normal": avisa que vai para a IA local
 document.addEventListener('input', (e) => {
   const f = (e.target as any).form;
   if (!f || !['prazo', 'modo'].includes((e.target as any).name) || !f.querySelector('[name=prazo]')) return;
-  const prazo = f.querySelector('[name=prazo]').value, modo = f.querySelector('[name=modo]')?.value;
-  const dias = prazo ? (Date.parse(`${prazo}T23:59`) - Date.now()) / 86400000 : 0;
-  let dica = f.querySelector('.dica-prazo');
-  if (!dica) { dica = document.createElement('div'); dica.className = 'sub dica-prazo'; f.querySelector('[name=prazo]').insertAdjacentElement('afterend', dica); }
-  dica.textContent = modo === 'normal' && dias >= 2 ? 'Com esse prazo, a tarefa vai para a IA local (sem custo, mais lenta). Marque "Urgente" se precisar logo.' : '';
+  const deadline = f.querySelector('[name=prazo]').value, modeName = f.querySelector('[name=modo]')?.value;
+  const days = deadline ? (Date.parse(`${deadline}T23:59`) - Date.now()) / 86400000 : 0;
+  let hintText = f.querySelector('.dica-prazo');
+  if (!hintText) { hintText = document.createElement('div'); hintText.className = 'sub dica-prazo'; f.querySelector('[name=prazo]').insertAdjacentElement('afterend', hintText); }
+  hintText.textContent = modeName === 'normal' && days >= 2 ? 'Com esse prazo, a tarefa vai para a IA local (sem custo, mais lenta). Marque "Urgente" se precisar logo.' : '';
 });
 
 // reunião rodando com o painel fechado: barra para voltar ou encerrar
-function barraReuniao() {
-  const mostrar = !!state?.reuniao?.ativa && !reuniaoAberta;
+function meetingBar() {
+  const shouldShow = !!state?.reuniao?.ativa && !meetingOpen;
   let el = $('#reuniao-barra');
-  if (!mostrar) return el?.remove();
+  if (!shouldShow) return el?.remove();
   if (!el) {
     el = document.createElement('div');
     el.id = 'reuniao-barra';
     el.innerHTML = 'Reunião em andamento <button type="button" data-rb="voltar">Voltar</button> <button type="button" data-rb="encerrar" class="danger">Encerrar</button>';
     el.addEventListener('click', async (e) => {
       const b = (e.target as any).closest('[data-rb]')?.dataset.rb;
-      if (b === 'voltar') abrirReuniao();
+      if (b === 'voltar') openMeeting();
       if (b === 'encerrar' && confirm('Encerrar a reunião? Todo mundo volta para a sua mesa.')) {
         try { await api('/reuniao/encerrar', { method: 'POST' }); toast('Reunião encerrada.'); } catch (err) { toast(err.message, 'erro'); }
       }
@@ -998,12 +998,12 @@ function barraReuniao() {
 }
 
 
-init().catch((e) => semConexao(true, `Não consegui falar com o servidor (${e.message}).`, true));
+init().catch((e) => offline(true, `Não consegui falar com o servidor (${e.message}).`, true));
 
 // troca a IA do funcionário direto no cabeçalho do painel
 $('#sidebar').addEventListener('change', async (e) => {
   if ((e.target as any).name !== 'cerebro-agente' || !selectedAgent) return;
-  try { await trocarCerebro(selectedAgent, (e.target as any).value); renderSidebar(true); } catch (err) { toast(err.message, 'erro'); }
+  try { await switchBrain(selectedAgent, (e.target as any).value); renderSidebar(true); } catch (err) { toast(err.message, 'erro'); }
 });
 
 // Teclado: Enter/Espaço abre o cartão de tarefa focado

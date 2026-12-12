@@ -4,7 +4,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
 import { PointerLockControls } from 'three/addons/controls/PointerLockControls.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { planCampus, footprintDe, montarMalha, dijkstra } from './campus.ts';
+import { planCampus, footprintOf, buildMesh, dijkstra } from './campus.ts';
 
 const GAP = 3; // largura dos corredores
 const FH = 6; // altura de cada andar
@@ -12,30 +12,30 @@ const MARGIN = 1; // espessura da fachada em volta das salas
 const RANK_ICON = { diretora: '👑', chefe: '⭐', braco: '🤝', agente: '' };
 const SPEED = 2.6;
 // Desempenho: sem ninguém mexendo a câmera, a cena roda a 20 quadros/s (os bonecos só digitam e respiram).
-const OCIOSO_MS = 1500;
-const FPS_OCIOSO = 20;
+const IDLE_MS = 1500;
+const IDLE_FPS = 20;
 // Qualidade automática: se o FPS ficar baixo enquanto você mexe, baixa a nitidez e depois desliga a sombra.
-const FPS_MINIMO = 35;
-const JANELA_MEDICAO_S = 3;
+const MIN_FPS = 35;
+const MEASURE_WINDOW_S = 3;
 const SKIN = ['#f1c27d', '#e0ac69', '#c68642', '#8d5524', '#ffdbac', '#d4a373'];
 const HAIR = ['#2b1d14', '#4a3222', '#0f0f0f', '#a0522d', '#d6b370', '#6b4f3a'];
 const STATUS_COLOR = { livre: '#9ca3af', trabalhando: '#22c55e', aguardando: '#f59e0b', pensando: '#3b82f6' };
 
 // Desempenho: materiais e geometrias iguais são compartilhados (milhares de caixas viram poucas dezenas de materiais).
 // Quem precisa mudar a cor depois (camisa do funcionário) usa matProprio.
-const matProprio = (color, extra = {}) => new THREE.MeshStandardMaterial({ color, flatShading: true, roughness: 0.85, ...extra });
-const MATERIAIS = new Map<string, THREE.MeshStandardMaterial>();
+const ownMaterial = (color, extra = {}) => new THREE.MeshStandardMaterial({ color, flatShading: true, roughness: 0.85, ...extra });
+const MATERIALS = new Map<string, THREE.MeshStandardMaterial>();
 const mat = (color, extra = {}) => {
-  const chave = `${color}|${JSON.stringify(extra)}`;
-  let m = MATERIAIS.get(chave);
-  if (!m) { m = matProprio(color, extra); MATERIAIS.set(chave, m); }
+  const apiKey = `${color}|${JSON.stringify(extra)}`;
+  let m = MATERIALS.get(apiKey);
+  if (!m) { m = ownMaterial(color, extra); MATERIALS.set(apiKey, m); }
   return m;
 };
-const CAIXAS = new Map<string, THREE.BoxGeometry>();
-const caixa = (w, h, d) => {
-  const chave = `${w}|${h}|${d}`;
-  let g = CAIXAS.get(chave);
-  if (!g) { g = new THREE.BoxGeometry(w, h, d); CAIXAS.set(chave, g); }
+const BOXES = new Map<string, THREE.BoxGeometry>();
+const boxNode = (w, h, d) => {
+  const keyName = `${w}|${h}|${d}`;
+  let g = BOXES.get(keyName);
+  if (!g) { g = new THREE.BoxGeometry(w, h, d); BOXES.set(keyName, g); }
   return g;
 };
 const hash = (s) => [...s].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7);
@@ -43,7 +43,7 @@ const V = (x, y, z) => new THREE.Vector3(x, y, z);
 const tint = (hex, amt) => new THREE.Color(hex).lerp(new THREE.Color('#ffffff'), amt);
 
 function box(w, h, d, color, x = 0, y = 0, z = 0) {
-  const m = new THREE.Mesh(caixa(w, h, d), typeof color === 'object' ? color : mat(color));
+  const m = new THREE.Mesh(boxNode(w, h, d), typeof color === 'object' ? color : mat(color));
   m.position.set(x, y, z);
   m.castShadow = true;
   m.receiveShadow = true;
@@ -56,41 +56,41 @@ function box(w, h, d, color, x = 0, y = 0, z = 0) {
  * então cortar andar/prédio (que esconde grupos inteiros) funciona igual. Luminárias pendentes ficam de fora
  * (aparecem e somem sozinhas) e funcionários não estão no mundo.
  */
-export function mesclarEstaticos(mundo: THREE.Object3D): number {
-  let removidas = 0;
-  const inversa = new THREE.Matrix4();
-  for (const grupo of mundo.children) {
-    grupo.updateMatrixWorld(true);
-    inversa.copy(grupo.matrixWorld).invert();
-    const lotes = new Map<string, THREE.Mesh[]>();
-    const visitar = (o: THREE.Object3D) => {
+export function mergeStatics(worldGroup: THREE.Object3D): number {
+  let removed = 0;
+  const inverse = new THREE.Matrix4();
+  for (const group of worldGroup.children) {
+    group.updateMatrixWorld(true);
+    inverse.copy(group.matrixWorld).invert();
+    const batches = new Map<string, THREE.Mesh[]>();
+    const visitPlace = (o: THREE.Object3D) => {
       if (o.userData?.pendant || (o as any).isCSS2DObject || !o.visible) return;
       const m = o as THREE.Mesh;
       if (m.isMesh && !(m as any).isInstancedMesh && !Array.isArray(m.material)) {
         const g = m.geometry;
-        const chave = [m.material.uuid, m.castShadow, m.receiveShadow, !!g.index, Object.keys(g.attributes).sort().join(',')].join('|');
-        const lote = lotes.get(chave) ?? [];
-        lote.push(m);
-        lotes.set(chave, lote);
+        const keyName = [m.material.uuid, m.castShadow, m.receiveShadow, !!g.index, Object.keys(g.attributes).sort().join(',')].join('|');
+        const batch = batches.get(keyName) ?? [];
+        batch.push(m);
+        batches.set(keyName, batch);
       }
-      for (const filho of o.children) visitar(filho);
+      for (const childNode of o.children) visitPlace(childNode);
     };
-    for (const filho of grupo.children) visitar(filho);
-    for (const lote of lotes.values()) {
-      if (lote.length < 2) continue;
-      const geos = lote.map((m) => m.geometry.clone().applyMatrix4(new THREE.Matrix4().multiplyMatrices(inversa, m.matrixWorld)));
-      const unida = mergeGeometries(geos, false);
+    for (const childEl of group.children) visitPlace(childEl);
+    for (const batchItems of batches.values()) {
+      if (batchItems.length < 2) continue;
+      const geos = batchItems.map((m) => m.geometry.clone().applyMatrix4(new THREE.Matrix4().multiplyMatrices(inverse, m.matrixWorld)));
+      const merged = mergeGeometries(geos, false);
       geos.forEach((g) => g.dispose());
-      if (!unida) continue; // atributos incompatíveis: deixa como estava
-      const malha = new THREE.Mesh(unida, lote[0].material);
-      malha.castShadow = lote[0].castShadow;
-      malha.receiveShadow = lote[0].receiveShadow;
-      grupo.add(malha);
-      for (const m of lote) m.parent?.remove(m);
-      removidas += lote.length - 1;
+      if (!merged) continue; // atributos incompatíveis: deixa como estava
+      const mesh = new THREE.Mesh(merged, batchItems[0].material);
+      mesh.castShadow = batchItems[0].castShadow;
+      mesh.receiveShadow = batchItems[0].receiveShadow;
+      group.add(mesh);
+      for (const m of batchItems) m.parent?.remove(m);
+      removed += batchItems.length - 1;
     }
   }
-  return removidas;
+  return removed;
 }
 
 function label(html, cls) {
@@ -104,14 +104,14 @@ export class Office {
   // campos (declarados para o TypeScript; os valores são criados no construtor e nos métodos)
   declare screens: Map<string, any>;
   // desempenho (taxa ociosa e qualidade automática)
-  declare ultimaInteracao: number;
-  declare acumulado: number;
-  declare medicao: { quadros: number; tempo: number };
-  declare nivelQualidade: number;
-  declare onQualidade?: (nivel: number, fps: number) => void;
+  declare lastInteraction: number;
+  declare accumulated: number;
+  declare measurement: { quadros: number; tempo: number };
+  declare qualityLevel: number;
+  declare onQuality?: (tier: number, fps: number) => void;
   declare _glass: THREE.MeshStandardMaterial;
   declare onSelectMeeting?: () => void;
-  declare onFloorChange?: (andar: number, primeiraPessoa: boolean, travado: boolean, predio: string) => void;
+  declare onFloorChange?: (floor: number, firstPersonView: boolean, stuck: boolean, tower: string) => void;
   declare C: number;
   declare D: number;
   declare activeCam: any;
@@ -123,25 +123,25 @@ export class Office {
   declare centered: boolean;
   declare colliders: any[];
   declare controls: any;
-  declare copaSpots: any;
+  declare pantrySpots: any;
   declare currentBuilding: any;
   declare currentFloor: any;
   declare floorY: any;
   declare floors: any[];
   declare fp: any;
-  declare furos: Map<any, any>;
+  declare holes: Map<any, any>;
   declare grid: any;
   declare ground: any;
   declare home: any;
   declare labels: any;
-  declare malha: any;
+  declare mesh: any;
   declare meetingCEO: any;
   declare onLayout: any;
   declare onSelectAgent: any;
   declare onSelectDept: any;
   declare onSelectRoom: any;
   declare panTo: any;
-  declare passarelas: any[];
+  declare walkways: any[];
   declare pointer: THREE.Vector2;
   declare raycaster: THREE.Raycaster;
   declare renderer: THREE.WebGLRenderer;
@@ -187,11 +187,11 @@ export class Office {
     this.camera.zoom = 1;
     this.controls = new OrbitControls(this.camera, this.labels.domElement);
     this.controls.enableDamping = true;
-    this.ultimaInteracao = performance.now();
-    const mexeu = () => (this.ultimaInteracao = performance.now());
-    this.controls.addEventListener('start', mexeu);
-    this.controls.addEventListener('change', mexeu);
-    addEventListener('resize', mexeu);
+    this.lastInteraction = performance.now();
+    const touched = () => (this.lastInteraction = performance.now());
+    this.controls.addEventListener('start', touched);
+    this.controls.addEventListener('change', touched);
+    addEventListener('resize', touched);
     this.controls.minPolarAngle = 0.25;
     this.controls.maxPolarAngle = 1.35;
     this.controls.minZoom = 0.5;
@@ -380,43 +380,43 @@ export class Office {
   }
   /** Rota no campus: dentro do mesmo prédio, ou sai por uma porta/passarela, segue pelas calçadas e entra no outro. */
   route(from, to) {
-    if (!this.buildings || !this.malha) return this.routeInside(this.b0, from, to);
+    if (!this.buildings || !this.mesh) return this.routeInside(this.b0, from, to);
     const ba = this.buildingOf(from), bb = this.buildingOf(to);
     if (ba && ba === bb) return this.routeInside(ba, from, to);
     const comp = (start, pts) => pts.reduce((s, q, i) => s + q.distanceTo(i ? pts[i - 1] : start), 0);
-    const nos = [...this.malha.nos.values()];
-    const pontas = (b, p, saindo) => {
+    const nodes = [...this.mesh.nos.values()];
+    const endpointsOf = (b, p, leaving) => {
       if (!b) {
         // fora dos prédios (pátio, calçada): liga no ponto de calçada mais próximo
         const d = (x) => Math.hypot(x.x - p.x, x.z - p.z);
-        const n = nos.filter((x) => !x.edificio && x.y < 0.5).reduce((m, x) => (d(x) < d(m) ? x : m));
+        const n = nodes.filter((x) => !x.edificio && x.y < 0.5).reduce((m, x) => (d(x) < d(m) ? x : m));
         return [{ no: n.id, custo: d(n), pts: [] }];
       }
-      return nos.filter((x) => x.edificio === b.id).map((x) => {
+      return nodes.filter((x) => x.edificio === b.id).map((x) => {
         const inner = V(x.entrada.x, x.entrada.y, x.entrada.z);
-        const pts = saindo ? this.routeInside(b, p, inner) : this.routeInside(b, inner, p);
-        return { no: x.id, custo: comp(saindo ? p : inner, pts), pts, inner };
+        const pts = leaving ? this.routeInside(b, p, inner) : this.routeInside(b, inner, p);
+        return { no: x.id, custo: comp(leaving ? p : inner, pts), pts, inner };
       });
     };
-    const ini = pontas(ba, from, true), fim = pontas(bb, to, false);
-    const r = dijkstra(this.malha, ini, fim);
+    const startIdx = endpointsOf(ba, from, true), endAt = endpointsOf(bb, to, false);
+    const r = dijkstra(this.mesh, startIdx, endAt);
     if (!r) return this.routeInside(ba ?? bb ?? this.b0, from, to);
-    const o = ini.find((x) => x.no === r.origem), d: any = fim.find((x) => x.no === r.destino);
-    const meio = r.caminho.map((id) => { const n = this.malha.nos.get(id); return V(n.x, n.y, n.z); });
-    return [...o.pts, ...meio, ...(bb ? [d.inner.clone(), ...d.pts] : [to.clone()])];
+    const o = startIdx.find((x) => x.no === r.origem), d: any = endAt.find((x) => x.no === r.destino);
+    const halfway = r.caminho.map((id) => { const n = this.mesh.nos.get(id); return V(n.x, n.y, n.z); });
+    return [...o.pts, ...halfway, ...(bb ? [d.inner.clone(), ...d.pts] : [to.clone()])];
   }
   /**
    * Linha de base do campus (etapa 0): mede o custo de desenho do último quadro e grava as rotas de
    * até `maxPares` pares fixos de salas (copa e reunião incluídas), em ordem determinística.
-   * Uso no console: copy(JSON.stringify(__office.auditarRotas(), null, 2))
+   * Uso no console: copy(JSON.stringify(__office.auditRoutes(), null, 2))
    */
-  auditarRotas(maxPares = 20) {
+  auditRoutes(maxPairs = 20) {
     const r2 = (n) => Math.round(n * 100) / 100;
-    const ponto = (p) => [r2(p.x), r2(p.y), r2(p.z)];
-    const centro = (c) => V(c.x + this.C / 2, c.y, c.z + this.C / 2);
-    const colisores = this.colliders ?? [];
+    const point = (p) => [r2(p.x), r2(p.y), r2(p.z)];
+    const centerPt = (c) => V(c.x + this.C / 2, c.y, c.z + this.C / 2);
+    const colliderList = this.colliders ?? [];
     // segmento contra caixa (AABB) no mesmo andar; encostar na borda não conta como cruzar
-    const cruza = (p, q, c) => {
+    const crosses = (p, q, c) => {
       if (Math.abs(p.y - c.y) > 0.5 || Math.abs(q.y - c.y) > 0.5) return false;
       let t0 = 0, t1 = 1;
       for (const [p0, d, lo, hi] of [[p.x, q.x - p.x, c.x0, c.x1], [p.z, q.z - p.z, c.z0, c.z1]]) {
@@ -433,38 +433,38 @@ export class Office {
       return true;
     };
     const keys = [...this.cells.keys()].sort();
-    const pares = [];
+    const pairs = [];
     const add = (a, b) => {
-      if (a === b || !this.cells.has(b) || pares.length >= maxPares) return;
-      if (!pares.some(([x, y]) => x === a && y === b)) pares.push([a, b]);
+      if (a === b || !this.cells.has(b) || pairs.length >= maxPairs) return;
+      if (!pairs.some(([x, y]) => x === a && y === b)) pairs.push([a, b]);
     };
-    const meio = Math.ceil(keys.length / 2);
-    keys.forEach((k, i) => { add(k, 'copa'); add(k, keys[(i + meio) % keys.length]); add(k, 'reuniao'); });
-    const rotas = pares.map(([a, b]) => {
-      const from = centro(this.cells.get(a)), to = centro(this.cells.get(b));
+    const midPoint = Math.ceil(keys.length / 2);
+    keys.forEach((k, i) => { add(k, 'copa'); add(k, keys[(i + midPoint) % keys.length]); add(k, 'reuniao'); });
+    const routes = pairs.map(([a, b]) => {
+      const from = centerPt(this.cells.get(a)), to = centerPt(this.cells.get(b));
       const pts = [from, ...this.route(from, to)];
-      let comprimento = 0, trocasDeAndar = 0, segmentosCruzando = 0;
+      let segLength = 0, floorChanges = 0, crossingSegments = 0;
       for (let i = 1; i < pts.length; i++) {
-        comprimento += pts[i].distanceTo(pts[i - 1]);
-        if (Math.abs(pts[i].y - pts[i - 1].y) > 0.01) trocasDeAndar++;
-        else if (colisores.some((c) => cruza(pts[i - 1], pts[i], c))) segmentosCruzando++;
+        segLength += pts[i].distanceTo(pts[i - 1]);
+        if (Math.abs(pts[i].y - pts[i - 1].y) > 0.01) floorChanges++;
+        else if (colliderList.some((c) => crosses(pts[i - 1], pts[i], c))) crossingSegments++;
       }
-      return { de: a, para: b, comprimento: r2(comprimento), trocasDeAndar, segmentosCruzando, pontos: pts.map(ponto) };
+      return { de: a, para: b, comprimento: r2(segLength), trocasDeAndar: floorChanges, segmentosCruzando: crossingSegments, pontos: pts.map(point) };
     });
-    let malhas = 0;
-    const materiais = new Set<any>();
+    let meshList = 0;
+    const materials = new Set<any>();
     this.world.traverse((o: any) => {
       if (!o.isMesh) return;
-      malhas++;
-      for (const m of ([] as any[]).concat((o as any).material)) materiais.add(m);
+      meshList++;
+      for (const m of ([] as any[]).concat((o as any).material)) materials.add(m);
     });
     const { render, memory } = this.renderer.info;
     return {
       quando: new Date().toISOString(),
       visao: this.fp?.on ? 'primeira-pessoa' : this.currentFloor == null ? 'geral' : `andar ${this.currentFloor}`,
-      desenho: { calls: render.calls, triangles: render.triangles, geometries: memory.geometries, textures: memory.textures, malhas, materiais: materiais.size },
-      modulo: { C: r2(this.C), P: r2(this.P), rows: this.grid?.rows, floors: this.grid?.floors, size: this.size, colisores: colisores.length },
-      rotas,
+      desenho: { calls: render.calls, triangles: render.triangles, geometries: memory.geometries, textures: memory.textures, malhas: meshList, materiais: materials.size },
+      modulo: { C: r2(this.C), P: r2(this.P), rows: this.grid?.rows, floors: this.grid?.floors, size: this.size, colisores: colliderList.length },
+      rotas: routes,
     };
   }
   // ---------- construção do cenário ----------
@@ -507,17 +507,17 @@ export class Office {
     }
     this.cells.clear();
     this.colliders = [];
-    this.passarelas = [];
-    this.copaSpots = {};
+    this.walkways = [];
+    this.pantrySpots = {};
     this.C = Math.max(8.6, this.D);
     const P = this.P;
-    const porId = new Map(state.departments.map((d) => [d.id, d]));
-    const salasDe = (d) => [
+    const byId = new Map(state.departments.map((d) => [d.id, d]));
+    const roomsOf = (d) => [
       { key: `chefia:${d.id}`, name: d.id === 'dep_diretoria' ? d.name : `${d.name} · Chefia`, deptId: d.id, roomId: null },
       ...(state.rooms ?? []).filter((r) => r.departmentId === d.id).map((r) => ({ key: r.id, name: r.name, deptId: d.id, roomId: r.id })),
     ];
-    const celulasDo = (b, f) => {
-      const cells = f.kind === 'dept' ? salasDe(porId.get(f.deptId))
+    const cellsOf = (b, f) => {
+      const cells = f.kind === 'dept' ? roomsOf(byId.get(f.deptId))
         : f.kind === 'reuniao' ? [{ key: 'reuniao', reuniao: true, deptId: null }]
         : [{ key: 'recepcao', recepcao: true, name: 'Recepção', deptId: null }];
       if (f.copa) cells.splice(1, 0, { key: `copa:${b.id}`, copa: true, deptId: null }); // uma copa no térreo de cada prédio
@@ -525,41 +525,41 @@ export class Office {
     };
     // a grade precisa de linhas para o andar mais cheio; depois o campus é montado com essa base
     let gridRows = 3;
-    for (const b of planCampus(state, footprintDe(this.C, 3)).buildings) for (const f of b.floors) {
-      const n = celulasDo(b, f).length;
+    for (const b of planCampus(state, footprintOf(this.C, 3)).buildings) for (const f of b.floors) {
+      const n = cellsOf(b, f).length;
       gridRows = Math.max(gridRows, ...this.slotsFor(n).slice(0, n).map(([, row]) => row + 1));
     }
-    const campus = planCampus(state, footprintDe(this.C, gridRows));
+    const campus = planCampus(state, footprintOf(this.C, gridRows));
     this.campus = campus;
     this.buildings = campus.buildings.map((b) => ({ ...b, rows: gridRows }));
-    this.malha = montarMalha({ ...campus, buildings: this.buildings });
+    this.mesh = buildMesh({ ...campus, buildings: this.buildings });
     this.grid = { cols: 3, rows: gridRows, floors: Math.max(1, ...this.buildings.map((b) => b.floors.length)) };
     this.size = { x: 3 * P - GAP, z: gridRows * P - GAP };
     // aberturas nas fachadas: portas no térreo e as duas pontas de cada passarela
-    this.furos = new Map();
-    const OPOSTA = { s: 'n', n: 's', e: 'w', w: 'e' };
-    const furo = (bid, face, y, p) => {
+    this.holes = new Map();
+    const OPPOSITE = { s: 'n', n: 's', e: 'w', w: 'e' };
+    const hole = (bid, face, y, p) => {
       const b = this.bOf(bid);
       const u = face === 's' || face === 'n' ? p.x - b.ox : p.z - b.oz;
-      this.furos.set(bid, [...(this.furos.get(bid) ?? []), { face, y, u }]);
+      this.holes.set(bid, [...(this.holes.get(bid) ?? []), { face, y, u }]);
     };
     const central = this.buildings[0];
     for (const b of this.buildings) {
-      for (const pt of b.portas) furo(b.id, pt.face, 0, pt.inner);
-      if (b.ponte) { furo(b.id, b.ponte.face, FH, b.ponte.inner); furo(central.id, OPOSTA[b.ponte.face], FH, b.ponte.cInner); }
+      for (const pt of b.portas) hole(b.id, pt.face, 0, pt.inner);
+      if (b.ponte) { hole(b.id, b.ponte.face, FH, b.ponte.inner); hole(central.id, OPPOSITE[b.ponte.face], FH, b.ponte.cInner); }
     }
     this.floors = [];
     for (const b of this.buildings) {
       for (const f of b.floors) {
         const y = f.y;
         this.floors.push({ key: f.key, index: f.level, level: f.level, y, name: f.name, color: f.color, deptId: f.deptId, b: b.id, bname: b.name });
-        const cells = celulasDo(b, f);
+        const cells = cellsOf(b, f);
         const slots = this.slotsFor(cells.length);
         cells.forEach((c, k) => {
           const [col, row] = slots[k];
           Object.assign(c, { col, row, x: b.ox + col * P, y, z: b.oz + row * P, b: b.id, color: f.color, side: Office.sideOf(col, row) });
           this.cells.set(c.key, c);
-          if (c.copa) this.buildCopa(c);
+          if (c.copa) this.buildPantry(c);
           else if (c.reuniao) this.buildMeetingRoom(c);
           else if (c.recepcao) this.buildDecor(c, 'recepcao');
           else this.buildRoom(c);
@@ -578,11 +578,11 @@ export class Office {
       this.buildBuilding(b);
       this.buildRoof(b, b === central);
     }
-    for (const pa of campus.passarelas) this.buildPassarela(pa);
+    for (const pa of campus.passarelas) this.buildWalkway(pa);
     this.buildOutdoors();
     // o que não disse de qual prédio é (salas, mesas) herda pela posição
     for (const child of this.world.children) if (!('buildingId' in child.userData) && !child.userData.allFloors) child.userData.buildingId = this.buildingOf(child.position)?.id ?? null;
-    mesclarEstaticos(this.world);
+    mergeStatics(this.world);
     if (this.currentFloor && !this.floors.some((f) => f.key === this.currentFloor)) this.currentFloor = null;
     if (this.currentBuilding && !this.buildings.some((b) => b.id === this.currentBuilding)) this.currentBuilding = null;
     this.onLayout?.(this.floors);
@@ -724,7 +724,7 @@ export class Office {
     this.world.add(g);
   }
 
-  buildCopa(cell) {
+  buildPantry(cell) {
     const o = this.origin(cell);
     const g = new THREE.Group();
     g.position.copy(o);
@@ -759,7 +759,7 @@ export class Office {
     g.add(this.plant(0.7, C / 2), this.pendant(C / 2, C / 2, '#f59e0b'));
     this.roomSign(g, cell, '☕ Copa', 'dept-sign copa');
     this.world.add(g);
-    this.copaSpots[cell.b ?? '_'] = [
+    this.pantrySpots[cell.b ?? '_'] = [
       V(1.2, 0, 1.6), V(2.8, 0, 1.7),
       V(C - 4.2, 0, C / 2 + 0.3), V(C - 1, 0, C / 2 + 0.3),
       V(C - 2.6, 0, C / 2 + 1.9), V(C - 2.6, 0, C / 2 - 1.3),
@@ -781,9 +781,9 @@ export class Office {
     g.add(box(0.9, 1.1, 0.5, '#1e293b', C / 2 + 2.2, 0.85, 1.1), box(1, 0.08, 0.6, '#6366f1', C / 2 + 2.2, 1.42, 1.1));
     // telão
     g.add(box(4.4, 2.2, 0.1, '#0f172a', C / 2, 2.25, 0.15));
-    const tela = new THREE.Mesh(new THREE.PlaneGeometry(4.1, 1.9), new THREE.MeshStandardMaterial({ color: '#1e1b4b', emissive: '#6366f1', emissiveIntensity: 0.55 }));
-    tela.position.set(C / 2, 2.25, 0.21);
-    g.add(tela);
+    const view = new THREE.Mesh(new THREE.PlaneGeometry(4.1, 1.9), new THREE.MeshStandardMaterial({ color: '#1e1b4b', emissive: '#6366f1', emissiveIntensity: 0.55 }));
+    view.position.set(C / 2, 2.25, 0.21);
+    g.add(view);
     for (let i = 0; i < 4; i++) g.add(box(0.5, 0.15 + i * 0.25, 0.02, ['#22c55e', '#eab308', '#ec4899', '#38bdf8'][i], C / 2 - 1.2 + i * 0.7, 1.6 + (0.15 + i * 0.25) / 2, 0.23));
     g.add(this.plant(0.7, 0.7), this.plant(C - 0.7, 0.7), this.plant(0.7, C - 0.7), this.plant(C - 0.7, C - 0.7));
     g.add(this.pendant(C / 2 - 2, C / 2 + 1, '#6366f1'), this.pendant(C / 2 + 2, C / 2 + 1, '#6366f1'));
@@ -919,15 +919,15 @@ export class Office {
     const H = FH - 0.4, ox = b.ox, oz = b.oz;
     const L = this.linesOf({ ox: 0, oz: 0, rows: this.grid.rows });
     const W = 1.5; // meia largura das aberturas (porta e passarela)
-    const furos = (face, y) => (this.furos?.get(b.id) ?? []).filter((h) => h.face === face && Math.abs(h.y - y) < 0.5).map((h) => h.u);
-    const partes = (a, c, us) => {
+    const holes = (face, y) => (this.holes?.get(b.id) ?? []).filter((h) => h.face === face && Math.abs(h.y - y) < 0.5).map((h) => h.u);
+    const parts = (a, c, us) => {
       let out = [[a, c]];
       for (const u of us) out = out.flatMap(([s, e]) => (u + W <= s || u - W >= e ? [[s, e]] : [[s, u - W], [u + W, e]].filter(([p, q]) => q - p > 0.05)));
       return out;
     };
-    const livre = (v, us, folga = 0.9) => us.every((u) => Math.abs(v - u) > W + folga);
+    const isFree = (v, us, slack = 0.9) => us.every((u) => Math.abs(v - u) > W + slack);
     const ext = (s, e, a, c) => [s === a ? s - 1 : s, e === c ? e + 1 : e]; // colisores passam dos cantos
-    const moldura = (fr, face, u) => {
+    const frame = (fr, face, u) => {
       // batentes e verga de uma abertura na fachada
       const along = face === 's' || face === 'n';
       const zf = face === 's' ? z1 : face === 'n' ? z0 : null, xf = face === 'e' ? x1 : face === 'w' ? x0 : null;
@@ -946,21 +946,21 @@ export class Office {
       g.add(box(bw + 0.08, 0.36, 0.1, f.color, cx, -0.2, z1 + 0.02), box(0.1, 0.36, bd + 0.08, f.color, x1 + 0.02, -0.2, cz));
       g.add(box(bw + 0.08, 0.36, 0.1, f.color, cx, -0.2, z0 - 0.02), box(0.1, 0.36, bd + 0.08, f.color, x0 - 0.02, -0.2, cz));
       // fachadas do fundo (norte e oeste): parede com janelas, aberta onde há porta ou passarela
-      const fN = furos('n', f.y), fW = furos('w', f.y);
-      for (const [s0, e0] of partes(x0, x1, fN)) {
+      const fN = holes('n', f.y), fW = holes('w', f.y);
+      for (const [s0, e0] of parts(x0, x1, fN)) {
         g.add(box(e0 - s0, H, 0.3, '#e2e8f0', (s0 + e0) / 2, H / 2, z0 + 0.15));
         const [s, e] = ext(s0, e0, x0, x1);
         this.colliders.push({ y: f.y, x0: ox + s, x1: ox + e, z0: oz + z0 - 1, z1: oz + z0 + 0.35 });
       }
-      for (const [s0, e0] of partes(z0, z1, fW)) {
+      for (const [s0, e0] of parts(z0, z1, fW)) {
         g.add(box(0.3, H, e0 - s0, '#e2e8f0', x0 + 0.15, H / 2, (s0 + e0) / 2));
         const [s, e] = ext(s0, e0, z0, z1);
         this.colliders.push({ y: f.y, x0: ox + x0 - 1, x1: ox + x0 + 0.35, z0: oz + s, z1: oz + e });
       }
-      for (let x = x0 + 2; x < x1 - 1.5; x += 2.6) if (livre(x, fN)) g.add(box(1.7, 2.4, 0.34, '#60a5fa', x, 2.1, z0 + 0.15));
-      for (let z = z0 + 2; z < z1 - 1.5; z += 2.6) if (livre(z, fW)) g.add(box(0.34, 2.4, 1.7, '#60a5fa', x0 + 0.15, 2.1, z));
-      for (const u of fN) moldura(g, 'n', u);
-      for (const u of fW) moldura(g, 'w', u);
+      for (let x = x0 + 2; x < x1 - 1.5; x += 2.6) if (isFree(x, fN)) g.add(box(1.7, 2.4, 0.34, '#60a5fa', x, 2.1, z0 + 0.15));
+      for (let z = z0 + 2; z < z1 - 1.5; z += 2.6) if (isFree(z, fW)) g.add(box(0.34, 2.4, 1.7, '#60a5fa', x0 + 0.15, 2.1, z));
+      for (const u of fN) frame(g, 'n', u);
+      for (const u of fW) frame(g, 'w', u);
       // pilares de canto
       for (const [px, pz] of [[x0, z0], [x1, z0], [x0, z1], [x1, z1]]) g.add(box(0.8, FH, 0.8, '#475569', px, FH / 2 - 0.4, pz));
       // forro com luminárias (é o teto do andar de baixo)
@@ -971,26 +971,26 @@ export class Office {
       const fr = new THREE.Group();
       fr.position.set(ox, f.y, oz);
       Object.assign(fr.userData, { floorY: f.y, front: true, buildingId: b.id });
-      const fS = furos('s', f.y), fE = furos('e', f.y);
-      for (const [s0, e0] of partes(x0, x1, fS)) {
+      const fS = holes('s', f.y), fE = holes('e', f.y);
+      for (const [s0, e0] of parts(x0, x1, fS)) {
         const gs = new THREE.Mesh(new THREE.BoxGeometry(e0 - s0, H, 0.08), this.glass);
         gs.position.set((s0 + e0) / 2, H / 2, z1);
         fr.add(gs, box(e0 - s0, 0.1, 0.16, '#334155', (s0 + e0) / 2, 1.1, z1));
         const [s, e] = ext(s0, e0, x0, x1);
         this.colliders.push({ y: f.y, x0: ox + s, x1: ox + e, z0: oz + z1 - 0.35, z1: oz + z1 + 1 });
       }
-      for (const [s0, e0] of partes(z0, z1, fE)) {
+      for (const [s0, e0] of parts(z0, z1, fE)) {
         const ge = new THREE.Mesh(new THREE.BoxGeometry(0.08, H, e0 - s0), this.glass);
         ge.position.set(x1, H / 2, (s0 + e0) / 2);
         fr.add(ge, box(0.16, 0.1, e0 - s0, '#334155', x1, 1.1, (s0 + e0) / 2));
         const [s, e] = ext(s0, e0, z0, z1);
         this.colliders.push({ y: f.y, x0: ox + x1 - 0.35, x1: ox + x1 + 1, z0: oz + s, z1: oz + e });
       }
-      for (let x = x0 + 2.6; x < x1 - 0.5; x += 2.6) if (livre(x, fS, 0.1)) fr.add(box(0.12, H, 0.16, '#334155', x, H / 2, z1));
-      for (let z = z0 + 2.6; z < z1 - 0.5; z += 2.6) if (livre(z, fE, 0.1)) fr.add(box(0.16, H, 0.12, '#334155', x1, H / 2, z));
+      for (let x = x0 + 2.6; x < x1 - 0.5; x += 2.6) if (isFree(x, fS, 0.1)) fr.add(box(0.12, H, 0.16, '#334155', x, H / 2, z1));
+      for (let z = z0 + 2.6; z < z1 - 0.5; z += 2.6) if (isFree(z, fE, 0.1)) fr.add(box(0.16, H, 0.12, '#334155', x1, H / 2, z));
       fr.add(box(bw + 0.6, 0.12, 0.7, tint(f.color, 0.15).getStyle(), cx + 0.3, H - 0.1, z1 + 0.35), box(0.7, 0.12, bd, tint(f.color, 0.15).getStyle(), x1 + 0.35, H - 0.1, cz));
-      for (const u of fS) moldura(fr, 's', u);
-      for (const u of fE) moldura(fr, 'e', u);
+      for (const u of fS) frame(fr, 's', u);
+      for (const u of fE) frame(fr, 'e', u);
       this.world.add(fr);
 
       const n = f.level === 0 ? 'Térreo' : `${f.level}º andar`;
@@ -1070,14 +1070,14 @@ export class Office {
       fan.position.set(ax, 1.18, az);
       g.add(fan);
     }
-    const nome = label(central ? '🏢 Keita Enterprise' : `🏢 ${escape(b.name)}`, 'floor-sign roof');
-    nome.position.set(P + C / 2, central ? 7.6 : 4.2, P + C / 2);
-    g.add(nome);
+    const roofSign = label(central ? '🏢 Keita Enterprise' : `🏢 ${escape(b.name)}`, 'floor-sign roof');
+    roofSign.position.set(P + C / 2, central ? 7.6 : 4.2, P + C / 2);
+    g.add(roofSign);
     this.world.add(g);
   }
 
   /** Passarela de vidro no 1º andar, ligando um prédio ao Central. */
-  buildPassarela(p) {
+  buildWalkway(p) {
     const g = new THREE.Group();
     Object.assign(g.userData, { floorY: FH, bridge: true, buildingId: null });
     g.position.y = FH;
@@ -1101,11 +1101,11 @@ export class Office {
       g.add(B(0.5, FH, 0.5, '#64748b', u, -FH / 2, c));
       this.colliders.push(alongX ? { y: 0, x0: u - 0.3, x1: u + 0.3, z0: c - 0.3, z1: c + 0.3 } : { y: 0, x0: c - 0.3, x1: c + 0.3, z0: u - 0.3, z1: u + 0.3 });
     }
-    this.passarelas = [...(this.passarelas ?? []), { alongX, lo, hi, c, w }];
+    this.walkways = [...(this.walkways ?? []), { alongX, lo, hi, c, w }];
     this.world.add(g);
   }
-  naPassarela(p) {
-    return (this.passarelas ?? []).some(({ alongX, lo, hi, c, w }) => {
+  onWalkway(p) {
+    return (this.walkways ?? []).some(({ alongX, lo, hi, c, w }) => {
       const u = alongX ? p.x : p.z, v = alongX ? p.z : p.x;
       return u >= lo && u <= hi && Math.abs(v - c) <= w / 2;
     });
@@ -1113,11 +1113,11 @@ export class Office {
   buildOutdoors() {
     const g = new THREE.Group();
     Object.assign(g.userData, { allFloors: true, buildingId: null });
-    const { nos, arestas } = this.malha;
+    const { nos: nodeMap, arestas: edges } = this.mesh;
     const pa = this.campus.patio, half = pa.size / 2, bb = this.campus.bbox;
     // calçadas sobre a malha de ruas (as rotas dos funcionários andam por elas)
     const segs = [];
-    const calcada = (a, b, w = 3) => {
+    const sidewalk = (a, b, w = 3) => {
       const len = Math.hypot(b.x - a.x, b.z - a.z);
       if (len < 0.05) return;
       segs.push([a, b]);
@@ -1127,14 +1127,14 @@ export class Office {
       s.castShadow = false;
       g.add(s);
     };
-    const feitas = new Set();
-    for (const [id, lista] of arestas) for (const { para } of lista) {
-      const k = [id, para].sort().join('|');
-      if (feitas.has(k)) continue;
-      feitas.add(k);
-      const a = nos.get(id), b = nos.get(para);
+    const doneItems = new Set();
+    for (const [id, entries] of edges) for (const { para: toPath } of entries) {
+      const k = [id, toPath].sort().join('|');
+      if (doneItems.has(k)) continue;
+      doneItems.add(k);
+      const a = nodeMap.get(id), b = nodeMap.get(toPath);
       if (a.y > 0.5 || b.y > 0.5) continue; // passarela
-      if (Math.abs(a.x - b.x) > 0.05 && Math.abs(a.z - b.z) > 0.05) { const q = { x: b.x, z: a.z }; calcada(a, q); calcada(q, b); } else calcada(a, b);
+      if (Math.abs(a.x - b.x) > 0.05 && Math.abs(a.z - b.z) > 0.05) { const q = { x: b.x, z: a.z }; sidewalk(a, q); sidewalk(q, b); } else sidewalk(a, b);
     }
     // pátio com chafariz, bancos e plantas
     g.add(box(pa.size, 0.16, pa.size, '#e7e5e4', pa.cx, -0.13, pa.cz));
@@ -1143,14 +1143,14 @@ export class Office {
       l1.castShadow = l2.castShadow = false;
       g.add(l1, l2);
     }
-    const fonte = new THREE.Mesh(new THREE.CylinderGeometry(2.4, 2.6, 0.6, 20), mat('#94a3b8'));
-    fonte.position.set(pa.cx, 0.1, pa.cz);
-    const agua = new THREE.Mesh(new THREE.CylinderGeometry(2.1, 2.1, 0.1, 20), new THREE.MeshStandardMaterial({ color: '#38bdf8', emissive: '#0ea5e9', emissiveIntensity: 0.25 }));
-    agua.position.set(pa.cx, 0.42, pa.cz);
-    g.add(fonte, agua, box(0.3, 1.6, 0.3, '#bae6fd', pa.cx, 1.1, pa.cz));
+    const source = new THREE.Mesh(new THREE.CylinderGeometry(2.4, 2.6, 0.6, 20), mat('#94a3b8'));
+    source.position.set(pa.cx, 0.1, pa.cz);
+    const water = new THREE.Mesh(new THREE.CylinderGeometry(2.1, 2.1, 0.1, 20), new THREE.MeshStandardMaterial({ color: '#38bdf8', emissive: '#0ea5e9', emissiveIntensity: 0.25 }));
+    water.position.set(pa.cx, 0.42, pa.cz);
+    g.add(source, water, box(0.3, 1.6, 0.3, '#bae6fd', pa.cx, 1.1, pa.cz));
     this.colliders.push({ y: 0, x0: pa.cx - 2.7, x1: pa.cx + 2.7, z0: pa.cz - 2.7, z1: pa.cz + 2.7 });
-    for (const [dx, dz, rot] of [[0, -5, 0], [0, 5, 0], [-5, 0, 1], [5, 0, 1]]) {
-      g.add(rot ? box(0.7, 0.45, 2.4, '#a16207', pa.cx + dx, 0.25, pa.cz + dz) : box(2.4, 0.45, 0.7, '#a16207', pa.cx + dx, 0.25, pa.cz + dz));
+    for (const [dx, dz, routine] of [[0, -5, 0], [0, 5, 0], [-5, 0, 1], [5, 0, 1]]) {
+      g.add(routine ? box(0.7, 0.45, 2.4, '#a16207', pa.cx + dx, 0.25, pa.cz + dz) : box(2.4, 0.45, 0.7, '#a16207', pa.cx + dx, 0.25, pa.cz + dz));
     }
     for (const sx of [-1, 1]) for (const sz of [-1, 1]) g.add(this.plant(pa.cx + sx * (half - 1.5), pa.cz + sz * (half - 1.5)));
     // marquise na porta principal do Central
@@ -1162,7 +1162,7 @@ export class Office {
     }
     // rua ao sul do pátio
     const ry = pa.cz + half + 9, rx = (bb.x0 + bb.x1) / 2, rw = bb.x1 - bb.x0 + 120;
-    calcada({ x: pa.cx, z: pa.cz + half }, { x: pa.cx, z: ry - 4.6 });
+    sidewalk({ x: pa.cx, z: pa.cz + half }, { x: pa.cx, z: ry - 4.6 });
     g.add(box(rw, 0.1, 9, '#374151', rx, -0.12, ry));
     g.add(box(rw, 0.25, 0.4, '#9ca3af', rx, -0.08, ry - 4.6), box(rw, 0.25, 0.4, '#9ca3af', rx, -0.08, ry + 4.6));
     for (let x = -rw / 2; x < rw / 2; x += 5) { const d = box(2.4, 0.02, 0.25, '#f8fafc', rx + x, -0.06, ry); d.castShadow = false; g.add(d); }
@@ -1176,7 +1176,7 @@ export class Office {
       const t = Math.max(0, Math.min(1, ((x - a.x) * dx + (z - a.z) * dz) / l2));
       return Math.hypot(x - (a.x + t * dx), z - (a.z + t * dz));
     };
-    const livre = (x, z) => !this.buildings.some((b) => x > b.x0 - 3 && x < b.x1 + 3 && z > b.z0 - 3 && z < b.z1 + 3)
+    const vacant = (x, z) => !this.buildings.some((b) => x > b.x0 - 3 && x < b.x1 + 3 && z > b.z0 - 3 && z < b.z1 + 3)
       && !(Math.abs(x - pa.cx) < half + 2 && Math.abs(z - pa.cz) < half + 2)
       && !(z > ry - 7.5 && z < ry + 7.5)
       && segs.every((sg) => distSeg(x, z, sg) > 3.5);
@@ -1184,10 +1184,10 @@ export class Office {
     for (let i = 0; i < 44; i++) {
       const ang = (i / 44) * Math.PI * 2 + 0.3, r = R + 8 + (hash('t' + i) % 14);
       const x = cx + Math.cos(ang) * r, z = cz + Math.sin(ang) * r;
-      if (livre(x, z)) g.add(this.tree(x, z, 0.8 + (hash('s' + i) % 5) / 6));
+      if (vacant(x, z)) g.add(this.tree(x, z, 0.8 + (hash('s' + i) % 5) / 6));
     }
     for (let x = bb.x0; x <= bb.x1; x += 7) for (let z = bb.z0; z <= bb.z1; z += 7) {
-      if (hash(`a${x | 0}:${z | 0}`) % 3 === 0 && livre(x, z)) g.add(this.tree(x, z, 0.7 + (hash(`b${x | 0}`) % 4) / 6));
+      if (hash(`a${x | 0}:${z | 0}`) % 3 === 0 && vacant(x, z)) g.add(this.tree(x, z, 0.7 + (hash(`b${x | 0}`) % 4) / 6));
     }
     this.world.add(g);
   }
@@ -1205,7 +1205,7 @@ export class Office {
     return g;
   }
 
-  car(x, z, color, rot) {
+  car(x, z, color, rotation) {
     const g = new THREE.Group();
     g.add(box(3.4, 0.7, 1.6, color, 0, 0.55, 0), box(1.9, 0.6, 1.4, color, -0.2, 1.15, 0));
     g.add(box(1.75, 0.5, 1.45, '#1e293b', -0.2, 1.15, 0));
@@ -1217,11 +1217,11 @@ export class Office {
     }
     g.add(box(0.05, 0.18, 0.35, '#fef08a', 1.72, 0.65, -0.5), box(0.05, 0.18, 0.35, '#fef08a', 1.72, 0.65, 0.5));
     g.position.set(x, 0, z);
-    g.rotation.y = rot;
+    g.rotation.y = rotation;
     return g;
   }
 
-  shelf(x, z, rot, seed) {
+  shelf(x, z, rotation, seed) {
     const g = new THREE.Group();
     g.add(box(1.8, 2, 0.45, '#92400e', 0, 1, 0));
     const colors = ['#ef4444', '#3b82f6', '#22c55e', '#eab308', '#a855f7', '#f97316', '#0ea5e9'];
@@ -1237,7 +1237,7 @@ export class Office {
       }
     }
     g.position.set(x, 0, z);
-    g.rotation.y = rot;
+    g.rotation.y = rotation;
     return g;
   }
 
@@ -1268,11 +1268,11 @@ export class Office {
     this.setCut(null, b?.id ?? null);
     this.panToBuilding(b ?? null, null, 'edificio');
   }
-  panToBuilding(b, y, modo) {
+  panToBuilding(b, y, taskMode) {
     let target, zoom;
     if (!b) { target = this.home.target.clone(); zoom = 1; } else {
       target = V(b.cx, y ?? (b.floors.length * FH) / 2 + 1, b.cz);
-      zoom = (modo === 'andar' ? 1.35 : 0.95) * (this.span / this.towerSpan);
+      zoom = (taskMode === 'andar' ? 1.35 : 0.95) * (this.span / this.towerSpan);
     }
     const delta = target.sub(this.controls.target);
     this.panTo = { delta, t: 0, start: this.controls.target.clone(), cam: this.camera.position.clone(), zoom: [this.camera.zoom, zoom] };
@@ -1327,7 +1327,7 @@ export class Office {
     g.add(body);
     const legs = [box(0.16, 0.5, 0.18, '#1e293b', -0.1, 0.25, 0), box(0.16, 0.5, 0.18, '#1e293b', 0.1, 0.25, 0)];
     body.add(...legs);
-    const shirt = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.3, 0.62, 7), matProprio(color));
+    const shirt = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.3, 0.62, 7), ownMaterial(color));
     shirt.position.y = 0.8;
     shirt.castShadow = true;
     body.add(shirt);
@@ -1471,13 +1471,13 @@ export class Office {
       else child.visible = cb === bid && Math.abs(y - fy) < 0.5 && !u.roof && !u.front; // um andar, sem a fachada da frente
     }
     // luminárias pendentes só aparecem com um andar aberto (no prédio todo atravessariam a laje de cima)
-    const aberto = this.fp.on || fy != null;
-    for (const child of this.world.children) child.traverse?.((o) => { if (o.userData?.pendant) o.visible = aberto; });
-    this.labels.domElement.classList.toggle('overview', !aberto);
+    const isOpen = this.fp.on || fy != null;
+    for (const child of this.world.children) child.traverse?.((o) => { if (o.userData?.pendant) o.visible = isOpen; });
+    this.labels.domElement.classList.toggle('overview', !isOpen);
     // escondidas pelo CSS na visão geral: marcar como invisíveis poupa o reposicionamento delas a cada quadro
-    for (const a of this.actors.values()) if (a.labelObj) a.labelObj.visible = aberto;
+    for (const a of this.actors.values()) if (a.labelObj) a.labelObj.visible = isOpen;
     for (const child of this.world.children) child.traverse?.((o: any) => {
-      if (o.isCSS2DObject && /\b(dept-sign|wc)\b/.test(o.element.className)) o.visible = aberto;
+      if (o.isCSS2DObject && /\b(dept-sign|wc)\b/.test(o.element.className)) o.visible = isOpen;
     });
     this.renderer.shadowMap.needsUpdate = true;
   }
@@ -1592,7 +1592,7 @@ export class Office {
       p.z += dz;
     }
       // acima do térreo só há chão dentro dos prédios e nas passarelas
-    if ((this.floorY ?? 0) > 0.5 && !this.buildingOf(p) && !this.naPassarela(p)) { p.x = prev.x; p.z = prev.z; }
+    if ((this.floorY ?? 0) > 0.5 && !this.buildingOf(p) && !this.onWalkway(p)) { p.x = prev.x; p.z = prev.z; }
     if ((this.buildingOf(p)?.id ?? null) !== this.currentBuilding) this.setFpY(this.floorY ?? 0);
   }
   // ---------- animação ----------
@@ -1612,12 +1612,12 @@ export class Office {
 
   tick() {
     this.timer.update();
-    this.acumulado = (this.acumulado ?? 0) + this.timer.getDelta();
-    const ocioso = !this.fp.on && !this.panTo && performance.now() - this.ultimaInteracao > OCIOSO_MS;
-    if (ocioso && this.acumulado < 1 / FPS_OCIOSO) return;
-    if (!ocioso) this.medirQualidade(this.acumulado);
-    const dt = Math.min(this.acumulado, 0.05);
-    this.acumulado = 0;
+    this.accumulated = (this.accumulated ?? 0) + this.timer.getDelta();
+    const idle = !this.fp.on && !this.panTo && performance.now() - this.lastInteraction > IDLE_MS;
+    if (idle && this.accumulated < 1 / IDLE_FPS) return;
+    if (!idle) this.measureQuality(this.accumulated);
+    const dt = Math.min(this.accumulated, 0.05);
+    this.accumulated = 0;
     const t = this.timer.getElapsed();
     if (this.panTo) {
       const p = this.panTo;
@@ -1641,18 +1641,18 @@ export class Office {
   }
 
   /** Mede o FPS só enquanto a cena está em movimento e baixa a qualidade um degrau se ficar abaixo do mínimo. */
-  medirQualidade(dt: number) {
-    const m = (this.medicao ??= { quadros: 0, tempo: 0 });
+  measureQuality(dt: number) {
+    const m = (this.measurement ??= { quadros: 0, tempo: 0 });
     m.quadros++;
     m.tempo += dt;
-    if (m.tempo < JANELA_MEDICAO_S) return;
+    if (m.tempo < MEASURE_WINDOW_S) return;
     const fps = m.quadros / m.tempo;
-    this.medicao = { quadros: 0, tempo: 0 };
-    if (fps >= FPS_MINIMO || (this.nivelQualidade ?? 0) >= 2) return;
-    this.nivelQualidade = (this.nivelQualidade ?? 0) + 1;
-    if (this.nivelQualidade === 1) this.renderer.setPixelRatio(1);
+    this.measurement = { quadros: 0, tempo: 0 };
+    if (fps >= MIN_FPS || (this.qualityLevel ?? 0) >= 2) return;
+    this.qualityLevel = (this.qualityLevel ?? 0) + 1;
+    if (this.qualityLevel === 1) this.renderer.setPixelRatio(1);
     else { this.sun.castShadow = false; this.renderer.shadowMap.needsUpdate = true; }
-    this.onQualidade?.(this.nivelQualidade, Math.round(fps));
+    this.onQuality?.(this.qualityLevel, Math.round(fps));
   }
 
   updateActor(a, dt, t) {
@@ -1747,7 +1747,7 @@ export class Office {
         a.idleTimer -= dt;
         if (a.idleTimer <= 0) {
           a.idleTimer = 25 + Math.random() * 50;
-          const spots = this.copaSpots?.[this.buildingOf(a.home)?.id ?? '_'];
+          const spots = this.pantrySpots?.[this.buildingOf(a.home)?.id ?? '_'];
           if (Math.random() < 0.45 && spots?.length) {
             const spot = spots[Math.floor(Math.random() * spots.length)];
             a.queue = [{ walk: this.route(pos, spot) }, { wait: 6 + Math.random() * 8 }, { walkHome: true }];

@@ -1,39 +1,39 @@
 // Concorrência: no máximo N chamadas ao mesmo tempo para cada IA paga, para não queimar a cota de uma vez.
 // Quem passa do limite espera na fila, na ordem de chegada.
 
-export const LIMITES_PADRAO: Readonly<Record<string, number>> = Object.freeze({ claude: 2, agy: 1, copilot: 1, gemini: 2 });
+export const DEFAULT_LIMITS: Readonly<Record<string, number>> = Object.freeze({ claude: 2, agy: 1, copilot: 1, gemini: 2 });
 
-export class Vagas {
-  private emUso = new Map<string, number>();
-  private filas = new Map<string, Array<() => void>>();
-  private limiteDe: (provedor: string) => number;
-  constructor(limiteDe: (provedor: string) => number) { this.limiteDe = limiteDe; }
+export class Slots {
+  private inUse = new Map<string, number>();
+  private queues = new Map<string, Array<() => void>>();
+  private limitOf: (providerId: string) => number;
+  constructor(limitOf: (providerKey: string) => number) { this.limitOf = limitOf; }
 
   /** Ocupa uma vaga (espera se não houver). Devolve a função que libera; chamar de novo não faz nada. */
-  async ocupar(provedor: string): Promise<() => void> {
-    const limite = this.limiteDe(provedor);
-    if (!(limite > 0)) return () => {}; // sem limite para este provedor
-    if ((this.emUso.get(provedor) ?? 0) >= limite) {
-      await new Promise<void>((pronto) => this.filas.set(provedor, [...(this.filas.get(provedor) ?? []), pronto]));
+  async acquire(providerKey: string): Promise<() => void> {
+    const limit = this.limitOf(providerKey);
+    if (!(limit > 0)) return () => {}; // sem limite para este provedor
+    if ((this.inUse.get(providerKey) ?? 0) >= limit) {
+      await new Promise<void>((ready) => this.queues.set(providerKey, [...(this.queues.get(providerKey) ?? []), ready]));
     } else {
-      this.emUso.set(provedor, (this.emUso.get(provedor) ?? 0) + 1);
+      this.inUse.set(providerKey, (this.inUse.get(providerKey) ?? 0) + 1);
     }
-    let livre = false;
+    let isFree = false;
     return () => {
-      if (livre) return;
-      livre = true;
-      const fila = this.filas.get(provedor) ?? [];
-      if (fila.length) { // passa a vaga direto para o próximo da fila
-        const [proximo, ...resto] = fila;
-        this.filas.set(provedor, resto);
-        proximo();
+      if (isFree) return;
+      isFree = true;
+      const queue = this.queues.get(providerKey) ?? [];
+      if (queue.length) { // passa a vaga direto para o próximo da fila
+        const [nextItem, ...rest] = queue;
+        this.queues.set(providerKey, rest);
+        nextItem();
       } else {
-        this.emUso.set(provedor, Math.max(0, (this.emUso.get(provedor) ?? 1) - 1));
+        this.inUse.set(providerKey, Math.max(0, (this.inUse.get(providerKey) ?? 1) - 1));
       }
     };
   }
 
-  situacao(provedor: string) {
-    return { emUso: this.emUso.get(provedor) ?? 0, esperando: this.filas.get(provedor)?.length ?? 0 };
+  snapshot(providerKey: string) {
+    return { emUso: this.inUse.get(providerKey) ?? 0, esperando: this.queues.get(providerKey)?.length ?? 0 };
   }
 }

@@ -11,7 +11,7 @@ export interface ApiCompat {
   local?: boolean;
 }
 
-const SO_TEXTO = /^(?!.*(embed|whisper|tts|audio|image|dall|moderation|realtime|transcribe|search|vision-preview|guard)).*$/i;
+const TEXT_ONLY = /^(?!.*(embed|whisper|tts|audio|image|dall|moderation|realtime|transcribe|search|vision-preview|guard)).*$/i;
 
 export const APIS: Record<string, ApiCompat> = {
   openai: { nome: 'OpenAI (ChatGPT)', url: 'https://api.openai.com/v1', env: 'OPENAI_API_KEY', site: 'platform.openai.com/api-keys', filtro: /^(gpt|o\d)/i },
@@ -21,46 +21,46 @@ export const APIS: Record<string, ApiCompat> = {
   mistral: { nome: 'Mistral', url: 'https://api.mistral.ai/v1', env: 'MISTRAL_API_KEY', site: 'console.mistral.ai/api-keys' },
   lmstudio: { nome: 'LM Studio (local, grátis)', url: (process.env.LMSTUDIO_URL || 'http://127.0.0.1:1234/v1').replace(/\/$/, ''), env: '', site: 'lmstudio.ai', local: true },
 };
-export const IDS_API = Object.keys(APIS);
-export const ehApi = (p: string) => Object.hasOwn(APIS, p);
+export const API_IDS = Object.keys(APIS);
+export const isApi = (p: string) => Object.hasOwn(APIS, p);
 
-export const chaveDe = (id: string) => (APIS[id]?.env ? process.env[APIS[id].env] || '' : '');
-export const configurada = (id: string) => (APIS[id]?.local ? true : !!chaveDe(id));
+export const keyOf = (id: string) => (APIS[id]?.env ? process.env[APIS[id].env] || '' : '');
+export const isConfigured = (id: string) => (APIS[id]?.local ? true : !!keyOf(id));
 
-export const estadoApis: Record<string, { online: boolean; models: { id: string }[]; erro?: string }> =
-  Object.fromEntries(IDS_API.map((id) => [id, { online: false, models: [] }]));
+export const apiState: Record<string, { online: boolean; models: { id: string }[]; erro?: string }> =
+  Object.fromEntries(API_IDS.map((id) => [id, { online: false, models: [] }]));
 
 /** Cabeçalhos da chamada (chave do usuário; OpenRouter pede identificação do app). */
-export function cabecalhos(id: string): Record<string, string> {
+export function buildHeaders(id: string): Record<string, string> {
   const h: Record<string, string> = { 'Content-Type': 'application/json' };
-  const k = chaveDe(id);
+  const k = keyOf(id);
   if (k) h.Authorization = `Bearer ${k}`;
   if (id === 'openrouter') h['X-Title'] = 'Keita Enterprise';
   return h;
 }
 
 /** Lista os modelos; com chave errada lança erro claro. */
-export async function listarModelos(id: string, chave = chaveDe(id)): Promise<{ id: string }[]> {
+export async function listModels(id: string, apiKey = keyOf(id)): Promise<{ id: string }[]> {
   const api = APIS[id];
-  const h: Record<string, string> = chave ? { Authorization: `Bearer ${chave}` } : {};
+  const h: Record<string, string> = apiKey ? { Authorization: `Bearer ${apiKey}` } : {};
   const r = await fetch(`${api.url}/models`, { headers: h, signal: AbortSignal.timeout(api.local ? 2500 : 10000) });
   if (r.status === 401 || r.status === 403) throw new Error(`${api.nome} recusou essa chave`);
   if (!r.ok) throw new Error(`${api.nome} respondeu ${r.status}`);
   const j = await r.json();
-  const filtro = api.filtro ?? SO_TEXTO;
-  return (j.data ?? []).map((m) => ({ id: String(m.id) })).filter((m) => filtro.test(m.id) && SO_TEXTO.test(m.id)).sort((a, b) => a.id.localeCompare(b.id));
+  const filterRe = api.filtro ?? TEXT_ONLY;
+  return (j.data ?? []).map((m) => ({ id: String(m.id) })).filter((m) => filterRe.test(m.id) && TEXT_ONLY.test(m.id)).sort((a, b) => a.id.localeCompare(b.id));
 }
 
-export async function atualizarApis() {
-  await Promise.all(IDS_API.map(async (id) => {
-    if (!configurada(id)) { estadoApis[id] = { online: false, models: [] }; return; }
-    try { estadoApis[id] = { online: true, models: await listarModelos(id) }; } catch (e) { estadoApis[id] = { online: false, models: [], erro: e.message }; }
+export async function refreshApis() {
+  await Promise.all(API_IDS.map(async (id) => {
+    if (!isConfigured(id)) { apiState[id] = { online: false, models: [] }; return; }
+    try { apiState[id] = { online: true, models: await listModels(id) }; } catch (e) { apiState[id] = { online: false, models: [], erro: e.message }; }
   }));
 }
 
 /** Modelo usado quando o agente escolhe só o provedor (ou no automático). */
-export function modeloPadrao(id: string): string | null {
-  const ms = estadoApis[id]?.models ?? [];
+export function defaultModelFor(id: string): string | null {
+  const ms = apiState[id]?.models ?? [];
   const pref = process.env[`${id.toUpperCase()}_MODEL`];
   if (pref) return pref;
   return ms[0]?.id ?? null;

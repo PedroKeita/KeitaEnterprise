@@ -1,9 +1,9 @@
 // Formatos centrais do Keita Enterprise. Usados por JSDoc nos .js (// @ts-check) e, depois, pelos .ts.
 
-export type ModoTarefa = 'urgente' | 'normal' | 'prazo';
-export type StatusTarefa = 'pendente' | 'rodando' | 'concluida' | 'falhou' | string;
+export type TaskMode = 'urgente' | 'normal' | 'prazo';
+export type TaskStatus = 'pendente' | 'rodando' | 'concluida' | 'falhou' | string;
 
-export interface Agente {
+export interface Agent {
   id: string;
   name: string;
   departmentId: string;
@@ -12,40 +12,40 @@ export interface Agente {
   [extra: string]: unknown;
 }
 
-export interface Tarefa {
+export interface Task {
   id: string;
   agentId: string;
   title: string;
   description: string;
   parentId: string | null;
   createdBy: string;
-  modo: ModoTarefa;
+  modo: TaskMode;
   prazo: number | null;
   model: string;
-  status: StatusTarefa;
+  status: TaskStatus;
   [extra: string]: unknown;
 }
 
-export interface NovaTarefa {
+export interface NewTask {
   agentId: string;
   title: string;
   description: string;
   parentId?: string | null;
   createdBy?: string;
-  modo?: ModoTarefa | string;
+  modo?: TaskMode | string;
   prazo?: number | null;
   model?: string;
 }
 
 /** Ferramenta oferecida ao modelo (formato de tool use). */
-export interface Ferramenta {
+export interface Tool {
   name: string;
   description: string;
   input_schema: { type: string; properties: Record<string, unknown>; required?: string[] };
 }
 
 /** Resultado de escrever/editar um arquivo do projeto. */
-export interface Gravacao {
+export interface Recording {
   rel: string;
   existia: boolean;
   linhas: number;
@@ -53,39 +53,39 @@ export interface Gravacao {
   aviso: string;
 }
 
-export interface GrupoPadrao {
+export interface DefaultGroup {
   id: string;
   nome: string;
   fixo?: readonly string[];
 }
 
 /** Saída de um processo (CLI, git, npm). */
-export interface Saida {
+export interface Output {
   code: number;
   out: string;
   err?: string;
 }
 
 /** Resposta de postJson. */
-export interface RespostaJson {
+export interface JsonResponse {
   ok: boolean;
   status: number;
   json: any;
 }
 
 /** Rotina periódica (radar, resumo etc.). */
-export interface Rotina {
+export interface Routine {
   horas: number;
   dep: string;
   pasta: string;
   titulo: string;
-  tarefa: (foco?: string) => string;
+  tarefa: (focusTopic?: string) => string;
   salvarRadar?: boolean;
   manual?: boolean;
 }
 
 /** Saúde de um provedor (cota, falhas). */
-export interface SaudeProvedor {
+export interface ProviderHealth {
   bloqueadoAte?: number;
   ultimoErro?: string;
   ultimoOk?: number;
@@ -95,7 +95,7 @@ export interface SaudeProvedor {
 }
 
 /** Uso medido dos cérebros, salvo em data/uso-cerebros.json. */
-export interface UsoCerebros {
+export interface BrainUsage {
   pedidos: any[];
   limites: Record<string, any>;
   amostras: Record<string, any>;
