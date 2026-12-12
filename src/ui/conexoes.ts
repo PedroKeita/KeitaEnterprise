@@ -20,6 +20,22 @@ function cartaoGemini(g) {
   </section>`;
 }
 
+function cartaoApis(lista) {
+  return `<section class="con" aria-labelledby="con-apis">
+    <div class="con-head"><h3 id="con-apis">Outras IAs</h3></div>
+    <p class="sub">Use a sua própria chave de cada serviço. Ela é testada antes de salvar e fica só neste PC.</p>
+    ${lista.map((a) => `<div class="con-api">
+      <div class="con-linha"><b>${escape(a.nome)}</b>${estado(a.online, a.local ? `rodando · ${a.modelos} modelo(s)` : `conectado · ${escape(a.mascara)} · ${a.modelos} modelo(s)`, a.local ? 'não encontrado' : a.configurada ? 'chave com problema' : 'sem chave')}</div>
+      ${a.erro && a.configurada ? `<div class="sub" style="color:#b91c1c">${escape(a.erro)}</div>` : ''}
+      ${a.local
+        ? `<p class="sub">Abra o ${escape(a.nome.split(' (')[0])}, carregue um modelo e ligue o servidor local. Baixe em <b>${escape(a.site)}</b>.</p>`
+        : `<div class="con-linha"><input type="password" name="chave-${a.id}" autocomplete="off" placeholder="${a.configurada ? 'Trocar a chave…' : `Chave (pegue em ${escape(a.site)})`}" aria-label="Chave de ${escape(a.nome)}">
+           <button type="button" data-con="api-salvar" data-prov="${a.id}">Testar e salvar</button>
+           ${a.configurada ? `<button type="button" class="ghost" data-con="api-remover" data-prov="${a.id}">Remover</button>` : ''}</div>`}
+    </div>`).join('')}
+  </section>`;
+}
+
 function cartaoOllama(o) {
   const baixando = o.downloads.filter((d) => !d.fim || d.erro);
   return `<section class="con" aria-labelledby="con-ollama">
@@ -50,7 +66,7 @@ export async function conexoesModal() {
   modal({
     title: 'Conexões das IAs',
     wide: true,
-    body: `<div id="con-corpo">${cartaoGemini(dados.gemini)}${cartaoOllama(dados.ollama)}${cartaoAssinaturas(dados.assinaturas)}</div>`,
+    body: `<div id="con-corpo">${cartaoGemini(dados.gemini)}${cartaoOllama(dados.ollama)}${cartaoAssinaturas(dados.assinaturas)}${cartaoApis(dados.apis ?? [])}</div>`,
     foot: '<button type="button" class="ghost" data-con="atualizar">Atualizar</button>',
     onOpen: (form) => {
       let timer = 0;
@@ -58,9 +74,10 @@ export async function conexoesModal() {
         if (!form.isConnected) return clearInterval(timer);
         const d = await api('/conexoes');
         const corpo = $('#con-corpo', form);
-        const digitado = { chave: (form.elements.namedItem('chave') as HTMLInputElement)?.value, modelo: (form.elements.namedItem('modelo') as HTMLInputElement)?.value };
-        corpo.innerHTML = cartaoGemini(d.gemini) + cartaoOllama(d.ollama) + cartaoAssinaturas(d.assinaturas);
-        for (const [k, v] of Object.entries(digitado)) if (v) (form.elements.namedItem(k) as HTMLInputElement).value = v;
+        // guarda o que estava digitado (a tela é redesenhada a cada 1,5 s durante um download)
+        const digitado = [...corpo.querySelectorAll('input[name]')].map((i: HTMLInputElement) => [i.name, i.value]).filter(([, v]) => v);
+        corpo.innerHTML = cartaoGemini(d.gemini) + cartaoOllama(d.ollama) + cartaoAssinaturas(d.assinaturas) + cartaoApis(d.apis ?? []);
+        for (const [k, v] of digitado) { const el = form.elements.namedItem(k) as HTMLInputElement | null; if (el) el.value = v; }
         if (!d.ollama.downloads.some((x) => !x.fim)) { clearInterval(timer); timer = 0; }
       };
       const acompanhar = () => { if (!timer) timer = window.setInterval(redesenhar, 1500); };
@@ -84,6 +101,14 @@ export async function conexoesModal() {
             await api('/conexoes/ollama/baixar', { method: 'POST', body: { modelo } });
             acompanhar();
           }
+          if (acao === 'api-salvar') {
+            const campo = form.elements.namedItem(`chave-${prov}`) as HTMLInputElement;
+            if (!campo.value.trim()) throw new Error('Cole a chave primeiro');
+            const r = await api(`/conexoes/api/${prov}`, { method: 'PUT', body: { chave: campo.value.trim() } });
+            campo.value = '';
+            toast(`Conectado (${r.modelos} modelos)`);
+          }
+          if (acao === 'api-remover' && confirm('Remover essa chave deste PC?')) await api(`/conexoes/api/${prov}`, { method: 'DELETE' });
           if (acao === 'login') abrirTerminal(prov);
           if (acao === 'testar') await testar(prov);
           await redesenhar();

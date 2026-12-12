@@ -13,6 +13,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { state, findDept } from './store.ts';
 
+import { APIS, IDS_API, ehApi, estadoApis, atualizarApis, cabecalhos, modeloPadrao, configurada } from './cerebros/apis.ts';
 import { OLLAMA_URL, GEMINI_KEY, GEMINI_URL, GEMINI_DEFAULT, GEMINI_BRACO, MAX_TURNS, CLI, providers, toolDefs, clean, podarMsgs, postJson } from './cerebros/comum.ts';
 import { Vagas, LIMITES_PADRAO } from './cerebros/vagas.ts';
 import { saude, marcarLimite, marcarOk, semCota, NOMES, alternativa, msgSemCota } from './cerebros/cota.ts';
@@ -41,6 +42,7 @@ export async function refreshProviders() {
         .filter((m) => /^gemini-.*(flash|pro)/.test(m.id) && !/(tts|audio|image|live|embedding)/.test(m.id));
     } catch { /* tenta de novo depois */ }
   }
+  await atualizarApis();
   return providers;
 }
 refreshProviders();
@@ -63,6 +65,9 @@ export function modelOptions() {
   if (providers.agy.available) {
     opts.push({ id: 'agy:default', label: '🔷 Gemini (Antigravity) · padrão', group: 'Gemini pelo plano Google (agy)' });
     for (const m of providers.agy.models) opts.push({ id: `agy:${m}`, label: `🔷 Gemini (Antigravity) · ${m}`, group: 'Gemini pelo plano Google (agy)' });
+  }
+  for (const id of IDS_API) {
+    for (const m of estadoApis[id].models.slice(0, 40)) opts.push({ id: `${id}:${m.id}`, label: `${APIS[id].nome} · ${m.id}`, group: APIS[id].nome });
   }
   opts.push({ id: 'simulacao', label: '🎭 Simulação (sem IA)' });
   return opts;
@@ -90,7 +95,9 @@ export async function resolveModel(agent) {
       braco: [gem(GEMINI_BRACO), agy, local],
       agente: [local, gem(GEMINI_BRACO), agy],
     }[rank] ?? [local, gem(GEMINI_BRACO)];
-    spec = ordem.find(Boolean) ?? 'simulacao';
+    // por último, qualquer IA por API que o usuário conectou
+    const api = IDS_API.map((id) => (configurada(id) && estadoApis[id].online && modeloPadrao(id) ? `${id}:${modeloPadrao(id)}` : null)).find(Boolean);
+    spec = [...ordem, api].find(Boolean) ?? 'simulacao';
   }
   return resolveSpec(spec);
 }
@@ -99,7 +106,7 @@ function resolveSpec(spec) {
   if (spec === 'simulacao') return { mock: true, spec, label: 'simulação' };
   const i = spec.indexOf(':');
   const provider = spec.slice(0, i), model = spec.slice(i + 1);
-  const nome = { ollama: 'local', gemini: 'Gemini', claude: 'Claude Pro', copilot: 'Copilot', agy: 'Gemini (plano Google)' }[provider] ?? provider;
+  const nome = ehApi(provider) ? APIS[provider].nome : { ollama: 'local', gemini: 'Gemini', claude: 'Claude Pro', copilot: 'Copilot', agy: 'Gemini (plano Google)' }[provider] ?? provider;
   return { mock: false, spec, provider, model, label: `${nome} · ${model}` };
 }
 
@@ -160,6 +167,10 @@ async function llmLoopBruto({ agent, system, messages, tools, onTool, effort, we
     if (!GEMINI_KEY) throw new Error('Gemini sem chave: coloque GEMINI_API_KEY no arquivo .env e reinicie');
     url = `${GEMINI_URL}/chat/completions`;
     headers.Authorization = `Bearer ${GEMINI_KEY}`;
+  } else if (ehApi(r.provider)) {
+    if (!configurada(r.provider)) throw new Error(`${APIS[r.provider].nome} sem chave: conecte em Conexões`);
+    url = `${APIS[r.provider].url}/chat/completions`;
+    headers = cabecalhos(r.provider);
   } else {
     throw new Error(`Cérebro desconhecido: ${r.spec}`);
   }

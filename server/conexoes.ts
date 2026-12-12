@@ -4,6 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
+import { APIS, IDS_API, ehApi, estadoApis, atualizarApis, chaveDe, listarModelos } from './cerebros/apis.ts';
 import { OLLAMA_URL, GEMINI_URL, GEMINI_KEY, definirChaveGemini, CLAUDE_CMD, CLI, providers } from './cerebros/comum.ts';
 
 const ENV = path.resolve('.env');
@@ -16,7 +17,7 @@ export function mascarar(chave: string): string {
 
 /** Formato básico da chave do Gemini (sem espaços nem quebras; caracteres de token). */
 export function chaveValida(chave: unknown): chave is string {
-  return typeof chave === 'string' && /^[A-Za-z0-9_\-]{20,200}$/.test(chave);
+  return typeof chave === 'string' && /^[A-Za-z0-9_\-.]{20,300}$/.test(chave);
 }
 
 /** Devolve o texto do .env com NOME=valor trocado (ou acrescentado); valor vazio remove a linha. */
@@ -52,6 +53,30 @@ export async function salvarChaveGemini(chave: unknown) {
 export function removerChaveGemini() {
   gravarEnv('GEMINI_API_KEY', '');
   definirChaveGemini('');
+  return { ok: true };
+}
+
+// ---------- Outras IAs por API (OpenAI, OpenRouter, Groq…) ----------
+function apiValida(id: unknown): string {
+  if (typeof id !== 'string' || !ehApi(id) || !APIS[id].env) throw new Error('IA desconhecida');
+  return id;
+}
+
+export async function salvarChaveApi(idBruto: unknown, chave: unknown) {
+  const id = apiValida(idBruto);
+  if (!chaveValida(chave)) throw new Error('Chave em formato inválido');
+  const modelos = await listarModelos(id, chave);
+  gravarEnv(APIS[id].env, chave);
+  process.env[APIS[id].env] = chave;
+  await atualizarApis();
+  return { ok: true, modelos: modelos.length, mascara: mascarar(chave) };
+}
+
+export async function removerChaveApi(idBruto: unknown) {
+  const id = apiValida(idBruto);
+  gravarEnv(APIS[id].env, '');
+  delete process.env[APIS[id].env];
+  await atualizarApis();
   return { ok: true };
 }
 
@@ -167,6 +192,11 @@ export function ouvirTerminal(id: string, f: (t: string) => void) {
 export function estadoConexoes() {
   return {
     gemini: { configurada: !!GEMINI_KEY, mascara: mascarar(GEMINI_KEY), modelos: providers.gemini.models.length },
+    apis: IDS_API.map((id) => ({
+      id, nome: APIS[id].nome, site: APIS[id].site, local: !!APIS[id].local,
+      configurada: APIS[id].local ? estadoApis[id].online : !!chaveDe(id), mascara: mascarar(chaveDe(id)),
+      online: estadoApis[id].online, modelos: estadoApis[id].models.length, erro: estadoApis[id].erro ?? '',
+    })),
     ollama: { online: providers.ollama.online, url: OLLAMA_URL, modelos: providers.ollama.models, downloads: estadoDownloads() },
     assinaturas: (Object.keys(ASSINATURAS) as Assinatura[]).map((id) => ({
       id, nome: ASSINATURAS[id].nome, disponivel: !!(providers[id] as any).available, versao: (providers[id] as any).version ?? '',

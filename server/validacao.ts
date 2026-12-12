@@ -3,7 +3,7 @@
 /** Cérebro: só 'simulacao' ou provedor:modelo com caracteres simples (o valor vai para a linha de comando). */
 export function modeloValido(m) {
   const v = String(m ?? '').trim();
-  if (v && !/^(simulacao|(ollama|gemini|claude|copilot|agy):[A-Za-z0-9._:\-/]+)$/.test(v)) throw new Error('Cérebro inválido');
+  if (v && !/^(simulacao|(ollama|gemini|claude|copilot|agy|openai|openrouter|groq|deepseek|mistral|lmstudio):[A-Za-z0-9._:\-/]+)$/.test(v)) throw new Error('Cérebro inválido');
   return v;
 }
 export const segundos = (v) => Math.min(600, Math.max(0, Math.round(Number(v) || 0)));

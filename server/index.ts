@@ -16,7 +16,7 @@ const COLORS = ['#3b82f6', '#10b981', '#f59e0b', '#ec4899', '#8b7cf6', '#ef4444'
 const app = express();
 app.use(express.json({ limit: '2mb' }));
 import { iniciarUsoClaude } from './cerebros/usoClaude.ts';
-import { estadoConexoes, salvarChaveGemini, removerChaveGemini, baixarModelo, abrirTerminal, escreverTerminal, redimensionarTerminal, fecharTerminal, ouvirTerminal } from './conexoes.ts';
+import { estadoConexoes, salvarChaveApi, removerChaveApi, salvarChaveGemini, removerChaveGemini, baixarModelo, abrirTerminal, escreverTerminal, redimensionarTerminal, fecharTerminal, ouvirTerminal } from './conexoes.ts';
 
 const api = express.Router();
 // QA: só a tela do próprio app pode chamar a API (bloqueia sites externos e DNS rebinding)
@@ -41,6 +41,8 @@ api.post('/cerebro/testar', async (req, res) => {
 // Conexões: chave do Gemini, Ollama e terminal de login das assinaturas
 api.get('/conexoes', async (req, res) => { await refreshProviders(); res.json(estadoConexoes()); });
 api.put('/conexoes/gemini', wrap(async (req, res) => { const r = await salvarChaveGemini(req.body?.chave); await refreshProviders(); res.json(r); }));
+api.put('/conexoes/api/:id', wrap(async (req, res) => res.json(await salvarChaveApi(req.params.id, req.body?.chave))));
+api.delete('/conexoes/api/:id', wrap(async (req, res) => res.json(await removerChaveApi(req.params.id))));
 api.delete('/conexoes/gemini', (req, res) => res.json(removerChaveGemini()));
 api.post('/conexoes/ollama/baixar', wrap((req, res) => res.json(baixarModelo(req.body?.modelo))));
 api.post('/terminal', wrap(async (req, res) => res.json(await abrirTerminal(req.body?.provedor, req.body?.cols, req.body?.rows))));

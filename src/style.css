@@ -365,3 +365,5 @@ button:focus:not(:focus-visible) { outline: none; }
 .term-topo .sub { color: #cbd5e1; flex: 1; }
 .term-topo .ghost { color: #e5e7eb; }
 .term-area { flex: 1; padding: 6px; min-height: 0; }
+.con-api { padding: 8px 0; border-top: 1px solid #f1f5f9; }
+.con-api:first-of-type { border-top: 0; }
