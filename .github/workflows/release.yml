@@ -12,8 +12,8 @@ jobs:
   windows:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
           node-version: 24
           cache: npm
@@ -23,14 +23,14 @@ jobs:
       - name: Versão da tag no package.json
         shell: bash
         run: npm version "${GITHUB_REF_NAME#v}" --no-git-tag-version --allow-same-version
-      - name: Gera e publica o instalador
-        run: npm run release
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      - name: Notas da vers�o (docs/releases/<tag>.md, se existir)
+      - name: Gera o instalador
+        run: npm run dist
+      - name: Cria o Release com o instalador e as notas
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          f="docs/releases/${GITHUB_REF_NAME}.md"
-          if [ -f "$f" ]; then gh release edit "$GITHUB_REF_NAME" --notes-file "$f"; fi
+          notes="docs/releases/${GITHUB_REF_NAME}.md"
+          [ -f "$notes" ] || { echo "Versão ${GITHUB_REF_NAME#v}" > notes.md; notes=notes.md; }
+          gh release create "$GITHUB_REF_NAME" release/*.exe release/*.blockmap release/latest.yml \
+            --title "${GITHUB_REF_NAME#v}" --notes-file "$notes" --verify-tag

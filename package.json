@@ -12,8 +12,7 @@
     "test": "tsc -p . && node --test --test-force-exit \"src/**/*.test.ts\" \"server/**/*.test.ts\" \"server/**/**/*.test.ts\"",
     "typecheck": "tsc -p .",
     "build:server": "node scripts/build-server.mjs",
-    "dist": "vite build && node scripts/build-server.mjs && electron-builder --win --publish never",
-    "release": "vite build && node scripts/build-server.mjs && electron-builder --win --publish always"
+    "dist": "vite build && node scripts/build-server.mjs && electron-builder --win --publish never"
   },
   "engines": {
     "node": ">=20.12"
