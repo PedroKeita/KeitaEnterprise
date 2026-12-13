@@ -209,6 +209,7 @@ function menuAction(e) {
   if (a === 'reuniao') openMeeting();
   if (a === 'equipe') teamModal();
   if (a === 'cotas') quotasModal();
+  if (a === 'ajuda') helpModal().catch((e) => toast(e.message, 'erro'));
   if (a === 'conexoes') connectionsModal().catch((e) => toast(e.message, 'erro'));
   if (a === 'radar') {
     api('/rotinas/radar', { method: 'POST', body: {} })
@@ -957,6 +958,27 @@ function startOnboarding(step = 1) {
     });
     setTimeout(() => obs.observe(root, { childList: true }), 0);
   }, () => api('/state').then((s) => { state = s; render(); }), step);
+}
+
+async function helpModal() {
+  const { versao } = await api('/versao');
+  modal({
+    title: 'Ajuda',
+    body: `<p><b>${escape(state.settings.companyName || 'Keita Enterprise')}</b> · Keita Enterprise versão <b>${escape(versao)}</b></p>
+      <ul><li>Clique em um funcionário no 3D para conversar com ele.</li>
+      <li><b>Nova tarefa</b> manda trabalho para a equipe; acompanhe no quadro.</li>
+      <li>Em <b>Conexões</b> você liga as IAs (Gemini grátis, Ollama ou assinaturas).</li>
+      <li>Em <b>Configurações</b> ficam o nome, a acessibilidade e o modo PC fraco.</li></ul>
+      <p class="sub">Encontrou um problema? Copie o diagnóstico e mande junto com a descrição do que aconteceu. Ele leva a versão, o estado das IAs e o fim do log, <b>nunca</b> as suas chaves.</p>`,
+    foot: '<button type="button" data-diag>Copiar diagnóstico</button><button class="primary">Fechar</button>',
+    onOpen: (form) => $('[data-diag]', form).addEventListener('click', async () => {
+      try {
+        const r = await fetch('/api/diagnostico', { headers: { 'X-Keita': '1' } });
+        await navigator.clipboard.writeText(await r.text());
+        toast('Diagnóstico copiado. Cole na sua mensagem de ajuda.');
+      } catch (err) { toast(`Não consegui copiar: ${err.message}`, 'erro'); }
+    }),
+  });
 }
 
 function settingsModal() {

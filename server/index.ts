@@ -6,6 +6,7 @@ import path from 'node:path';
 import fs from 'node:fs';
 import { spawn } from 'node:child_process';
 import { applyTemplate } from './team/templates.ts';
+import { appVersion, diagnostics } from './core/diagnostics.ts';
 import { defaultStructure, state, changed, bus, publicState, id, findAgent, findDept, findRoom, RANKS } from './core/store.ts';
 import { chat, createTask, runTask, listDeliverables, readDeliverable, beginMeeting, closeMeeting, speakInMeeting, refreshRadar, radarInfo, runRoutine, routinesInfo, startRoutines } from './team/agents.ts';
 import { agentChanges, revertChange, codeWriters } from './code/writer.ts';
@@ -105,6 +106,13 @@ api.post('/onboarding', wrap((req, res) => {
   changed();
   res.json({ ok: true });
 }));
+
+// Ajuda: versão e diagnóstico (sem chaves)
+api.get('/versao', (req, res) => res.json({ versao: appVersion() }));
+api.get('/diagnostico', (req, res) => res.type('text/plain').send(diagnostics(
+  brainStatus().map((b) => ({ ia: b.nome, estado: b.estado, ultimoErro: b.ultimoErro })),
+  { ollama: providers.ollama?.online ?? false, gemini: providers.gemini?.configured ?? false, funcionarios: state.agents.length, tarefas: state.tasks.length },
+)));
 
 // Configurações
 api.patch('/settings', wrap((req, res) => {

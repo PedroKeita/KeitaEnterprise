@@ -38,6 +38,25 @@ function isServerUp() {
   });
 }
 
+// Atualização automática pelas Releases do GitHub: baixa em segundo plano e pergunta se reinicia agora.
+function checkUpdates() {
+  let autoUpdater;
+  try { ({ autoUpdater } = require('electron-updater')); } catch { return; }
+  autoUpdater.autoInstallOnAppQuit = true;
+  autoUpdater.on('error', (e) => console.error('[atualização]', e?.message ?? e));
+  autoUpdater.on('update-downloaded', async (info) => {
+    const { dialog } = require('electron');
+    const r = await dialog.showMessageBox({
+      type: 'info', buttons: ['Reiniciar agora', 'Depois'], defaultId: 0, cancelId: 1,
+      title: 'Atualização pronta', message: `A versão ${info.version} foi baixada.`,
+      detail: 'Reinicie para usar a versão nova. Se escolher "Depois", ela é instalada quando você sair do app.',
+    });
+    if (r.response === 0) { saindo = true; autoUpdater.quitAndInstall(); }
+  });
+  autoUpdater.checkForUpdates().catch(() => {});
+  setInterval(() => autoUpdater.checkForUpdates().catch(() => {}), 6 * 3600 * 1000);
+}
+
 let serverProc = null;
 function startPackagedServer() {
   if (serverProc) return;
@@ -45,7 +64,7 @@ function startPackagedServer() {
   const log = fs.createWriteStream(path.join(LOG_DIR, 'servidor.log'), { flags: 'a' });
   serverProc = utilityProcess.fork(path.join(RESOURCES, 'server', 'server.mjs'), ['--prod'], {
     stdio: 'pipe', serviceName: 'Keita Enterprise (servidor)',
-    env: { ...process.env, KEITA_DATA_DIR: DATA_DIR, KEITA_APP_DIR: RESOURCES, PORT: String(PORT) },
+    env: { ...process.env, KEITA_DATA_DIR: DATA_DIR, KEITA_APP_DIR: RESOURCES, KEITA_VERSION: app.getVersion(), PORT: String(PORT) },
   });
   serverProc.stdout?.pipe(log);
   serverProc.stderr?.pipe(log);
@@ -161,6 +180,7 @@ if (!app.requestSingleInstanceLock()) {
     createTray();
     if (!(await isServerUp())) startServer();
     if (await waitForServer()) win.loadURL(URL);
+    if (PACKAGED) checkUpdates();
     else win.webContents.executeJavaScript(`document.getElementById('m').textContent=${JSON.stringify(`Não consegui ligar o servidor. Veja o arquivo ${path.join(LOG_DIR, 'servidor.log')}`)}`);
     // vigia: se o servidor cair (ex.: reinício que falhou), liga de novo sozinho
     let failures = 0;

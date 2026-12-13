@@ -25,10 +25,10 @@ Objetivo: qualquer pessoa baixa um `.exe` na página de **Releases** do GitHub, 
 - [x] Modo de edição de código pelos agentes desligado por padrão, com aviso claro ao ligar.
 
 ## Fase 4 — Releases e atualização
-- [ ] GitHub Actions: ao criar uma tag `v*`, gerar o `.exe` no Windows e anexar à página de **Releases** automaticamente.
-- [ ] `electron-updater` lendo as Releases: o app avisa que há versão nova e atualiza com um clique.
-- [ ] Versão do app visível em Ajuda + botão "Copiar diagnóstico" (versão, estado das conexões, fim do log; nunca chaves).
-- [ ] Notas de versão em português em cada Release.
+- [x] GitHub Actions: ao criar uma tag `v*`, gerar o `.exe` no Windows e anexar à página de **Releases** automaticamente.
+- [x] `electron-updater` lendo as Releases: o app avisa que há versão nova e atualiza com um clique.
+- [x] Versão do app visível em Ajuda + botão "Copiar diagnóstico" (versão, estado das conexões, fim do log; nunca chaves).
+- [x] Notas de versão em português em cada Release.
 - [ ] Opcional: certificado de assinatura de código (sem ele o Windows mostra "editor desconhecido": *Mais informações → Executar assim mesmo*).
 
 ## Antes de deixar o repositório público

@@ -12,7 +12,8 @@
     "test": "tsc -p . && node --test --test-force-exit \"src/**/*.test.ts\" \"server/**/*.test.ts\" \"server/**/**/*.test.ts\"",
     "typecheck": "tsc -p .",
     "build:server": "node scripts/build-server.mjs",
-    "dist": "vite build && node scripts/build-server.mjs && electron-builder --win --publish never"
+    "dist": "vite build && node scripts/build-server.mjs && electron-builder --win --publish never",
+    "release": "vite build && node scripts/build-server.mjs && electron-builder --win --publish always"
   },
   "engines": {
     "node": ">=20.12"
@@ -33,7 +34,9 @@
     "typescript": "^7.0.2",
     "vite": "^8.4.1"
   },
-  "dependencies": {},
+  "dependencies": {
+    "electron-updater": "^6.8.11"
+  },
   "productName": "Keita Enterprise",
   "build": {
     "appId": "com.keita.enterprise",
@@ -93,6 +96,16 @@
       "include": "electron/installer.nsh",
       "deleteAppDataOnUninstall": false,
       "artifactName": "Keita-Enterprise-Setup-${version}.${ext}"
-    }
-  }
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "PedroKeita",
+        "repo": "KeitaEnterprise",
+        "releaseType": "release"
+      }
+    ]
+  },
+  "author": "PedroKeita",
+  "repository": "github:PedroKeita/KeitaEnterprise"
 }
