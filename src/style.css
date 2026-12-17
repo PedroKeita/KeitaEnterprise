@@ -411,3 +411,8 @@ body.modo-painel #floors, body.modo-painel .hint, body.modo-painel #crosshair { 
 .pa-linha { font-size: 13px; }
 .pa-rot { display: inline-block; min-width: 48px; font-size: 11px; text-transform: uppercase; color: var(--muted); }
 html.alto-contraste .painel { background: #fff; }
+
+/* caixas de marcar e seletor de cor não seguem a largura total dos campos de texto */
+input[type="checkbox"], input[type="radio"] { width: auto; flex: none; margin: 0; padding: 0; accent-color: var(--accent); }
+label.check { justify-content: flex-start; text-align: left; cursor: pointer; }
+input[type="color"] { width: 64px; height: 36px; padding: 3px; cursor: pointer; }
