@@ -47,7 +47,7 @@
 |---|---|---|
 | **免费，在线** | Gemini（Google）：在 [aistudio.google.com](https://aistudio.google.com/apikey) 创建密钥并粘贴到连接页面 | 免费，有每日限额 |
 | **免费，在你的电脑上** | Ollama 或 LM Studio | 免费，但需要较好的显卡 |
-| **API 密钥** | OpenAI、OpenRouter、Groq、DeepSeek、Mistral | 按用量付费，由服务商收取 |
+| **API 密钥** | OpenAI、OpenRouter、Groq、DeepSeek、Mistral、xAI（Grok）、Cerebras、Together AI、Fireworks AI、NVIDIA NIM、Moonshot（Kimi）、Qwen | 按用量付费，由服务商收取 |
 | **订阅** | Claude、GitHub Copilot、Antigravity | 使用你已付费的订阅；在应用内置的终端中登录 |
 
 - 每个密钥在**保存前都会测试**，并且**只保存在你的电脑上**。

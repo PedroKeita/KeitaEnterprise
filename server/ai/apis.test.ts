@@ -32,3 +32,12 @@ test('salvarChaveApi recusa IA desconhecida, local e chave malformada antes de q
   await assert.rejects(saveApiKey('lmstudio', 'x'.repeat(30)), /desconhecida/);
   await assert.rejects(saveApiKey('openai', 'com espaço com espaço com espaço'), /inválido/);
 });
+
+test('IAs novas entram na validação de cérebro e recusam nomes estranhos', async () => {
+  const { validModel } = await import('../core/validation.ts');
+  for (const m of ['xai:grok-4', 'cerebras:llama-3.3-70b', 'nvidia:meta/llama-3.1-8b-instruct', 'qwen:qwen-plus', 'moonshot:kimi-k2', 'together:meta-llama/Llama-3-70b', 'fireworks:accounts/fireworks/models/x']) {
+    assert.equal(validModel(m), m);
+  }
+  assert.throws(() => validModel('xai:grok; rm -rf /'));
+  assert.throws(() => validModel('naoexiste:modelo'));
+});

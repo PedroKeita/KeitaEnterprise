@@ -59,7 +59,7 @@ Os agentes precisam de uma IA para pensar. Abra **Conexões** no menu lateral. T
 |---|---|---|
 | **Grátis, na internet** | Gemini (Google): crie a chave em [aistudio.google.com](https://aistudio.google.com/apikey) e cole em Conexões | Grátis com limite diário |
 | **Grátis, no seu PC** | Ollama ou LM Studio | Grátis, mas pede um PC com boa placa de vídeo |
-| **Chave de API** | OpenAI, OpenRouter, Groq, DeepSeek, Mistral | Pago por uso, na conta do provedor |
+| **Chave de API** | OpenAI, OpenRouter, Groq, DeepSeek, Mistral, xAI (Grok), Cerebras, Together AI, Fireworks AI, NVIDIA NIM, Moonshot (Kimi), Qwen | Pago por uso, na conta do provedor |
 | **Assinatura** | Claude, GitHub Copilot, Antigravity | Usa a assinatura que você já paga; o login é feito num terminal dentro do próprio app |
 
 - Cada chave é **testada antes de salvar** e fica guardada **só no seu PC**.

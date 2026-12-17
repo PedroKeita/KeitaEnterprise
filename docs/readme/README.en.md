@@ -47,7 +47,7 @@ Agents need an AI to think. Open **Conexões** (Connections) in the side menu. E
 |---|---|---|
 | **Free, online** | Gemini (Google): create a key at [aistudio.google.com](https://aistudio.google.com/apikey) and paste it in Connections | Free with a daily limit |
 | **Free, on your PC** | Ollama or LM Studio | Free, but needs a PC with a good graphics card |
-| **API key** | OpenAI, OpenRouter, Groq, DeepSeek, Mistral | Pay per use, on the provider's account |
+| **API key** | OpenAI, OpenRouter, Groq, DeepSeek, Mistral, xAI (Grok), Cerebras, Together AI, Fireworks AI, NVIDIA NIM, Moonshot (Kimi), Qwen | Pay per use, on the provider's account |
 | **Subscription** | Claude, GitHub Copilot, Antigravity | Uses the subscription you already pay for; you log in through a terminal built into the app |
 
 - Each key is **tested before it is saved** and is stored **only on your PC**.

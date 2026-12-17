@@ -47,7 +47,7 @@
 |---|---|---|
 | **Бесплатно, онлайн** | Gemini (Google): создайте ключ на [aistudio.google.com](https://aistudio.google.com/apikey) и вставьте его в Подключения | Бесплатно с дневным лимитом |
 | **Бесплатно, на вашем ПК** | Ollama или LM Studio | Бесплатно, но нужен ПК с хорошей видеокартой |
-| **API-ключ** | OpenAI, OpenRouter, Groq, DeepSeek, Mistral | Оплата за использование в аккаунте провайдера |
+| **API-ключ** | OpenAI, OpenRouter, Groq, DeepSeek, Mistral, xAI (Grok), Cerebras, Together AI, Fireworks AI, NVIDIA NIM, Moonshot (Kimi), Qwen | Оплата за использование в аккаунте провайдера |
 | **Подписка** | Claude, GitHub Copilot, Antigravity | Используется подписка, за которую вы уже платите; вход выполняется во встроенном терминале приложения |
 
 - Каждый ключ **проверяется перед сохранением** и хранится **только на вашем ПК**.

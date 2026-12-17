@@ -1,9 +1,12 @@
 // Validações e proteções puras do servidor (testadas em validacao.test.js).
+import { API_IDS } from '../ai/apis.ts';
+
+const BRAIN = new RegExp(`^(simulacao|(ollama|gemini|claude|copilot|agy|${API_IDS.join('|')}):[A-Za-z0-9._:\\-/]+)$`);
 
 /** Cérebro: só 'simulacao' ou provedor:modelo com caracteres simples (o valor vai para a linha de comando). */
 export function validModel(m) {
   const v = String(m ?? '').trim();
-  if (v && !/^(simulacao|(ollama|gemini|claude|copilot|agy|openai|openrouter|groq|deepseek|mistral|lmstudio):[A-Za-z0-9._:\-/]+)$/.test(v)) throw new Error('Cérebro inválido');
+  if (v && !BRAIN.test(v)) throw new Error('Cérebro inválido');
   return v;
 }
 export const seconds = (v) => Math.min(600, Math.max(0, Math.round(Number(v) || 0)));

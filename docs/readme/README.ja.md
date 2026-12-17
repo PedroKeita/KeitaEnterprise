@@ -47,7 +47,7 @@ AIエージェントで動く、あなた専用の3D会社です。生活の各�
 |---|---|---|
 | **無料・オンライン** | Gemini（Google）：[aistudio.google.com](https://aistudio.google.com/apikey) でキーを作成し、接続画面に貼り付け | 1日の上限付きで無料 |
 | **無料・自分のPC** | Ollama または LM Studio | 無料。ただし性能の良いグラフィックカードが必要 |
-| **APIキー** | OpenAI、OpenRouter、Groq、DeepSeek、Mistral | 各サービスでの従量課金 |
+| **APIキー** | OpenAI、OpenRouter、Groq、DeepSeek、Mistral、xAI（Grok）、Cerebras、Together AI、Fireworks AI、NVIDIA NIM、Moonshot（Kimi）、Qwen | 各サービスでの従量課金 |
 | **サブスクリプション** | Claude、GitHub Copilot、Antigravity | 契約中のサブスクリプションを使用。ログインはアプリ内のターミナルで行います |
 
 - キーは**保存前にテスト**され、**あなたのPCにのみ**保存されます。
