@@ -291,3 +291,15 @@ export class Layout {
     ].map((p) => p.add(o));
   }
 }
+
+/** Assinatura do que muda o layout (departamentos, salas, agentes e lotação). Igual = não precisa remontar. */
+export function layoutSignature(state): string {
+  const { maxRows } = roomDepth(state);
+  return JSON.stringify([
+    maxRows,
+    state.departments.map((d) => [d.id, d.name, d.color, d.grupo]),
+    (state.grupos ?? []).map((g) => [g.id, g.nome]),
+    (state.rooms ?? []).map((r) => [r.id, r.name, r.departmentId]),
+    state.agents.map((a) => [a.id, a.name, a.departmentId, a.roomId, a.rank]),
+  ]);
+}

@@ -1,7 +1,8 @@
 // Interface: liga o escritório 3D ao servidor dos agentes
-import { Office, escape } from './scene/office.ts';
+import { createScene } from './scene/factory.ts';
+import { SceneHost } from './app/sceneHost.ts';
 import { Recorder, voiceState } from './voice.ts';
-import { $, COLORS, RANKS, STATUS, api, ago, toast, md } from './ui/util.ts';
+import { $, COLORS, RANKS, STATUS, api, ago, toast, md, escape } from './ui/util.ts';
 import { modal } from './ui/modal.ts';
 import { quotasModal } from './ui/quotas.ts';
 import { connectionsModal } from './ui/connections.ts';
@@ -38,21 +39,23 @@ const dept = (id) => state.departments.find((d) => d.id === id);
 const agent = (id) => state.agents.find((a) => a.id === id);
 const room = (id) => (state.rooms ?? []).find((r) => r.id === id);
 // ---------- 3D ----------
-const office = new Office($('#scene'), {
+let prefs = loadPrefs();
+const scene = new SceneHost((mode) => createScene(mode, $('#scene')), {
   onSelectAgent: (id) => openAgent(id),
   onSelectDept: (id) => deptModal(dept(id)),
   onSelectRoom: (id) => roomModal(room(id)),
   onLayout: (floors) => renderFloors(floors),
-});
-office.onSelectMeeting = () => openMeeting();
-office.onQuality = (tier, fps) => toast(tier === 1 ? `3D estava lento (${fps} FPS): reduzi a nitidez` : `3D ainda lento (${fps} FPS): desliguei as sombras`);
-(window as any).__office = office;
-let prefs = loadPrefs();
-const usePrefs = () => { applyPrefs(prefs); office.setLowPower(prefs.lowPower); office.setReduceMotion(prefs.reduceMotion); };
+  onSelectMeeting: () => openMeeting(),
+  onQuality: (tier, fps) => toast(tier === 1 ? `3D estava lento (${fps} FPS): reduzi a nitidez` : `3D ainda lento (${fps} FPS): desliguei as sombras`),
+  onFloorChange: (current, fp, locked, building) => floorChanged(current, fp, locked, building),
+}, prefs.sceneMode);
+(window as any).__scene = scene;
+Object.defineProperty(window, '__office', { get: () => scene.view }); // auditRoutes() no console
+const usePrefs = () => { applyPrefs(prefs); scene.setLowPower(prefs.lowPower); scene.setReduceMotion(prefs.reduceMotion); };
 usePrefs();
 let buildingPanel; // prédio aberto no painel (para redesenhar só quando muda)
-office.onFloorChange = (current, fp, locked, building = null) => {
-  if (building !== buildingPanel) return renderFloors(office.floors ?? []);
+function floorChanged(current, fp, locked, building = null) {
+  if (building !== buildingPanel) return renderFloors(scene.floors ?? []);
   document.querySelectorAll<HTMLElement>('#floors [data-floor]').forEach((b) => b.classList.toggle('on', b.dataset.floor === String(current)));
   document.querySelectorAll<HTMLElement>('#floors [data-building]').forEach((b) => b.classList.toggle('on', !current && b.dataset.building === building));
   $('#floors [data-campus]')?.classList.toggle('on', !current && !building && !fp);
@@ -64,29 +67,29 @@ office.onFloorChange = (current, fp, locked, building = null) => {
     ? (locked ? 'WASD anda · Shift corre · E sobe / Q desce de andar · P volta ao pátio · mire e clique num funcionário · Esc solta o mouse'
       : 'Clique na cena para andar em 1ª pessoa')
     : 'Arraste para girar · botão direito move · roda dá zoom · escolha um prédio e um andar para ver por dentro';
-};
+}
 
 // painel do campus: prédios e, no prédio aberto, um botão por andar
 function renderFloors(floors) {
   const el = $('#floors');
-  const cur = office.currentBuilding ?? null;
+  const cur = scene.currentBuilding ?? null;
   buildingPanel = cur;
-  const towers = office.buildings ?? [];
+  const towers = scene.buildings ?? [];
   el.innerHTML = `<div class="ftitle">Campus</div>
     <button data-campus>Campus todo</button>
     ${towers.map((b) => `<button data-building="${escape(b.id)}" class="bld">${escape(b.name)}</button>
       ${b.id === cur ? floors.filter((f) => f.b === b.id).sort((x, y) => y.level - x.level)
         .map((f) => `<button data-floor="${escape(f.key)}" class="sub"><span class="fn">${f.level === 0 ? 'T' : f.level}</span><span class="sw" style="background:${f.color}"></span>${escape(f.name)}</button>`).join('') : ''}`).join('')}
     <button data-fp>1ª pessoa</button>`;
-  office.onFloorChange?.(office.currentFloor, office.fp.on, office.fp.controls.isLocked, cur);
+  scene.onFloorChange?.(scene.currentFloor, scene.fp.on, scene.fp.controls.isLocked, cur);
 }
 $('#floors').addEventListener('click', (e) => {
   const b = (e.target as any).closest('button');
   if (!b) return;
-  if (b.dataset.fp !== undefined) return office.fp.on ? office.exitFirstPerson() : office.enterFirstPerson();
-  if (b.dataset.campus !== undefined) return office.fp.on ? office.exitFirstPerson() : office.focusFloor(null);
-  if (b.dataset.building) return office.fp.on ? office.enterFirstPerson(`${b.dataset.building}:0`) : office.focusBuilding(b.dataset.building);
-  office.focusFloor(b.dataset.floor);
+  if (b.dataset.fp !== undefined) return scene.fp.on ? scene.exitFirstPerson() : scene.enterFirstPerson();
+  if (b.dataset.campus !== undefined) return scene.fp.on ? scene.exitFirstPerson() : scene.focusFloor(null);
+  if (b.dataset.building) return scene.fp.on ? scene.enterFirstPerson(`${b.dataset.building}:0`) : scene.focusBuilding(b.dataset.building);
+  scene.focusFloor(b.dataset.floor);
 });
 
 // ---------- eventos ao vivo ----------
@@ -96,8 +99,8 @@ function connect() {
     offline(false);
     const ev = JSON.parse(m.data);
     if (ev.type === 'state') { state = ev.state; scheduleRender(); }
-    if (ev.type === 'speech') office.speech(ev.agentId, ev.text);
-    if (ev.type === 'visit') office.visit(ev.from, ev.to, ev.text);
+    if (ev.type === 'speech') scene.speech(ev.agentId, ev.text);
+    if (ev.type === 'visit') scene.visit(ev.from, ev.to, ev.text);
     if (ev.type === 'toast') toast(ev.text, ev.kind);
     if (ev.type === 'reuniao') meetingEvent(ev);
   };
@@ -189,7 +192,7 @@ function applyCompanyName() {
 
 function render() {
   applyCompanyName();
-  office.setState(state);
+  scene.setState(state);
   renderQueue();
   const active = state.tasks.filter((t) => ['pendente', 'em_andamento', 'aguardando'].includes(t.status)).length;
   $('#task-count').textContent = active || '';
@@ -236,7 +239,7 @@ document.querySelectorAll('.topbar, .rail').forEach((el) => el.addEventListener(
 
 // ---------- rastreabilidade: onde está cada funcionário ----------
 function whereIs(a) {
-  const f = office.floors?.find((x) => x.deptId === a.departmentId);
+  const f = scene.floors?.find((x) => x.deptId === a.departmentId);
   if (!f) return dept(a.departmentId)?.name ?? '—';
   return `${f.bname} · ${f.level === 0 ? 'Térreo' : `${f.level}º andar`}`;
 }
@@ -300,8 +303,8 @@ async function openAgent(id) {
   if (selectedAgent !== id) { voiceState.parar(); stopMic(true); }
   closeMeetingPanel();
   selectedAgent = id;
-  office.select(id);
-  office.focus(id);
+  scene.select(id);
+  scene.focus(id);
   $('#board').classList.add('hidden');
   if (!chatCache[id]) {
     try { chatCache[id] = await api(`/agents/${id}/chat`); } catch (err) { chatCache[id] = []; toast(`Não consegui carregar a conversa: ${err.message}`, 'erro'); }
@@ -311,9 +314,9 @@ async function openAgent(id) {
 function closeSidebar() {
   voiceState.parar();
   stopMic(true);
-  if (selectedAgent) office.setSpeaking(selectedAgent, false);
+  if (selectedAgent) scene.setSpeaking(selectedAgent, false);
   selectedAgent = null;
-  office.select(null);
+  scene.select(null);
   $('#sidebar').classList.add('hidden');
 }
 
@@ -376,7 +379,7 @@ function renderSidebar(soft = false) {
       ta.value = '';
       sendMessage(a.id, text, false);
     });
-    if (!office.fp.on) ta.focus();
+    if (!scene.fp.on) ta.focus();
   } else {
     sb.innerHTML = head + `
       <div class="panel-body">
@@ -424,9 +427,9 @@ async function sendMessage(id, text, spoken) {
   // lê a resposta em voz alta, com a boca mexendo
   if (reply && selectedAgent === id && voiceState.ligada) {
     voiceState.falar(agent(id), reply, {
-      onStart: () => office.setSpeaking(id, true),
-      onEnd: () => office.setSpeaking(id, false),
-      onWord: () => office.pulseMouth(id),
+      onStart: () => scene.setSpeaking(id, true),
+      onEnd: () => scene.setSpeaking(id, false),
+      onWord: () => scene.pulseMouth(id),
     });
   }
 }
@@ -440,7 +443,7 @@ function micUI(status = '') {
 async function startMic() {
   if (mic.on || mic.busy || (!selectedAgent && !meetingOpen)) return;
   voiceState.parar();
-  if (selectedAgent) office.setSpeaking(selectedAgent, false);
+  if (selectedAgent) scene.setSpeaking(selectedAgent, false);
   mic.rec = new Recorder();
   try {
     await mic.rec.start({ onSilence: () => stopMic() });
@@ -495,10 +498,10 @@ function syncMeeting() {
   if (isActive && !meetingInProgress) {
     meetingInProgress = true;
     const ids = [...state.agents].sort((a, b) => (RANK_ORDER[a.rank] ?? 3) - (RANK_ORDER[b.rank] ?? 3)).map((a) => a.id);
-    office.startMeeting(ids);
+    scene.startMeeting(ids);
   } else if (!isActive && meetingInProgress) {
     meetingInProgress = false;
-    office.endMeeting();
+    scene.endMeeting();
     voiceState.parar();
     voiceQueue = Promise.resolve();
   }
@@ -514,7 +517,7 @@ async function openMeeting() {
   closeSidebar();
   $('#board').classList.add('hidden');
   meetingOpen = true;
-  if (!office.fp.on) office.goToMeeting(false);
+  if (!scene.fp.on) scene.goToMeeting(false);
   renderMeeting();
 }
 
@@ -527,18 +530,18 @@ function closeMeetingPanel() {
 }
 
 function meetingEvent(ev) {
-  if (ev.acao === 'pensando') { thinkingId = ev.agentId; office.setThinking(ev.agentId, true); }
-  if (ev.acao === 'pronto') { thinkingId = null; office.setThinking(null, false); }
+  if (ev.acao === 'pensando') { thinkingId = ev.agentId; scene.setThinking(ev.agentId, true); }
+  if (ev.acao === 'pronto') { thinkingId = null; scene.setThinking(null, false); }
   if (ev.acao === 'fala' && ev.msg.from !== 'ceo') {
     thinkingId = null;
-    office.setThinking(null, false);
+    scene.setThinking(null, false);
     const id = ev.msg.from;
-    office.speech(id, ev.msg.text.length > 90 ? ev.msg.text.slice(0, 90) + '…' : ev.msg.text, 8);
+    scene.speech(id, ev.msg.text.length > 90 ? ev.msg.text.slice(0, 90) + '…' : ev.msg.text, 8);
     if (voiceState.ligada) {
       voiceQueue = voiceQueue.then(() => (state.reuniao?.ativa ? voiceState.falar(agent(id) ?? { id, name: '' }, ev.msg.text, {
-        onStart: () => office.setSpeaking(id, true),
-        onEnd: () => office.setSpeaking(id, false),
-        onWord: () => office.pulseMouth(id),
+        onStart: () => scene.setSpeaking(id, true),
+        onEnd: () => scene.setSpeaking(id, false),
+        onWord: () => scene.pulseMouth(id),
       }) : null));
     }
   }
@@ -614,7 +617,7 @@ function renderMeeting(soft = false) {
     ta.value = '';
     speakInMeeting(textArg, false);
   });
-  if (!office.fp.on) ta.focus();
+  if (!scene.fp.on) ta.focus();
 }
 
 $('#meeting').addEventListener('change', (e) => {
@@ -626,8 +629,8 @@ $('#meeting').addEventListener('click', async (e) => {
   if (act === 'mic') return mic.on ? stopMic() : startMic();
   if (act === 'voz') { voiceState.ligada = !voiceState.ligada; (e.target as any).closest('[data-act]').textContent = voiceState.ligada ? 'Voz on' : 'Voz off'; return; }
   if (mt === 'fechar') closeMeetingPanel();
-  if (mt === 'ver') office.goToMeeting(false);
-  if (mt === 'palco') office.goToMeeting(true);
+  if (mt === 'ver') scene.goToMeeting(false);
+  if (mt === 'palco') scene.goToMeeting(true);
   if (mt === 'encerrar') {
     if (!confirm('Encerrar a reunião? Todo mundo volta para a sua mesa (o que foi dito fica guardado como ata).')) return;
     try { await api('/reuniao/encerrar', { method: 'POST' }); } catch (err) { return toast(`Não consegui encerrar: ${err.message}`, 'erro'); }
@@ -643,7 +646,7 @@ $('#sidebar').addEventListener('click', async (e) => {
   if (act === 'mic') return mic.on ? stopMic() : startMic();
   if (act === 'voz') {
     voiceState.ligada = !voiceState.ligada;
-    if (!voiceState.ligada && selectedAgent) office.setSpeaking(selectedAgent, false);
+    if (!voiceState.ligada && selectedAgent) scene.setSpeaking(selectedAgent, false);
     (e.target as any).closest('[data-act]').textContent = voiceState.ligada ? 'Voz ligada' : 'Voz desligada';
     return;
   }
@@ -1002,7 +1005,7 @@ function settingsModal() {
       <p class="sub">IA local (Ollama): ${models.providers.ollama.online ? 'ligada' : 'desligada'} · Gemini: ${models.providers.gemini.configured ? 'configurado' : 'sem chave (GEMINI_API_KEY no .env)'} · Claude Pro: ${models.providers.claude?.available ? 'instalado' : 'não instalado (rode instalar-claude.bat)'} · Copilot: ${models.providers.copilot?.available ? 'instalado' : 'não instalado'} · Gemini (agy): ${models.providers.agy?.available ? 'instalado' : 'não instalado'}</p>`,
     foot: '<button class="primary">Salvar</button>',
     onSubmit: async (f) => {
-      prefs = prefsFromForm(f);
+      prefs = prefsFromForm(f, prefs.sceneMode);
       savePrefs(prefs);
       usePrefs();
       const { fontScale, contrast, reduceMotion, lowPower, ...rest } = Object.fromEntries(f);

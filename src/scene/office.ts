@@ -4,8 +4,9 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
 import { PointerLockControls } from 'three/addons/controls/PointerLockControls.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { Layout, GAP, FH, cellKey, roomDepth } from '../app/layout.ts';
-import { assignSeats, planMeeting, planMeetingEnd, planVisit, planCoffee, type Step } from '../app/director.ts';
+import { Layout, GAP, FH, cellKey } from '../app/layout.ts';
+import type { SceneView, AgentPlan } from '../app/views.ts';
+import { planMeeting, planMeetingEnd, planVisit, planCoffee, type Step } from '../app/director.ts';
 
 const MARGIN = 1; // espessura da fachada em volta das salas
 const RANK_ICON = { diretora: '👑', chefe: '⭐', braco: '🤝', agente: '' };
@@ -100,7 +101,7 @@ function label(html, cls) {
   return new CSS2DObject(el);
 }
 
-export class Office {
+export class Office implements SceneView {
   // campos (declarados para o TypeScript; os valores são criados no construtor e nos métodos)
   declare screens: Map<string, any>;
   // desempenho (taxa ociosa e qualidade automática)
@@ -114,8 +115,10 @@ export class Office {
   declare onSelectMeeting?: () => void;
   declare onFloorChange?: (floor: number, firstPersonView: boolean, stuck: boolean, tower: string) => void;
   declare C: number;
+  declare desks: THREE.Group[];
+  declare disposed: boolean;
+  declare onResize: () => void;
   declare layout: Layout;
-  declare D: number;
   declare activeCam: any;
   declare actors: Map<any, any>;
   declare buildings: any;
@@ -149,7 +152,6 @@ export class Office {
   declare renderer: THREE.WebGLRenderer;
   declare scene: THREE.Scene;
   declare selected: any;
-  declare signature: string;
   declare size: any;
   declare span: number;
   declare state: any;
@@ -158,16 +160,10 @@ export class Office {
   declare towerSpan: number;
   declare world: THREE.Group;
 
-  constructor(container, { onSelectAgent, onSelectDept, onSelectRoom, onLayout }) {
-    this.onLayout = onLayout;
-    this.onSelectAgent = onSelectAgent;
-    this.onSelectDept = onSelectDept;
-    this.onSelectRoom = onSelectRoom;
+  constructor(container) {
     this.actors = new Map();
     this.cells = new Map(); // chave da sala -> { key, x, z, name, color, deptId, roomId }
-    this.signature = '';
     this.selected = null;
-    this.D = 7;
 
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color('#dbeafe');
@@ -239,7 +235,8 @@ export class Office {
       if (!this.fp.on) dom.style.cursor = this.hit(e) ? 'pointer' : '';
     });
 
-    addEventListener('resize', () => this.resize());
+    this.onResize = () => this.resize();
+    addEventListener('resize', this.onResize);
     this.resize();
     this.timer = new THREE.Timer();
     this.timer.connect(document);
@@ -336,22 +333,8 @@ export class Office {
     };
   }
   // ---------- construção do cenário ----------
-  setState(state) {
-    this.state = state;
-    const { maxRows, D } = roomDepth(state);
-    const sig = JSON.stringify([
-      maxRows,
-      state.departments.map((d) => [d.id, d.name, d.color, d.grupo]),
-      (state.grupos ?? []).map((g) => [g.id, g.nome]),
-      (state.rooms ?? []).map((r) => [r.id, r.name, r.departmentId]),
-      state.agents.map((a) => [a.id, a.name, a.departmentId, a.roomId, a.rank]),
-    ]);
-    if (sig !== this.signature) {
-      this.signature = sig;
-      this.D = D;
-      this.rebuild(state);
-      this.renderer.shadowMap.needsUpdate = true;
-    }
+  /** Estado visível de cada agente (anel, etiqueta e tela da mesa). */
+  update(state) {
     for (const a of state.agents) {
       const actor = this.actors.get(a.id);
       if (!actor) continue;
@@ -359,18 +342,18 @@ export class Office {
       actor.ring.material.color.set(STATUS_COLOR[a.status] ?? '#9ca3af');
       actor.labelEl.querySelector('.dot').style.background = STATUS_COLOR[a.status] ?? '#9ca3af';
       actor.labelEl.querySelector('.st').textContent = a.status === 'livre' ? '' : a.status;
-      actor.screen.material.emissiveIntensity = a.status === 'trabalhando' ? 1.4 : 0.35;
+      if (actor.screen) actor.screen.material.emissiveIntensity = a.status === 'trabalhando' ? 1.4 : 0.35;
     }
   }
 
-  rebuild(state) {
+  /** Monta o cenário (prédios, salas, decoração e câmera) a partir do layout do diretor. */
+  load(layout: Layout, state) {
     for (const child of [...this.world.children]) {
       child.traverse((o: any) => { if (o.isCSS2DObject) o.element.remove(); });
       this.world.remove(child);
     }
     this.colliders = [];
     this.walkways = [];
-    const layout = Layout.build(state, this.D);
     this.layout = layout;
     this.C = layout.C;
     this.cells = layout.cells;
@@ -408,37 +391,6 @@ export class Office {
     if (this.fp.on) this.setFpY(this.floorY ?? 0);
     else this.setCut(this.currentFloor, this.currentBuilding);
 
-    // funcionários
-    const alive = new Set(state.agents.map((a) => a.id));
-    for (const [id, actor] of this.actors) {
-      if (!alive.has(id)) {
-        actor.group.traverse((o) => { if (o.isCSS2DObject) o.element.remove(); });
-        this.scene.remove(actor.group);
-        this.actors.delete(id);
-      }
-    }
-    const byAgent = new Map(state.agents.map((a) => [a.id, a]));
-    for (const seat of assignSeats(state, layout)) {
-      const a: any = byAgent.get(seat.id), cell = this.cells.get(seat.cellKey), k = seat.index;
-      this.buildDesk(cell, k, cell.color, a.id);
-      let actor = this.actors.get(a.id);
-      const home = toV(seat.home);
-      if (!actor) {
-        actor = this.buildAgent(a, cell.color);
-        actor.group.position.copy(home);
-        this.actors.set(a.id, actor);
-      } else if (actor.deptId !== a.departmentId) {
-        actor.shirt.material.color.set(cell.color);
-      }
-      actor.deptId = a.departmentId;
-      if (actor.home && actor.home.distanceTo(home) > 0.05 && !actor.visiting && !actor.meeting) actor.queue = [{ walk: this.route(actor.group.position, home) }];
-      actor.home = home;
-      actor.screen = this.screens.get(a.id);
-      actor.nameEl.textContent = a.name;
-      actor.rankEl.textContent = RANK_ICON[a.rank] ?? '';
-      if (!actor.meeting && !actor.queue.length && actor.group.position.distanceTo(home) > 0.05) actor.queue.push({ walk: this.route(actor.group.position, home) });
-    }
-
     // câmera e sombras no campus todo
     const bbox = campus.bbox;
     const W = bbox.x1 - bbox.x0, Dz = bbox.z1 - bbox.z0;
@@ -460,6 +412,57 @@ export class Office {
     Object.assign(this.sun.shadow.camera, { left: -s, right: s, top: s, bottom: -s, near: 1, far: 400 });
     this.sun.shadow.camera.updateProjectionMatrix();
     this.ground.scale.setScalar(Math.max(1, (Math.max(W, Dz) / 2 + 60) / 140));
+    this.renderer.shadowMap.needsUpdate = true;
+  }
+
+  /** Recebe as cadeiras do diretor: cria mesas e bonecos, tira quem saiu e manda andar quem mudou de lugar. */
+  direct(plans: AgentPlan[]) {
+    for (const d of this.desks ?? []) this.world.remove(d);
+    this.desks = [];
+    this.screens = new Map();
+    const alive = new Set(plans.map((p) => p.agent.id));
+    for (const [id, actor] of this.actors) {
+      if (!alive.has(id)) {
+        actor.group.traverse((o) => { if (o.isCSS2DObject) o.element.remove(); });
+        this.scene.remove(actor.group);
+        this.actors.delete(id);
+      }
+    }
+    for (const { agent: a, seat } of plans) {
+      const cell = this.cells.get(seat.cellKey), k = seat.index;
+      this.buildDesk(cell, k, cell.color, a.id);
+      let actor = this.actors.get(a.id);
+      const home = toV(seat.home);
+      if (!actor) {
+        actor = this.buildAgent(a, cell.color);
+        actor.group.position.copy(home);
+        this.actors.set(a.id, actor);
+      } else if (actor.deptId !== a.departmentId) {
+        actor.shirt.material.color.set(cell.color);
+      }
+      actor.deptId = a.departmentId;
+      if (actor.home && actor.home.distanceTo(home) > 0.05 && !actor.visiting && !actor.meeting) actor.queue = [{ walk: this.route(actor.group.position, home) }];
+      actor.home = home;
+      actor.screen = this.screens.get(a.id);
+      actor.nameEl.textContent = a.name;
+      actor.rankEl.textContent = RANK_ICON[a.rank] ?? '';
+      if (!actor.meeting && !actor.queue.length && actor.group.position.distanceTo(home) > 0.05) actor.queue.push({ walk: this.route(actor.group.position, home) });
+    }
+    this.applyVisibility();
+    this.renderer.shadowMap.needsUpdate = true;
+  }
+
+  /** Para a animação e solta a tela (troca de modo). */
+  dispose() {
+    this.disposed = true;
+    this.renderer.setAnimationLoop(null);
+    if (this.fp.on) this.exitFirstPerson();
+    for (const a of this.actors.values()) a.group.traverse((o) => { if (o.isCSS2DObject) o.element.remove(); });
+    this.world.traverse((o: any) => { if (o.isCSS2DObject) o.element.remove(); });
+    this.renderer.dispose();
+    this.renderer.domElement.remove();
+    this.labels.domElement.remove();
+    removeEventListener('resize', this.onResize);
   }
 
   // ---------- peças do cenário ----------
@@ -1092,7 +1095,6 @@ export class Office {
   }
 
   buildDesk(cell, k, color, agentId) {
-    this.screens ??= new Map();
     const p = this.deskPos(cell, k);
     const g = new THREE.Group();
     g.position.copy(p);
@@ -1107,7 +1109,9 @@ export class Office {
     g.add(box(0.15, 0.04, 0.2, '#e5e7eb', 0.55, 0.85, 0.15));
     // cadeira
     g.add(box(0.7, 0.1, 0.7, '#334155', 0, 0.5, 1.15), box(0.7, 0.8, 0.1, '#334155', 0, 0.95, 1.5), box(0.1, 0.45, 0.1, '#111827', 0, 0.25, 1.15));
+    g.userData.buildingId = this.buildingOf(g.position)?.id ?? null;
     this.world.add(g);
+    this.desks?.push(g);
     this.screens.set(agentId, screen);
   }
 
