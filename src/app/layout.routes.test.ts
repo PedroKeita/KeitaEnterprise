@@ -1,18 +1,17 @@
 // Rotas dentro de um edifício (etapa 3 do campus). Rodar com: node --test
-// Compara o roteamento de office.js com uma cópia fiel da versão da torre (antes do campus),
+// Compara o roteamento de layout.ts com uma cópia fiel da versão da torre (antes do campus),
 // para garantir que a origem por edifício não mudou nenhum trajeto dentro de um prédio na origem.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import * as THREE from 'three';
-import { Office } from './office.ts';
+import { Layout, vec } from './layout.ts';
 
 const GAP = 3;
 const FH = 6;
-const V = (x, y, z) => new THREE.Vector3(x, y, z);
+const V = vec;
 
-/** Office sem tela (Object.create, sem construtor): só células e módulo, o bastante para as rotas. */
+/** Layout montado à mão: só células e módulo, o bastante para as rotas. */
 function fakeOffice({ C = 8.6, salasPorAndar: roomsPerFloor }) {
-  const o = Object.create(Office.prototype);
+  const o = new Layout();
   o.C = C;
   o.cells = new Map();
   const P = C + GAP;
@@ -24,7 +23,7 @@ function fakeOffice({ C = 8.6, salasPorAndar: roomsPerFloor }) {
       const [col, row] = slots[k];
       rows = Math.max(rows, row + 1);
       const key = `a${floor}s${k}`;
-      o.cells.set(key, { key, col, row, x: col * P, y, z: row * P, side: Office.sideOf(col, row) });
+      o.cells.set(key, { key, col, row, x: col * P, y, z: row * P, side: Layout.sideOf(col, row) });
     }
   });
   o.grid = { cols: 3, rows, floors: roomsPerFloor.length };
