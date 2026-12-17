@@ -9,6 +9,7 @@ import { connectionsModal } from './ui/connections.ts';
 import { onboardingModal } from './ui/onboarding.ts';
 import { loadPrefs, savePrefs, applyPrefs, prefsFields, prefsFromForm } from './ui/prefs.ts';
 import { SHORTCUTS, matchShortcut, isTyping, shortcutsTable } from './ui/shortcuts.ts';
+import { avatarModal } from './ui/avatar.ts';
 import { timelineHtml } from './ui/timeline.ts';
 
 /** Estado público que o servidor manda (GET /api/state e eventos SSE). */
@@ -73,7 +74,7 @@ document.querySelector('.modos').addEventListener('click', (e) => {
 showMode();
 if (webglFailed) setTimeout(() => toast('Este computador não abriu o 3D. Mostrando o Painel.', 'erro'), 500);
 Object.defineProperty(window, '__office', { get: () => scene.view }); // auditRoutes() no console
-const usePrefs = () => { applyPrefs(prefs); scene.setLowPower(prefs.lowPower); scene.setReduceMotion(prefs.reduceMotion); };
+const usePrefs = () => { applyPrefs(prefs); scene.setLowPower(prefs.lowPower); scene.setReduceMotion(prefs.reduceMotion); (scene.view as any).setLook?.(prefs); };
 usePrefs();
 let buildingPanel; // prédio aberto no painel (para redesenhar só quando muda)
 function floorChanged(current, fp, locked, building = null) {
@@ -103,12 +104,16 @@ function renderFloors(floors) {
     ${towers.map((b) => `<button data-building="${escape(b.id)}" class="bld">${escape(b.name)}</button>
       ${b.id === cur ? floors.filter((f) => f.b === b.id).sort((x, y) => y.level - x.level)
         .map((f) => `<button data-floor="${escape(f.key)}" class="sub"><span class="fn">${f.level === 0 ? 'T' : f.level}</span><span class="sw" style="background:${f.color}"></span>${escape(f.name)}</button>`).join('') : ''}`).join('')}
-    <button data-fp>1ª pessoa</button>`;
+    <button data-fp>1ª pessoa</button>
+    <button data-play aria-pressed="${!!(scene.view as any).playing}">${(scene.view as any).playing ? 'Parar de jogar' : 'Jogar'}</button>
+    <button data-avatar>Meu personagem</button>`;
   scene.onFloorChange?.(scene.currentFloor, scene.fp.on, scene.fp.controls.isLocked, cur);
 }
 $('#floors').addEventListener('click', (e) => {
   const b = (e.target as any).closest('button');
   if (!b) return;
+  if (b.dataset.play !== undefined) { (scene.view as any).togglePlay?.(); return renderFloors(scene.floors ?? []); }
+  if (b.dataset.avatar !== undefined) return avatarModal(prefs, (avatar) => { prefs = { ...prefs, avatar }; savePrefs(prefs); usePrefs(); });
   if (b.dataset.fp !== undefined) return scene.fp.on ? scene.exitFirstPerson() : scene.enterFirstPerson();
   if (b.dataset.campus !== undefined) return scene.fp.on ? scene.exitFirstPerson() : scene.focusFloor(null);
   if (b.dataset.building) return scene.fp.on ? scene.enterFirstPerson(`${b.dataset.building}:0`) : scene.focusBuilding(b.dataset.building);
@@ -1093,7 +1098,7 @@ function settingsModal() {
       <p class="sub">IA local (Ollama): ${models.providers.ollama.online ? 'ligada' : 'desligada'} · Gemini: ${models.providers.gemini.configured ? 'configurado' : 'sem chave (GEMINI_API_KEY no .env)'} · Claude Pro: ${models.providers.claude?.available ? 'instalado' : 'não conectado (veja Conexões)'} · Copilot: ${models.providers.copilot?.available ? 'instalado' : 'não instalado'} · Gemini (agy): ${models.providers.agy?.available ? 'instalado' : 'não instalado'}</p>`,
     foot: '<button class="primary">Salvar</button>',
     onSubmit: async (f) => {
-      prefs = prefsFromForm(f, prefs.sceneMode);
+      prefs = prefsFromForm(f, prefs);
       savePrefs(prefs);
       usePrefs();
       const { fontScale, contrast, reduceMotion, lowPower, ...rest } = Object.fromEntries(f);

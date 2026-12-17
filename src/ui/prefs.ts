@@ -1,19 +1,39 @@
 import type { SceneMode } from '../app/views.ts';
+import { HAIR_STYLES, type HairStyle } from '../pixel/sprites.ts';
 
 // Preferências de acessibilidade e desempenho (ficam neste computador, não no servidor).
-export interface Prefs { fontScale: number; contrast: boolean; reduceMotion: boolean; lowPower: boolean; sceneMode: SceneMode; singleKeys: boolean }
+export interface Prefs { fontScale: number; contrast: boolean; reduceMotion: boolean; lowPower: boolean; sceneMode: SceneMode; singleKeys: boolean; pixelSize: 16 | 32; avatar: Avatar }
+
+/** Seu personagem no modo jogável do 2D. */
+export interface Avatar { name: string; skin: string; hair: HairStyle; hairColor: string; shirt: string; pants: string }
+export const DEFAULT_AVATAR: Avatar = { name: '', skin: '#e8b48f', hair: 'curto', hairColor: '#2b1d16', shirt: '#6366f1', pants: '#334155' };
+const COLOR = /^#[0-9a-f]{6}$/i;
+
+/** Só aceita o que o editor de personagem produz (o localStorage pode estar velho ou mexido). */
+export function cleanAvatar(a: any): Avatar {
+  const d = DEFAULT_AVATAR;
+  const color = (v, def) => (typeof v === 'string' && COLOR.test(v) ? v : def);
+  return {
+    name: typeof a?.name === 'string' ? a.name.trim().slice(0, 24) : '',
+    skin: color(a?.skin, d.skin),
+    hair: HAIR_STYLES.includes(a?.hair) ? a.hair : d.hair,
+    hairColor: color(a?.hairColor, d.hairColor),
+    shirt: color(a?.shirt, d.shirt),
+    pants: color(a?.pants, d.pants),
+  };
+}
 
 const KEY = 'keita-prefs';
 const FONT_SCALES = [1, 1.15, 1.3];
 
 export function loadPrefs(): Prefs {
   const sysMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const base: Prefs = { fontScale: 1, contrast: false, reduceMotion: sysMotion, lowPower: false, sceneMode: '3d', singleKeys: true };
+  const base: Prefs = { fontScale: 1, contrast: false, reduceMotion: sysMotion, lowPower: false, sceneMode: '3d', singleKeys: true, pixelSize: 16, avatar: DEFAULT_AVATAR };
   try {
     const saved = JSON.parse(localStorage.getItem(KEY) ?? '{}');
     const merged = { ...base, ...saved };
     const sceneMode = ['3d', '2d', 'painel'].includes(merged.sceneMode) ? merged.sceneMode : '3d';
-    return { ...merged, sceneMode, fontScale: FONT_SCALES.includes(merged.fontScale) ? merged.fontScale : 1 };
+    return { ...merged, sceneMode, pixelSize: merged.pixelSize === 32 ? 32 : 16, avatar: cleanAvatar(merged.avatar), fontScale: FONT_SCALES.includes(merged.fontScale) ? merged.fontScale : 1 };
   } catch { return base; }
 }
 
@@ -35,10 +55,13 @@ export const prefsFields = (p: Prefs) => `
   <label class="check"><input type="checkbox" name="contrast" ${p.contrast ? 'checked' : ''}> Alto contraste</label>
   <label class="check"><input type="checkbox" name="reduceMotion" ${p.reduceMotion ? 'checked' : ''}> Menos movimento (câmera e animações)</label>
   <label class="check"><input type="checkbox" name="lowPower" ${p.lowPower ? 'checked' : ''}> Modo PC fraco (3D mais leve: sem sombras e menos nitidez)</label>
-  <label class="check"><input type="checkbox" name="singleKeys" ${p.singleKeys ? 'checked' : ''}> Atalhos de uma tecla só (como <kbd>?</kbd>). Desligue se usa ditado ou leitor de tela</label>`;
+  <label class="check"><input type="checkbox" name="singleKeys" ${p.singleKeys ? 'checked' : ''}> Atalhos de uma tecla só (como <kbd>?</kbd>). Desligue se usa ditado ou leitor de tela</label>
+  <label class="f" for="pref-pixel">Personagens do 2D</label>
+  <select id="pref-pixel" name="pixelSize"><option value="16" ${p.pixelSize === 16 ? 'selected' : ''}>16×16 (clássico)</option><option value="32" ${p.pixelSize === 32 ? 'selected' : ''}>32×32 (mais detalhe)</option></select>`;
 
-export const prefsFromForm = (f: FormData, sceneMode: SceneMode): Prefs => ({
-  sceneMode,
+export const prefsFromForm = (f: FormData, prev: Prefs): Prefs => ({
+  ...prev,
+  pixelSize: f.get('pixelSize') === '32' ? 32 : 16,
   fontScale: Number(f.get('fontScale')) || 1,
   contrast: f.get('contrast') === 'on',
   reduceMotion: f.get('reduceMotion') === 'on',

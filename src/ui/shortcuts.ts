@@ -35,6 +35,7 @@ export const SHORTCUTS: Shortcut[] = [
   { id: 'mic', keys: 'Ctrl + M', aria: 'Control+M', label: 'Ligar ou desligar o microfone na conversa', key: 'm', ctrl: true, info: true },
   { id: 'enviar', keys: 'Enter', aria: 'Enter', label: 'Enviar mensagem (Shift + Enter quebra a linha)', key: 'enter', info: true },
   { id: 'fechar', keys: 'Esc', aria: 'Escape', label: 'Fechar janela ou painel aberto', key: 'escape', info: true },
+  { id: 'jogar', keys: 'W A S D / setas, Shift, E, Q, Esc', aria: '', label: 'No 2D, com "Jogar" ligado: andar, correr, falar com quem está perto (E), subir / descer no elevador (E / Q), sair (Esc)', key: '', info: true },
   { id: 'fp', keys: 'W A S D, Shift, E / Q, P', aria: '', label: 'Na 1ª pessoa: andar, correr, subir / descer de andar, voltar ao pátio', key: '', info: true },
 ];
 

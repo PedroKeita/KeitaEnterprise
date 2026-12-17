@@ -1,11 +1,17 @@
-// Modo 2D (fatia 4.1): um andar visto de cima, desenhado em baixa resolução e ampliado sem suavizar (pixelado).
-// Salas são retângulos e os agentes são bolinhas que seguem os planos do diretor, como no 3D.
+// Modo 2D: um andar visto de cima em pixel art (estilo RPG), desenhado em baixa resolução e ampliado sem suavizar.
+// Os funcionários seguem os planos do diretor, como no 3D. No modo jogável, você anda com o seu próprio personagem.
 import { FH, GAP, type Layout } from '../app/layout.ts';
 import { planMeeting, planMeetingEnd, planVisit, visibleState } from '../app/director.ts';
 import type { AgentPlan, SceneView } from '../app/views.ts';
-import { makeWalker, stepWalker, toQueue, type Walker } from './walkers.ts';
+import { makeWalker, stepWalker, toQueue, dirOf, type Walker, type Dir } from './walkers.ts';
+import { buildSheet, lookFor, sheetRow, type Look } from './sprites.ts';
+import { drawFloor, desk, type Brush } from './tiles.ts';
+import { floorBounds, floorWalls, inputVector, moveWithCollision, PLAYER_SPEED, type Rect } from './player.ts';
+import { loadPrefs, type Avatar } from '../ui/prefs.ts';
 
-const PX = 4; // pixels da imagem pequena por unidade do mundo
+const PX_OF = { 16: 12, 32: 24 }; // pixels por unidade do mundo: o personagem tem 16 ou 32 px de altura
+const TALK_DIST = 1.8;
+const ELEVATOR_DIST = 1.6;
 const STATE_TEXT = { livre: 'livre', trabalhando: 'trabalhando', pensando: 'pensando', falando: 'falando', aguardando: 'esperando colega', reuniao: 'em reunião' };
 const STATE_DOT = { livre: '#64748b', trabalhando: '#22c55e', pensando: '#a78bfa', falando: '#38bdf8', aguardando: '#f59e0b', reuniao: '#6366f1' };
 
@@ -32,6 +38,18 @@ export class PixelScene implements SceneView {
   reduceMotion = false;
   lowPower = false;
   view = { scale: 1, ox: 0, oy: 0, x0: 0, z0: 0 };
+  size: 16 | 32 = 16;
+  avatar: Avatar;
+  sheets = new Map<string, HTMLCanvasElement>();
+  playing = false;
+  player = { x: 0, z: 0, dir: 'up' as Dir, moving: false, step: 0 };
+  keys = new Set<string>();
+  walls: Rect[] = [];
+  solids: Rect[] = [];
+  prompt = '';
+  onKeyDown = (e: KeyboardEvent) => this.key(e, true);
+  onKeyUp = (e: KeyboardEvent) => this.key(e, false);
+  onBlur = () => this.keys.clear();
   raf = 0;
   last = 0;
   listKey = '';
@@ -64,6 +82,12 @@ export class PixelScene implements SceneView {
       const id = (e.target as HTMLElement).closest<HTMLElement>('[data-agent]')?.dataset.agent;
       if (id) this.onSelectAgent?.(id);
     });
+    const prefs = loadPrefs();
+    this.size = prefs.pixelSize;
+    this.avatar = prefs.avatar;
+    addEventListener('keydown', this.onKeyDown);
+    addEventListener('keyup', this.onKeyUp);
+    addEventListener('blur', this.onBlur);
     this.resize();
     const loop = (t: number) => {
       this.raf = requestAnimationFrame(loop);
@@ -78,6 +102,7 @@ export class PixelScene implements SceneView {
   get floors() { return this.layout?.floors ?? []; }
   get buildings() { return this.layout?.buildings ?? []; }
   get floor() { return this.floors.find((f) => f.key === this.currentFloor) ?? null; }
+  get PX() { return PX_OF[this.size]; }
 
   load(layout: Layout, state: any) {
     this.layout = layout;
@@ -128,16 +153,17 @@ export class PixelScene implements SceneView {
     const P = this.layout.P;
     const w = 3 * P - GAP + 4, h = b.rows * P - GAP + 4;
     this.view.x0 = b.ox - 2; this.view.z0 = b.oz - 2;
-    this.small.width = Math.ceil(w * PX); this.small.height = Math.ceil(h * PX);
+    this.small.width = Math.ceil(w * this.PX); this.small.height = Math.ceil(h * this.PX);
     const cw = this.canvas.width, ch = this.canvas.height;
-    const scale = Math.max(1, Math.floor(Math.min(cw / this.small.width, ch / this.small.height)));
+    const fitK = Math.min(cw / this.small.width, ch / this.small.height);
+    const scale = fitK >= 1 ? Math.floor(fitK) : fitK; // escala inteira deixa o pixel nítido
     this.view.scale = scale;
     this.view.ox = Math.floor((cw - this.small.width * scale) / 2);
     this.view.oy = Math.floor((ch - this.small.height * scale) / 2);
   }
   /** Mundo (x, z) para pixel da imagem pequena. */
-  sx(x: number) { return Math.round((x - this.view.x0) * PX); }
-  sy(z: number) { return Math.round((z - this.view.z0) * PX); }
+  sx(x: number) { return Math.round((x - this.view.x0) * this.PX); }
+  sy(z: number) { return Math.round((z - this.view.z0) * this.PX); }
 
   tick(dt: number, t: number) {
     if (!this.layout) return;
@@ -145,63 +171,85 @@ export class PixelScene implements SceneView {
       const agent = this.state?.agents.find((a) => a.id === w.id);
       stepWalker(w, dt, this.layout, agent?.status === 'livre' || !agent?.status);
     }
+    if (this.playing) this.stepPlayer(dt);
     if (t - this.listAt > 1) { this.listAt = t; this.renderList(); } // quem entrou ou saiu do andar
     this.draw(t);
   }
 
   draw(t: number) {
     const s = this.sctx, f = this.floor, L = this.layout;
+    s.imageSmoothingEnabled = false;
     s.fillStyle = '#0b1020';
     s.fillRect(0, 0, this.small.width, this.small.height);
     if (!f || !L) return this.blit();
-    const plan = L.floorPlans.find((p) => p.f.key === f.key);
-    const b = L.bOf(f.b), P = L.P, C = L.C;
-    // piso do corredor
-    s.fillStyle = '#1e2638';
-    s.fillRect(this.sx(b.ox), this.sy(b.oz), Math.round((3 * P - GAP) * PX), Math.round((b.rows * P - GAP) * PX));
-    // núcleo com o elevador
-    s.fillStyle = '#334155';
-    s.fillRect(this.sx(b.ox + P), this.sy(b.oz + P), Math.round(C * PX), Math.round(C * PX));
-    const el = L.elevator(f.y, b);
-    s.fillStyle = '#94a3b8';
-    s.fillRect(this.sx(el.in.x) - 6, this.sy(el.in.z) - 4, 12, 8);
-    const room = (c, fill: string, edge: string) => {
-      s.fillStyle = fill;
-      s.fillRect(this.sx(c.x), this.sy(c.z), Math.round(C * PX), Math.round(C * PX));
-      s.strokeStyle = edge;
-      s.lineWidth = 2;
-      s.strokeRect(this.sx(c.x) + 1, this.sy(c.z) + 1, Math.round(C * PX) - 2, Math.round(C * PX) - 2);
-      const d = L.doorInfo(c); // vão da porta: do corredor até dentro da sala
-      const x1 = Math.min(d.inner.x, d.outer.x), z1 = Math.min(d.inner.z, d.outer.z);
-      const horiz = d.line[0] === 'v';
-      s.fillStyle = '#1e2638';
-      s.fillRect(this.sx(x1) - (horiz ? 0 : 5), this.sy(z1) - (horiz ? 5 : 0), horiz ? Math.round(Math.abs(d.inner.x - d.outer.x) * PX) : 10, horiz ? 10 : Math.round(Math.abs(d.inner.z - d.outer.z) * PX));
-    };
-    for (const e of plan?.empties ?? []) room(e, e.kind === 'reuniao' ? '#1e1b4b' : '#1c2a22', '#475569');
-    for (const c of plan?.cells ?? []) room(c, shade(c.color ?? '#475569', 0.28), c.color ?? '#64748b');
-    // mesas
-    s.fillStyle = '#7c5a3a';
+    const brush: Brush = { s, px: this.PX, sx: (x) => this.sx(x), sy: (z) => this.sy(z) };
+    const here = [...this.walkers.values()].filter((w) => this.floorOf(w.pos)?.key === f.key);
+    const elBusy = [...this.walkers.values()].some((w) => w.moving && Math.abs(w.pos.y - f.y) > 0.2 && this.layout.buildingOf(w.pos)?.id === f.b);
+    drawFloor(brush, L, f.key, t, elBusy);
     for (const p of this.plans) {
       if (this.floorOf(p.seat.home)?.key !== f.key) continue;
-      s.fillRect(this.sx(p.seat.home.x) - 6, this.sy(p.seat.home.z) - 9, 12, 5);
+      desk(brush, p.seat.home.x, p.seat.home.z, this.visible(p.agent.id) === 'trabalhando', t + p.seat.index);
     }
-    // agentes (bolinhas) com sombra e um balanço ao andar
-    for (const w of this.walkers.values()) {
-      if (this.floorOf(w.pos)?.key !== f.key) continue;
-      const bob = w.moving && !this.reduceMotion ? Math.round(Math.sin(t * 12 + w.phase)) : 0;
-      const x = this.sx(w.pos.x), y = this.sy(w.pos.z) + bob;
-      s.fillStyle = 'rgba(0,0,0,.35)';
-      s.fillRect(x - 3, this.sy(w.pos.z) + 3, 7, 2);
-      pixelDisc(s, x, y, 4, w.color);
-      if (this.selected === w.id) { s.strokeStyle = '#fff'; s.lineWidth = 1; s.strokeRect(x - 6.5, y - 6.5, 13, 13); }
-      s.fillStyle = STATE_DOT[this.visible(w.id)];
-      s.fillRect(x + 3, y - 6, 3, 3);
-    }
+    // personagens em ordem de profundidade (quem está mais embaixo fica na frente)
+    const actors: { z: number; draw: () => void }[] = here.map((w) => ({ z: w.pos.z, draw: () => this.drawWalker(w, t) }));
+    if (this.playing) actors.push({ z: this.player.z, draw: () => this.drawSprite(this.sheet('__player', this.avatar), this.player.x, this.player.z, this.player.dir, this.player.moving ? this.player.step : -1, t, 0) });
+    actors.sort((a, b) => a.z - b.z).forEach((a) => a.draw());
     this.blit();
-    this.drawText(plan, t);
+    this.drawText(L.floorPlans.find((p) => p.f.key === f.key), t);
+  }
+
+  sheet(key: string, look: Look) {
+    const k = `${key}|${this.size}|${JSON.stringify(look)}`;
+    let sh = this.sheets.get(k);
+    if (!sh) { sh = buildSheet(look, this.size); this.sheets.set(k, sh); }
+    return sh;
+  }
+
+  /** Um quadro da folha: andando alterna passo A / parado / passo B; parado "respira" de leve. */
+  drawSprite(sheet: HTMLCanvasElement, x: number, z: number, dir: Dir, step: number, t: number, phase: number) {
+    const s = this.sctx, n = this.size;
+    const frame = step < 0 ? 0 : [1, 0, 2, 0][Math.floor(step) % 4];
+    const breathe = step < 0 && !this.reduceMotion && Math.floor(t * 1.2 + phase) % 2 ? 1 : 0;
+    const px = this.sx(x) - n / 2, py = this.sy(z) - n + Math.round(n / 16) + breathe * Math.round(n / 16);
+    s.fillStyle = 'rgba(0,0,0,.3)';
+    s.fillRect(this.sx(x) - n * 0.3, this.sy(z) - n / 16, n * 0.6, n / 8);
+    s.drawImage(sheet, frame * n, sheetRow(dir) * n, n, n, px, py, n, n);
+  }
+
+  drawWalker(w: Walker, t: number) {
+    const agent = this.state?.agents.find((a) => a.id === w.id);
+    const seated = !w.moving && !w.queue.length && w.pos.distanceTo(w.home) < 0.1;
+    const dir: Dir = seated ? 'up' : w.dir;
+    this.drawSprite(this.sheet(w.id, lookFor(w.id, w.color)), w.pos.x, w.pos.z, dir, w.moving ? t * 8 + w.phase : -1, t, w.phase);
+    const s = this.sctx, n = this.size, x = this.sx(w.pos.x), top = this.sy(w.pos.z) - n;
+    // estado: um pontinho colorido acima da cabeça; seleção: seta que pula
+    s.fillStyle = STATE_DOT[this.visible(w.id)];
+    s.fillRect(x + n / 4, top - n / 8, Math.max(2, n / 8), Math.max(2, n / 8));
+    if (this.selected === w.id) {
+      const hop = this.reduceMotion ? 0 : Math.round(Math.abs(Math.sin(t * 4)) * n / 8);
+      s.fillStyle = '#fde047';
+      for (let i = 0; i < 3; i++) s.fillRect(x - 3 + i, top - n / 4 - hop + i, 7 - i * 2, 1);
+    }
+    if (this.thinking === w.id) { // "…" animado
+      s.fillStyle = '#e9d5ff';
+      const k = Math.floor(t * 3) % 4;
+      for (let i = 0; i < Math.min(3, k); i++) s.fillRect(x - 4 + i * 4, top - n / 3, 2, 2);
+    }
+    void agent;
+  }
+
+  /** No modo jogável a câmera segue você com zoom (uns 28 passos de largura); fora dele, mostra o andar inteiro. */
+  camera() {
+    if (!this.playing) return; // fit() já foi feito ao trocar de andar ou de tamanho
+    const cw = this.canvas.width, ch = this.canvas.height;
+    const k = Math.max(1, Math.round(cw / (28 * this.PX)));
+    this.view.scale = k;
+    this.view.ox = Math.round(cw / 2 - this.sx(this.player.x) * k);
+    this.view.oy = Math.round(ch / 2 - this.sy(this.player.z) * k);
   }
 
   blit() {
+    this.camera();
     const c = this.ctx;
     c.imageSmoothingEnabled = false;
     c.fillStyle = '#070b16';
@@ -224,11 +272,11 @@ export class PixelScene implements SceneView {
       if (this.floorOf(w.pos)?.key !== this.currentFloor) continue;
       const bubble = this.bubbles.get(w.id);
       const text = bubble && bubble.until > now ? bubble.text : this.thinking === w.id ? '…' : null;
-      const x = X(w.pos.x), y = Y(w.pos.z) - 10 * k;
+      const x = X(w.pos.x), y = Y(w.pos.z) - (this.size + 6) * k;
       if (this.selected === w.id || text) {
         const name = this.state?.agents.find((a) => a.id === w.id)?.name ?? '';
         c.fillStyle = '#e2e8f0';
-        c.fillText(name, x, Y(w.pos.z) + 12 * k + 10 * dpr);
+        c.fillText(name, x, Y(w.pos.z) + 4 * k + 10 * dpr);
       }
       if (!text) continue;
       const shown = text.length > 60 ? `${text.slice(0, 57)}…` : text;
@@ -238,6 +286,16 @@ export class PixelScene implements SceneView {
       c.fillStyle = '#0f172a';
       c.fillText(shown, x, y - 4 * dpr);
     }
+    if (!this.playing) return;
+    c.fillStyle = '#fde047';
+    c.fillText(this.avatar.name || 'Você', X(this.player.x), Y(this.player.z) + 4 * k + 10 * dpr);
+    const help = this.prompt || 'WASD ou setas: andar · Shift: correr · E: interagir · Esc: sair do modo jogável';
+    c.font = `${Math.round(13 * dpr)}px system-ui, sans-serif`;
+    const tw = c.measureText(help).width + 24 * dpr;
+    c.fillStyle = 'rgba(15,23,42,.85)';
+    c.fillRect(this.canvas.width / 2 - tw / 2, 12 * dpr, tw, 28 * dpr);
+    c.fillStyle = this.prompt ? '#fde047' : '#e2e8f0';
+    c.fillText(help, this.canvas.width / 2, 31 * dpr);
   }
 
   visible(id: string) {
@@ -263,7 +321,7 @@ export class PixelScene implements SceneView {
   click(e: MouseEvent) {
     const r = this.canvas.getBoundingClientRect(), dpr = devicePixelRatio || 1, k = this.view.scale;
     const px = ((e.clientX - r.left) * dpr - this.view.ox) / k, py = ((e.clientY - r.top) * dpr - this.view.oy) / k;
-    const x = px / PX + this.view.x0, z = py / PX + this.view.z0;
+    const x = px / this.PX + this.view.x0, z = py / this.PX + this.view.z0;
     let best: Walker | null = null, bestD = 0.9;
     for (const w of this.walkers.values()) {
       if (this.floorOf(w.pos)?.key !== this.currentFloor) continue;
@@ -281,6 +339,10 @@ export class PixelScene implements SceneView {
     if (!key || !this.floors.some((f) => f.key === key)) return;
     this.currentFloor = key;
     this.currentBuilding = this.floor.b;
+    this.walls = floorWalls(this.layout, key);
+    this.solids = this.plans.filter((p) => this.floorOf(p.seat.home)?.key === key)
+      .map((p) => ({ x: p.seat.home.x - 0.8, z: p.seat.home.z - 1.15, w: 1.6, d: 0.6 }));
+    if (this.playing) this.spawn();
     this.fit();
     this.renderList();
     this.live.textContent = `Andar: ${this.floor.name}`;
@@ -331,6 +393,93 @@ export class PixelScene implements SceneView {
   }
   setLowPower(on: boolean) { this.lowPower = on; }
   setReduceMotion(on: boolean) { this.reduceMotion = on; }
+  // ---------- modo jogável ----------
+  setLook(p: { pixelSize: 16 | 32; avatar: Avatar }) {
+    this.avatar = p.avatar;
+    if (this.size !== p.pixelSize) { this.size = p.pixelSize; this.fit(); }
+    this.sheets.clear();
+  }
+  togglePlay(on = !this.playing) {
+    this.playing = on;
+    this.keys.clear();
+    this.prompt = '';
+    if (on) this.spawn(); else this.fit();
+    this.canvas.tabIndex = on ? 0 : -1;
+    if (on) this.canvas.focus();
+    this.live.textContent = on ? 'Modo jogável ligado. WASD ou setas andam, E interage, Esc sai.' : 'Modo jogável desligado.';
+    return on;
+  }
+  /** Começa na frente do elevador do andar. */
+  spawn() {
+    const f = this.floor;
+    if (!f || !this.layout) return;
+    const out = this.layout.elevator(f.y, this.layout.bOf(f.b)).out;
+    Object.assign(this.player, { x: out.x, z: out.z + 0.6, dir: 'down', moving: false });
+  }
+  stepPlayer(dt: number) {
+    const f = this.floor;
+    if (!f || !this.layout) return;
+    const v = inputVector(this.keys);
+    const speed = PLAYER_SPEED * (this.keys.has('shift') ? 1.8 : 1) * dt;
+    const p = this.player;
+    p.moving = !!(v.x || v.z);
+    if (p.moving) {
+      p.dir = dirOf(v.x, v.z, p.dir);
+      Object.assign(p, moveWithCollision(p, v.x * speed, v.z * speed, this.walls, floorBounds(this.layout, f.b), this.solids));
+      p.step += dt * (this.keys.has('shift') ? 14 : 9);
+    }
+    const near = this.nearestAgent();
+    const name = near && this.state?.agents.find((a) => a.id === near.id)?.name;
+    this.prompt = this.nearElevator() ? 'E: subir um andar · Q: descer um andar' : name ? `E: falar com ${name}` : '';
+  }
+  nearestAgent() {
+    let best: Walker | null = null, bestD = TALK_DIST;
+    for (const w of this.walkers.values()) {
+      if (this.floorOf(w.pos)?.key !== this.currentFloor) continue;
+      const d = Math.hypot(w.pos.x - this.player.x, w.pos.z - this.player.z);
+      if (d < bestD) { best = w; bestD = d; }
+    }
+    return best;
+  }
+  nearElevator() {
+    const f = this.floor;
+    if (!f) return false;
+    const el = this.layout.elevator(f.y, this.layout.bOf(f.b)).in;
+    return Math.hypot(el.x - this.player.x, el.z - this.player.z) < ELEVATOR_DIST;
+  }
+  /** Outro andar do mesmo prédio, saindo do elevador. */
+  ride(delta: number) {
+    const f = this.floor;
+    const next = this.floors.find((x) => x.b === f.b && x.level === f.level + delta);
+    if (!next) return void (this.live.textContent = delta > 0 ? 'Este é o último andar.' : 'Este é o térreo.');
+    this.setFloor(next.key);
+    const el = this.layout.elevator(next.y, this.layout.bOf(next.b)).in;
+    Object.assign(this.player, { x: el.x, z: el.z + 0.2, dir: 'down' });
+  }
+  key(e: KeyboardEvent, down: boolean) {
+    if (!this.playing || e.ctrlKey || e.metaKey || e.altKey) return;
+    const el = document.activeElement as HTMLElement;
+    const typing = el?.matches?.('input, textarea, select') || el?.isContentEditable;
+    const modal = !!document.querySelector('#modal-root')?.children.length;
+    if (typing || modal) return void this.keys.clear();
+    const k = e.key.toLowerCase();
+    const MOVE = ['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'shift'];
+    if (MOVE.includes(k)) { e.preventDefault(); if (down) this.keys.add(k); else this.keys.delete(k); return; }
+    if (!down || e.repeat) return;
+    if (k === 'escape') { e.preventDefault(); this.togglePlay(false); this.onFloorChange?.(this.currentFloor, false, false, this.currentBuilding); return; }
+    if (k === 'e' || k === 'q') {
+      e.preventDefault();
+      if (this.nearElevator()) return this.ride(k === 'e' ? 1 : -1);
+      const near = k === 'e' && this.nearestAgent();
+      if (near) {
+        const w = near;
+        w.dir = dirOf(this.player.x - w.pos.x, this.player.z - w.pos.z, w.dir);
+        this.player.dir = dirOf(w.pos.x - this.player.x, w.pos.z - this.player.z, this.player.dir);
+        this.onSelectAgent?.(w.id);
+      }
+    }
+  }
+
   resize() {
     const dpr = devicePixelRatio || 1;
     this.canvas.width = Math.max(1, Math.floor(this.host.clientWidth * dpr));
@@ -339,29 +488,11 @@ export class PixelScene implements SceneView {
   }
   dispose() {
     cancelAnimationFrame(this.raf);
+    removeEventListener('keydown', this.onKeyDown);
+    removeEventListener('keyup', this.onKeyUp);
+    removeEventListener('blur', this.onBlur);
     this.canvas.remove(); this.list.remove(); this.live.remove();
   }
-}
-
-/** Círculo "de pixel" (sem anti-serrilhado). */
-function pixelDisc(s: CanvasRenderingContext2D, cx: number, cy: number, r: number, color: string) {
-  s.fillStyle = '#0f172a';
-  for (let dy = -r - 1; dy <= r + 1; dy++) {
-    const w = Math.floor(Math.sqrt(Math.max(0, (r + 1) ** 2 - dy * dy)));
-    s.fillRect(cx - w, cy + dy, w * 2 + 1, 1);
-  }
-  s.fillStyle = color;
-  for (let dy = -r; dy <= r; dy++) {
-    const w = Math.floor(Math.sqrt(r * r - dy * dy));
-    s.fillRect(cx - w, cy + dy, w * 2 + 1, 1);
-  }
-}
-
-/** Cor mais escura (mistura com o fundo). */
-function shade(hex: string, k: number) {
-  const n = parseInt(hex.replace('#', '').padEnd(6, '0').slice(0, 6), 16);
-  const mix = (v: number, bg: number) => Math.round(bg + (v - bg) * k);
-  return `rgb(${mix(n >> 16 & 255, 11)},${mix(n >> 8 & 255, 16)},${mix(n & 255, 32)})`;
 }
 
 const esc = (s: string) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
