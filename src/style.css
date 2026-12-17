@@ -425,3 +425,6 @@ table.atalhos{width:100%;border-collapse:collapse;font-size:14px}
 table.atalhos th,table.atalhos td{text-align:left;padding:6px 8px;border-bottom:1px solid rgba(255,255,255,.08)}
 table.atalhos tr.off{opacity:.55}
 :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+
+/* 2D pixelado */
+.pixel-canvas{position:absolute;inset:0;width:100%;height:100%;image-rendering:pixelated;cursor:pointer}
