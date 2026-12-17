@@ -66,6 +66,8 @@ Agents need an AI to think. Open **Conexões** (Connections) in the side menu. E
 - **Deadlines:** tasks due in 2 days or more can go to the local AI queue, at no cost.
 - **Meeting:** gathers the department heads to discuss a topic with you.
 
+**View mode** (top of the screen): **3D** shows the campus; **Painel** (Panel) shows the company as cards, with each employee's task and what they are doing right now. The Panel is light and works on any PC; if 3D does not open, the app switches to the Panel by itself.
+
 Floor colors under each character: gray = free, green = working, yellow = waiting for a colleague, blue = thinking.
 
 ## 5. How the company works

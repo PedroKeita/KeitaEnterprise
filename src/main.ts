@@ -1,5 +1,5 @@
 // Interface: liga o escritório 3D ao servidor dos agentes
-import { createScene } from './scene/factory.ts';
+import { createScene, webglFailed } from './scene/factory.ts';
 import { SceneHost } from './app/sceneHost.ts';
 import { Recorder, voiceState } from './voice.ts';
 import { $, COLORS, RANKS, STATUS, api, ago, toast, md, escape } from './ui/util.ts';
@@ -50,6 +50,26 @@ const scene = new SceneHost((mode) => createScene(mode, $('#scene')), {
   onFloorChange: (current, fp, locked, building) => floorChanged(current, fp, locked, building),
 }, prefs.sceneMode);
 (window as any).__scene = scene;
+/** Mostra o modo atual nos botões do topo e esconde o que só serve ao 3D (andares, dica, mira). */
+function showMode() {
+  const mode = webglFailed && scene.mode === '3d' ? 'painel' : scene.mode;
+  document.querySelectorAll<HTMLElement>('[data-modo]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.modo === mode)));
+  document.body.classList.toggle('modo-painel', mode === 'painel');
+}
+function setMode(mode) {
+  if (scene.fp.on) scene.exitFirstPerson();
+  scene.switchTo(mode);
+  prefs = { ...prefs, sceneMode: mode };
+  savePrefs(prefs);
+  showMode();
+  renderFloors(scene.floors);
+}
+document.querySelector('.modos').addEventListener('click', (e) => {
+  const b = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-modo]');
+  if (b && !b.disabled) setMode(b.dataset.modo);
+});
+showMode();
+if (webglFailed) setTimeout(() => toast('Este computador não abriu o 3D. Mostrando o Painel.', 'erro'), 500);
 Object.defineProperty(window, '__office', { get: () => scene.view }); // auditRoutes() no console
 const usePrefs = () => { applyPrefs(prefs); scene.setLowPower(prefs.lowPower); scene.setReduceMotion(prefs.reduceMotion); };
 usePrefs();

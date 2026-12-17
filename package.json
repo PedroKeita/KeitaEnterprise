@@ -1,6 +1,6 @@
 {
   "name": "escritorio-ia",
-  "version": "1.0.2",
+  "version": "1.1.0",
   "private": true,
   "description": "Sua 'empresa' pessoal em 3D, com departamentos e funcionários que são agentes de IA.",
   "type": "module",

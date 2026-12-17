@@ -78,6 +78,8 @@ Os agentes precisam de uma IA para pensar. Abra **Conexões** no menu lateral. T
 - **Prazo:** tarefas com prazo de 2 dias ou mais podem ir para a fila da IA local, sem custo.
 - **Reunião:** junta os chefes para discutir um assunto com você.
 
+**Modo de visualização** (topo da tela): **3D** mostra o campus; **Painel** mostra a empresa em cartões, com a tarefa e o que cada funcionário está fazendo agora. O Painel é leve e funciona em qualquer PC; se o 3D não abrir, o app usa o Painel sozinho.
+
 Cores no chão de cada boneco: cinza = livre, verde = trabalhando, amarelo = aguardando colega, azul = pensando.
 
 ## 5. Como a empresa funciona

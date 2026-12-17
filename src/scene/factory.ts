@@ -1,7 +1,18 @@
-// Cria a cena de cada modo. Por enquanto só existe o 3D; o Painel e o 2D entram aqui.
+// Cria a cena de cada modo. Sem WebGL (PC muito antigo ou driver com problema), o 3D cai no Painel.
 import { Office } from './office.ts';
+import { PanelScene } from '../panel/panelScene.ts';
 import type { SceneMode, SceneView } from '../app/views.ts';
 
-export function createScene(_mode: SceneMode, container: HTMLElement): SceneView {
-  return new Office(container);
+export let webglFailed = false;
+
+export function createScene(mode: SceneMode, container: HTMLElement): SceneView {
+  if (mode === 'painel') return new PanelScene(container);
+  try {
+    return new Office(container);
+  } catch (err) {
+    console.error('[3D] não abriu, usando o Painel:', err);
+    webglFailed = true;
+    container.querySelectorAll('canvas, .labels-layer').forEach((el) => el.remove());
+    return new PanelScene(container);
+  }
 }
