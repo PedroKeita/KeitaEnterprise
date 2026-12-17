@@ -289,7 +289,8 @@ button:focus:not(:focus-visible) { outline: none; }
 .medidores { display: flex; gap: 16px; border: 0; background: transparent; padding: 4px 8px; }
 .medidores:hover { background: #f3f4f6; }
 .medidor { display: flex; flex-direction: column; gap: 4px; width: 104px; }
-.medidor-rot { display: flex; justify-content: space-between; font-size: 12px; color: #374151; }
+.medidor-rot { display: flex; justify-content: space-between; gap: 6px; font-size: 12px; color: #374151; white-space: nowrap; }
+.medidor-barra.semana { height: 3px; margin-top: -2px; opacity: .7; }
 .medidor-barra { height: 6px; border-radius: 3px; background: #e5e7eb; overflow: hidden; }
 .medidor-barra span { display: block; height: 100%; border-radius: 3px; }
 .badge { display: flex; gap: 10px; font-size: 12px; background: transparent; border: 0; padding: 4px 8px; margin: 0; color: #374151; }

@@ -183,9 +183,11 @@ async function updateMeters() {
       const without = c.id === 'claude' ? c.janelas[1]?.pct : null;
       const age = j.atualizado ? Math.round((Date.now() - j.atualizado) / 60000) : null;
       const hint = `${c.nome}: ${c.janelas.map((x) => `${x.nome} ${x.pct ?? '—'}%`).join(' · ')}${age != null ? ` · atualizado há ${age} min` : ''}`;
-      const value = pct == null ? '—' : `${pct}%${without != null ? ` · sem ${without}%` : ''}${age != null && age > 30 ? ' ·?' : ''}`;
+      const value = pct == null ? '—' : `${pct}%${age != null && age > 30 ? ' ?' : ''}`;
+      // a semana do Claude vira uma segunda barra fina (o número completo fica na dica do mouse)
+      const week = without != null ? `<span class="medidor-barra semana" aria-hidden="true"><span style="width:${without}%;background:${hexColor(without)}"></span></span>` : '';
       return `<span class="medidor" title="${escape(hint)}"><span class="medidor-rot"><b>${escape(c.nome)}</b><span>${value}</span></span>`
-        + `<span class="medidor-barra"><span style="width:${pct ?? 0}%;background:${hexColor(pct ?? 0)}"></span></span></span>`;
+        + `<span class="medidor-barra"><span style="width:${pct ?? 0}%;background:${hexColor(pct ?? 0)}"></span></span>${week}</span>`;
     }).join('');
   } catch { /* sem conexão: mantém o último */ }
 }
