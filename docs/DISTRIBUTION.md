@@ -6,8 +6,8 @@ Objetivo: qualquer pessoa baixa um `.exe` na página de **Releases** do GitHub, 
 - [x] Servidor rodando dentro do Electron (sem exigir Node instalado): converter o servidor para JavaScript no build (esbuild) e iniciá-lo pelo processo principal.
 - [x] Dados por usuário em `%APPDATA%\<nome da empresa>` (`empresa.json`, `.env`, logs), separados da pasta do programa. Atualizar o app nunca apaga dados.
 - [x] Empresa inicial genérica: tirar a empresa de exemplo atual de `server/core/store.ts` e oferecer modelos prontos ("Estudos", "Time de software", "Conteúdo") ou começar vazio.
-- [ ] Skills e textos sem referências pessoais (ex.: `weekly-plan.md`, `obsidian-note.md`, `routines.ts`).
-- [ ] Caminhos configuráveis (cofre do Obsidian, pastas de projetos) só pela tela, sem padrão pessoal.
+- [x] Skills e textos sem referências pessoais (ex.: `weekly-plan.md`, `obsidian-note.md`, `routines.ts`).
+- [x] Caminhos configuráveis (cofre do Obsidian, pastas de projetos) só pela tela, sem padrão pessoal.
 
 ## Fase 2 — instalador
 - [x] `electron-builder` com instalador NSIS em português.

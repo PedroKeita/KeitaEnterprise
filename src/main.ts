@@ -188,6 +188,9 @@ function applyCompanyName() {
   const name = state.settings?.companyName || 'Keita Enterprise';
   if ($('#brand-name').textContent !== name) $('#brand-name').textContent = name;
   if (document.title !== name) document.title = name;
+  const color = state.settings?.companyColor;
+  document.documentElement.style.setProperty('--accent', color || '');
+  if (!color) document.documentElement.style.removeProperty('--accent');
 }
 
 function render() {
@@ -989,6 +992,7 @@ function settingsModal() {
     title: 'Configurações da empresa',
     body: `
       <label class="f">Nome da empresa</label><input name="companyName" maxlength="40" value="${escape(state.settings.companyName ?? '')}">
+      <label class="f">Cor da empresa</label><input type="color" name="companyColor" value="${escape(state.settings.companyColor || '#6366f1')}">
       <label class="f">Como os agentes devem te chamar?</label><input name="ownerName" value="${escape(state.settings.ownerName)}">
       <label class="f">Contexto sobre você (todos os agentes leem isso)</label>
       <textarea name="context" style="min-height:120px">${escape(state.settings.context)}</textarea>
@@ -1002,7 +1006,7 @@ function settingsModal() {
       ${state.departments.map((d) => `<div class="deptrow"><span class="sw" style="background:${d.color}"></span><b>${escape(d.name)}</b>
         <span class="sub">${state.rooms.filter((r) => r.departmentId === d.id).length} salas · ${state.agents.filter((a) => a.departmentId === d.id).length} func.</span>
         <button type="button" data-dep="${d.id}">Editar</button></div>`).join('')}
-      <p class="sub">IA local (Ollama): ${models.providers.ollama.online ? 'ligada' : 'desligada'} · Gemini: ${models.providers.gemini.configured ? 'configurado' : 'sem chave (GEMINI_API_KEY no .env)'} · Claude Pro: ${models.providers.claude?.available ? 'instalado' : 'não instalado (rode instalar-claude.bat)'} · Copilot: ${models.providers.copilot?.available ? 'instalado' : 'não instalado'} · Gemini (agy): ${models.providers.agy?.available ? 'instalado' : 'não instalado'}</p>`,
+      <p class="sub">IA local (Ollama): ${models.providers.ollama.online ? 'ligada' : 'desligada'} · Gemini: ${models.providers.gemini.configured ? 'configurado' : 'sem chave (GEMINI_API_KEY no .env)'} · Claude Pro: ${models.providers.claude?.available ? 'instalado' : 'não conectado (veja Conexões)'} · Copilot: ${models.providers.copilot?.available ? 'instalado' : 'não instalado'} · Gemini (agy): ${models.providers.agy?.available ? 'instalado' : 'não instalado'}</p>`,
     foot: '<button class="primary">Salvar</button>',
     onSubmit: async (f) => {
       prefs = prefsFromForm(f, prefs.sceneMode);

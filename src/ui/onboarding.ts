@@ -20,6 +20,8 @@ export function onboardingModal(settings, openConnections: () => void, onDone: (
       <section data-step="1">
         <label class="f" for="ob-company">Nome da empresa</label>
         <input id="ob-company" name="companyName" maxlength="40" required value="${escape(settings.companyName ?? '')}">
+        <label class="f" for="ob-color">Cor da empresa (botões e destaques)</label>
+        <input id="ob-color" type="color" name="companyColor" value="${escape(settings.companyColor || '#6366f1')}">
         <label class="f" for="ob-owner">Como os agentes devem te chamar?</label>
         <input id="ob-owner" name="ownerName" maxlength="40" value="${escape(settings.ownerName === 'Chefe' ? '' : settings.ownerName ?? '')}" placeholder="Seu nome">
       </section>

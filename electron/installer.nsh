@@ -17,9 +17,11 @@ Var StartupBox
 Var StartWithWindows
 
 Function CompanyPageCreate
-  !ifmacrodef MUI_HEADER_TEXT
-    !insertmacro MUI_HEADER_TEXT "Sua empresa" "Dê um nome para a sua empresa de agentes de IA."
-  !endif
+  ; título do cabeçalho (o mesmo que MUI_HEADER_TEXT faz; a macro ainda não existe quando este arquivo é incluído)
+  GetDlgItem $0 $HWNDPARENT 1037
+  SendMessage $0 ${WM_SETTEXT} 0 "STR:Sua empresa"
+  GetDlgItem $0 $HWNDPARENT 1038
+  SendMessage $0 ${WM_SETTEXT} 0 "STR:Dê um nome para a sua empresa de agentes de IA."
   nsDialogs::Create 1018
   Pop $0
   ${NSD_CreateLabel} 0 0 100% 24u "Como vai se chamar a sua empresa? Esse nome aparece nos atalhos, na janela e no topo do app. Dá para trocar depois nas configurações."

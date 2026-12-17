@@ -135,7 +135,7 @@ function defaultState() {
         'Conte aqui quem você é: onde trabalha ou estuda, seus projetos e o que quer que a empresa faça por você. ' +
         'Esta "empresa" existe para me ajudar a organizar e executar tudo isso.',
       projetosPermitidos: [], // pastas de projetos que UX e QA podem ler (somente leitura), além do próprio Keita Enterprise
-      obsidianVault: process.env.OBSIDIAN_VAULT || path.join(process.env.USERPROFILE || process.env.HOME || '', 'Documents', 'obsidian'),
+      obsidianVault: process.env.OBSIDIAN_VAULT || '', // vazio até o dono informar o cofre nas configurações
     },
     ...defaultStructure(),
     tasks: [],

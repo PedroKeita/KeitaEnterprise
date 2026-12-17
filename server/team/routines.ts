@@ -93,7 +93,7 @@ Se a pesquisa falhar e não houver itens verificados, responda SOMENTE "FALHOU: 
   },
   ux: {
     horas: 24 * 7, dep: 'dep_ux', pasta: 'UX', titulo: 'Revisão de UX',
-    tarefa: (focusArg) => `Faça a revisão de UX. Delegue em UM lote: Yara revisa a interface do próprio Keita Enterprise (index.html, src/main.ts, src/style.css e src/scene/office.ts) e Nico revisa a experiência dos projetos do dono liberados (listar_projeto sem caminho mostra as raízes; se só houver o Keita Enterprise, revise também o fluxo de uso de ponta a ponta: conversa, reunião, tarefas, entregas)${focusArg ? `. Foco pedido: ${focusArg}` : ''}.
+    tarefa: (focusArg) => `Faça a revisão de UX. Delegue em UM lote: Yara revisa a interface do próprio Keita Enterprise (index.html, src/main.ts, src/style.css, src/ui/ e src/scene/) e Nico revisa a experiência dos projetos do dono liberados (listar_projeto sem caminho mostra as raízes; se só houver o Keita Enterprise, revise também o fluxo de uso de ponta a ponta: conversa, reunião, tarefas, entregas)${focusArg ? `. Foco pedido: ${focusArg}` : ''}.
 Peça achados reais, vindos do código lido. Consolide em Markdown: "## Resumo" (3 linhas), "## Melhorias priorizadas" (tabela: prioridade, problema, arquivo, sugestão, esforço) e "## Fazer primeiro" (as 3 melhores). Máximo de 12 achados.`,
   },
   arquiteto: {
@@ -104,7 +104,7 @@ Antes de entregar, critique o seu próprio rascunho e corrija.`,
   },
   qa: {
     horas: 24 * 7, dep: 'dep_qa', pasta: 'QA', titulo: 'Revisão de QA',
-    tarefa: (focusArg) => `Faça a revisão de QA. Delegue em UM lote: Dudu revisa o código do próprio Keita Enterprise (server/*.js e src/*.js) atrás de bugs, casos de borda, erros sem tratamento e riscos de segurança; Maya faz o mesmo nos projetos liberados (listar_projeto sem caminho mostra as raízes) ou monta o plano de testes do Keita Enterprise se não houver outros${focusArg ? `. Foco pedido: ${focusArg}` : ''}.
+    tarefa: (focusArg) => `Faça a revisão de QA. Delegue em UM lote: Dudu revisa o código do próprio Keita Enterprise (server/ e src/) atrás de bugs, casos de borda, erros sem tratamento e riscos de segurança; Maya faz o mesmo nos projetos liberados (listar_projeto sem caminho mostra as raízes) ou monta o plano de testes do Keita Enterprise se não houver outros${focusArg ? `. Foco pedido: ${focusArg}` : ''}.
 Peça achados reais, vindos do código lido, com arquivo, como reproduzir e correção. Consolide em Markdown: "## Resumo" (3 linhas), "## Achados priorizados" (tabela: severidade, problema, arquivo, como reproduzir, correção) e "## Fazer primeiro" (os 3 mais graves). Máximo de 12 achados e descarte o que for só suspeita sem base no código.`,
   },
 };

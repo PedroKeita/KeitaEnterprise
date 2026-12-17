@@ -91,8 +91,9 @@ api.get('/events', (req, res) => {
 // Primeiro uso: nome, como te chamar, modelo de equipe (só enquanto o assistente não foi concluído)
 api.post('/onboarding', wrap((req, res) => {
   if (state.settings.onboarded) throw new Error('O primeiro uso já foi concluído.');
-  const { companyName, ownerName, template, skip } = req.body ?? {};
+  const { companyName, ownerName, template, skip, companyColor } = req.body ?? {};
   if (!skip) {
+    if (companyColor) state.settings.companyColor = isValidColor(companyColor);
     if (companyName !== undefined) state.settings.companyName = isValidName(companyName, 'Nome da empresa', 40);
     if (ownerName !== undefined) state.settings.ownerName = String(ownerName).trim().slice(0, 40) || 'Chefe';
     if (template && template !== 'completa') {
@@ -116,7 +117,8 @@ api.get('/diagnostico', (req, res) => res.type('text/plain').send(diagnostics(
 
 // Configurações
 api.patch('/settings', wrap((req, res) => {
-  const { ownerName, context, defaultModel, obsidianVault, companyName, codeEditing } = req.body ?? {};
+  const { ownerName, context, defaultModel, obsidianVault, companyName, codeEditing, companyColor } = req.body ?? {};
+  if (companyColor) state.settings.companyColor = isValidColor(companyColor);
   if (codeEditing !== undefined) state.settings.codeEditing = codeEditing === true || codeEditing === 'on';
   if (companyName !== undefined) state.settings.companyName = isValidName(companyName, 'Nome da empresa', 40);
   if (obsidianVault !== undefined) state.settings.obsidianVault = String(obsidianVault).trim();
