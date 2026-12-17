@@ -12,7 +12,7 @@ export function loadPrefs(): Prefs {
   try {
     const saved = JSON.parse(localStorage.getItem(KEY) ?? '{}');
     const merged = { ...base, ...saved };
-    const sceneMode = ['3d', 'painel'].includes(merged.sceneMode) ? merged.sceneMode : '3d';
+    const sceneMode = ['3d', '2d', 'painel'].includes(merged.sceneMode) ? merged.sceneMode : '3d';
     return { ...merged, sceneMode, fontScale: FONT_SCALES.includes(merged.fontScale) ? merged.fontScale : 1 };
   } catch { return base; }
 }

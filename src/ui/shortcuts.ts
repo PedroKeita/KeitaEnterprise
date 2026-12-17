@@ -28,7 +28,7 @@ export const SHORTCUTS: Shortcut[] = [
   { id: 'settings', keys: 'Alt + S', aria: 'Alt+S', label: 'Configurações', key: 's', alt: true },
   { id: 'ajuda', keys: 'Alt + H', aria: 'Alt+H', label: 'Ajuda', key: 'h', alt: true },
   { id: 'modo-3d', keys: 'Alt + 1', aria: 'Alt+1', label: 'Ver em 3D', key: '1', alt: true },
-  { id: 'modo-2d', keys: 'Alt + 2', aria: 'Alt+2', label: 'Ver em 2D (em breve)', key: '2', alt: true },
+  { id: 'modo-2d', keys: 'Alt + 2', aria: 'Alt+2', label: 'Ver em 2D (pixel)', key: '2', alt: true },
   { id: 'modo-painel', keys: 'Alt + 3', aria: 'Alt+3', label: 'Ver o Painel (cartões)', key: '3', alt: true },
   { id: 'regiao', keys: 'F6', aria: 'F6', label: 'Pular entre as áreas da tela (topo, menu, cena, painel aberto)', key: 'f6' },
   { id: 'regiao-volta', keys: 'Shift + F6', aria: 'Shift+F6', label: 'Pular para a área anterior', key: 'f6', shift: true },

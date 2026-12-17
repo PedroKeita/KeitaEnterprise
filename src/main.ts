@@ -56,6 +56,7 @@ function showMode() {
   const mode = webglFailed && scene.mode === '3d' ? 'painel' : scene.mode;
   document.querySelectorAll<HTMLElement>('[data-modo]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.modo === mode)));
   document.body.classList.toggle('modo-painel', mode === 'painel');
+  document.body.classList.toggle('modo-2d', mode === '2d');
 }
 function setMode(mode) {
   if (scene.fp.on) scene.exitFirstPerson();
@@ -87,6 +88,7 @@ function floorChanged(current, fp, locked, building = null) {
   $('.hint').textContent = fp
     ? (locked ? 'WASD anda · Shift corre · E sobe / Q desce de andar · P volta ao pátio · mire e clique num funcionário · Esc solta o mouse'
       : 'Clique na cena para andar em 1ª pessoa')
+    : scene.mode === '2d' ? 'Clique num funcionário para conversar · escolha o prédio e o andar embaixo'
     : 'Arraste para girar · botão direito move · roda dá zoom · escolha um prédio e um andar para ver por dentro';
 }
 
@@ -1039,7 +1041,7 @@ function runShortcut(id: string) {
   if (id === 'regiao' || id === 'regiao-volta') return cycleRegion(id === 'regiao-volta');
   if (id.startsWith('modo-')) {
     const b = document.querySelector<HTMLButtonElement>(`[data-modo="${id.slice(5)}"]`);
-    if (!b || b.disabled) return toast('O modo 2D chega numa próxima versão.');
+    if (!b || b.disabled) return;
     return setMode(b.dataset.modo);
   }
   if (id === 'settings') return document.querySelector<HTMLElement>('.topbar [data-action="settings"]')?.click();
