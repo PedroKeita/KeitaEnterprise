@@ -8,6 +8,7 @@ import { quotasModal } from './ui/quotas.ts';
 import { connectionsModal } from './ui/connections.ts';
 import { onboardingModal } from './ui/onboarding.ts';
 import { loadPrefs, savePrefs, applyPrefs, prefsFields, prefsFromForm } from './ui/prefs.ts';
+import { SHORTCUTS, matchShortcut, isTyping, shortcutsTable } from './ui/shortcuts.ts';
 import { timelineHtml } from './ui/timeline.ts';
 
 /** Estado público que o servidor manda (GET /api/state e eventos SSE). */
@@ -237,6 +238,7 @@ function menuAction(e) {
   if (a === 'reuniao') openMeeting();
   if (a === 'equipe') teamModal();
   if (a === 'cotas') quotasModal();
+  if (a === 'atalhos') shortcutsModal();
   if (a === 'ajuda') helpModal().catch((e) => toast(e.message, 'erro'));
   if (a === 'conexoes') connectionsModal().catch((e) => toast(e.message, 'erro'));
   if (a === 'radar') {
@@ -998,14 +1000,72 @@ async function helpModal() {
       <li>Em <b>Conexões</b> você liga as IAs (Gemini grátis, Ollama ou assinaturas).</li>
       <li>Em <b>Configurações</b> ficam o nome, a acessibilidade e o modo PC fraco.</li></ul>
       <p class="sub">Encontrou um problema? Copie o diagnóstico e mande junto com a descrição do que aconteceu. Ele leva a versão, o estado das IAs e o fim do log, <b>nunca</b> as suas chaves.</p>`,
-    foot: '<button type="button" data-diag>Copiar diagnóstico</button><button class="primary">Fechar</button>',
-    onOpen: (form) => $('[data-diag]', form).addEventListener('click', async () => {
+    foot: '<button type="button" data-atalhos>Atalhos do teclado</button><button type="button" data-diag>Copiar diagnóstico</button><button class="primary">Fechar</button>',
+    onOpen: (form) => { $('[data-atalhos]', form).addEventListener('click', () => setTimeout(shortcutsModal)); $('[data-diag]', form).addEventListener('click', async () => {
       try {
         const r = await fetch('/api/diagnostico', { headers: { 'X-Keita': '1' } });
         await navigator.clipboard.writeText(await r.text());
         toast('Diagnóstico copiado. Cole na sua mensagem de ajuda.');
       } catch (err) { toast(`Não consegui copiar: ${err.message}`, 'erro'); }
-    }),
+    }); },
+  });
+}
+
+// ---------- atalhos de teclado ----------
+function shortcutsModal() {
+  document.querySelector<HTMLElement>('#modal-root .modal-x, #modal-root [data-close]')?.click();
+  modal({
+    title: 'Atalhos do teclado',
+    body: `<p class="sub">Os atalhos com <kbd>Alt</kbd> ou <kbd>Ctrl</kbd> funcionam até enquanto você digita. Tab e Shift + Tab andam entre os botões; Enter ou Espaço apertam.</p>${shortcutsTable(escape, prefs.singleKeys)}`,
+    foot: '<button class="primary">Fechar</button>',
+  });
+}
+
+/** Áreas da tela para o F6: topo, menu, cena/painel e o painel lateral aberto. */
+function cycleRegion(back: boolean) {
+  const regions = ['.topbar', '.rail', '#scene', '#sidebar', '#meeting', '#board', '.base']
+    .map((s) => document.querySelector<HTMLElement>(s))
+    .filter((el) => el && !el.classList.contains('hidden') && el.offsetParent !== null);
+  if (!regions.length) return;
+  const cur = regions.findIndex((r) => r.contains(document.activeElement));
+  const next = regions[(cur + (back ? -1 : 1) + regions.length) % regions.length];
+  const target = next.querySelector<HTMLElement>('button:not([disabled]), [href], input, select, textarea, [tabindex]:not([tabindex="-1"])') ?? next;
+  if (target === next && !next.hasAttribute('tabindex')) next.tabIndex = -1;
+  target.focus();
+}
+
+function runShortcut(id: string) {
+  if (id === 'ajuda-atalhos') return shortcutsModal();
+  if (id === 'regiao' || id === 'regiao-volta') return cycleRegion(id === 'regiao-volta');
+  if (id.startsWith('modo-')) {
+    const b = document.querySelector<HTMLButtonElement>(`[data-modo="${id.slice(5)}"]`);
+    if (!b || b.disabled) return toast('O modo 2D chega numa próxima versão.');
+    return setMode(b.dataset.modo);
+  }
+  if (id === 'settings') return document.querySelector<HTMLElement>('.topbar [data-action="settings"]')?.click();
+  if (id === 'tasks') return document.querySelector<HTMLElement>('.rail [data-action="tasks"]')?.click();
+  menuAction({ target: document.querySelector(`.rail [data-action="${id}"]`) ?? document.body });
+}
+
+addEventListener('keydown', (e) => {
+  if (e.defaultPrevented || e.repeat) return;
+  const s = matchShortcut(e, isTyping(document.activeElement), prefs.singleKeys);
+  if (!s || s.id === 'equipe') return; // Ctrl+K já tem o seu
+  const modalOpen = !!document.querySelector('#modal-root')?.children.length;
+  if (modalOpen && s.id !== 'ajuda-atalhos') return;
+  e.preventDefault();
+  runShortcut(s.id);
+});
+
+/** Diz aos leitores de tela qual atalho cada botão tem. */
+for (const s of SHORTCUTS) {
+  if (s.info || !s.aria) continue;
+  const sel = s.id.startsWith('modo-') ? `[data-modo="${s.id.slice(5)}"]` : `[data-action="${s.id}"]`;
+  document.querySelectorAll<HTMLElement>(sel).forEach((el) => {
+    const prev = el.getAttribute('aria-keyshortcuts');
+    el.setAttribute('aria-keyshortcuts', prev ? `${prev} ${s.aria}` : s.aria);
+    if (el.title && !el.title.includes('(')) el.title = `${el.title} (${s.keys})`;
+    else if (!el.title) el.title = `${s.label} (${s.keys})`;
   });
 }
 

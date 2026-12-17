@@ -417,3 +417,11 @@ html.alto-contraste .painel { background: #fff; }
 input[type="checkbox"], input[type="radio"] { width: auto; flex: none; margin: 0; padding: 0; accent-color: var(--accent); }
 label.check { justify-content: flex-start; text-align: left; cursor: pointer; }
 input[type="color"] { width: 64px; height: 36px; padding: 3px; cursor: pointer; }
+
+/* atalhos */
+.pular{position:fixed;left:8px;top:-60px;z-index:1000;padding:8px 14px;background:var(--accent);color:#fff;border-radius:8px;text-decoration:none}
+.pular:focus{top:8px}
+table.atalhos{width:100%;border-collapse:collapse;font-size:14px}
+table.atalhos th,table.atalhos td{text-align:left;padding:6px 8px;border-bottom:1px solid rgba(255,255,255,.08)}
+table.atalhos tr.off{opacity:.55}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
