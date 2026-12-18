@@ -174,3 +174,7 @@ git push origin v1.0.1
 ```
 
 O GitHub Actions roda os testes, gera o instalador no Windows e publica o Release com o `.exe`, o `latest.yml` (usado pela atualização automática) e as notas.
+
+## Licença
+
+Todos os direitos reservados. Nenhuma licença de uso, cópia, modificação ou distribuição é concedida sem autorização por escrito do autor. Veja [LICENSE](LICENSE).
