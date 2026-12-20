@@ -25,12 +25,14 @@ export async function quotasModal() {
     </div>`).join('');
   const dataObj = await api('/cotas');
   modal({
-    title: 'Cotas das IAs',
+    title: 'IAs: cotas',
     wide: true,
     body: `<div class="sub" style="margin-bottom:8px">O Claude informa a porcentagem real (janela de 5 horas e semanal) quando responde. Copilot e Antigravity não informam: a barra usa os pedidos que o app fez contra um orçamento que você define. Quando um provedor avisa que a cota acabou, a barra fica cheia até a hora de volta.</div>
       <div class="cotas">${draw(dataObj)}</div>`,
-    foot: '<button type="submit" value="salvar" class="primary">Salvar orçamentos</button>',
-    onOpen: (form) => {
+    foot: '<button type="button" data-conexoes style="margin-right:auto">Conexões das IAs</button><button type="submit" value="salvar" class="primary">Salvar orçamentos</button>',
+    onOpen: (form, close) => {
+      // a tela IAs junta cotas e conexões: o botão troca para as conexões
+      $('[data-conexoes]', form).addEventListener('click', () => { close(); document.querySelector<HTMLElement>('.rail [data-screen="ias"]')?.classList.add('on'); import('./connections.ts').then((m) => m.connectionsModal()).catch((e) => toast(e.message, 'erro')); });
       const timer = setInterval(async () => {
         if (!document.body.contains(form)) return clearInterval(timer);
         if (form.contains(document.activeElement) && (document.activeElement as HTMLElement).tagName === 'INPUT') return; // não atrapalha quem está digitando

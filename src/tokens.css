@@ -1,0 +1,103 @@
+/* Tokens do design system do Keita (Figma, página 11 / Design System).
+   Fonte única de cores, tipografia, espaços, raios e sombras da interface.
+   Os nomes seguem as variáveis do Figma; mude aqui e o app inteiro acompanha. */
+@import '@fontsource/space-grotesk/400.css';
+@import '@fontsource/space-grotesk/500.css';
+@import '@fontsource/space-grotesk/700.css';
+@import '@fontsource/ibm-plex-mono/400.css';
+@import '@fontsource/ibm-plex-mono/500.css';
+
+:root {
+  /* ---- paletas ---- */
+  --neutro-0: #ffffff; --neutro-50: #f7f9f8; --neutro-100: #eef2ef; --neutro-200: #dce4e0; --neutro-300: #c9d6d1;
+  --neutro-400: #9fb0aa; --neutro-500: #7a8b86; --neutro-600: #5c6d68; --neutro-700: #44534f; --neutro-800: #2f3b38;
+  --neutro-900: #1f2927; --neutro-950: #121917;
+  --verde-50: #eef8f4; --verde-100: #d7efe6; --verde-200: #aedfce; --verde-300: #7fc9b4; --verde-400: #47ae98;
+  --verde-500: #1f9c88; --verde-600: #168f7d; --verde-700: #11574d; --verde-800: #133531; --verde-900: #0b201e;
+  --ambar-50: #fef7e6; --ambar-100: #fdebc2; --ambar-200: #fbda8e; --ambar-300: #f8c962; --ambar-400: #f6b837;
+  --ambar-500: #e2a01c; --ambar-600: #b97f12; --ambar-700: #8c5f0f; --ambar-800: #634410; --ambar-900: #3d2a0c;
+  --azul-50: #eef0fc; --azul-100: #d9def7; --azul-200: #b4beef; --azul-300: #8d9de6; --azul-400: #6e81df;
+  --azul-500: #5368d9; --azul-600: #3f52be; --azul-700: #323f93; --azul-800: #252f6c; --azul-900: #181f46;
+  --musgo-50: #eef3ec; --musgo-100: #dce6d8; --musgo-200: #b5c4ae; --musgo-300: #8fa785; --musgo-400: #6c8a61;
+  --musgo-500: #4f6e46; --musgo-600: #3d5836; --musgo-700: #2e4429; --musgo-800: #20301d; --musgo-900: #142013;
+  --petroleo-50: #e8f3f1; --petroleo-100: #cfe6e2; --petroleo-200: #9fccc4; --petroleo-300: #6fb0a6; --petroleo-400: #3f9387;
+  --petroleo-500: #237769; --petroleo-600: #1b5f54; --petroleo-700: #154941; --petroleo-800: #0f342e; --petroleo-900: #09211d;
+  --tijolo-50: #fcedec; --tijolo-100: #f8d7d4; --tijolo-200: #f0a9a3; --tijolo-300: #e57a71; --tijolo-400: #d64e44;
+  --tijolo-500: #b83228; --tijolo-600: #95261e; --tijolo-700: #721c16; --tijolo-800: #50140f; --tijolo-900: #330c09;
+
+  /* ---- papéis ---- */
+  --color-bg-canvas: var(--neutro-100);
+  --color-bg-surface: var(--neutro-0);
+  --color-bg-raised: var(--neutro-50);
+  --color-bg-sunken: var(--neutro-200);
+  --color-text-primary: var(--neutro-900);
+  --color-text-secondary: var(--neutro-600);
+  --color-text-brand: var(--verde-800);
+  --color-text-accent: var(--verde-700);
+  --color-text-on-brand: var(--neutro-100);
+  --color-text-on-accent: var(--verde-800);
+  --color-border-default: var(--neutro-300);
+  --color-border-strong: var(--neutro-500);
+  --color-border-focus: var(--verde-800);
+  --color-brand-primary: var(--verde-800);
+  --color-brand-primary-hover: var(--verde-900);
+  --color-brand-accent: var(--verde-200);
+  --color-nav-active: var(--verde-100);
+
+  /* ---- estados de tarefa (bg, borda, texto, ícone) ---- */
+  --color-state-pendente-bg: var(--neutro-50); --color-state-pendente-border: var(--neutro-500);
+  --color-state-pendente-text: var(--neutro-700); --color-state-pendente-icon: var(--neutro-600);
+  --color-state-aguardando-bg: var(--neutro-100); --color-state-aguardando-border: var(--neutro-500);
+  --color-state-aguardando-text: var(--neutro-700); --color-state-aguardando-icon: var(--neutro-600);
+  --color-state-em-andamento-bg: var(--azul-50); --color-state-em-andamento-border: var(--azul-500);
+  --color-state-em-andamento-text: var(--azul-700); --color-state-em-andamento-icon: var(--azul-600);
+  --color-state-precisa-decisao-bg: var(--ambar-50); --color-state-precisa-decisao-border: var(--ambar-500);
+  --color-state-precisa-decisao-text: var(--ambar-800); --color-state-precisa-decisao-icon: var(--ambar-700);
+  --color-state-precisa-decisao-fill: var(--ambar-400); --color-state-precisa-decisao-on-fill: var(--verde-800);
+  --color-state-pronto-revisao-bg: var(--petroleo-50); --color-state-pronto-revisao-border: var(--petroleo-500);
+  --color-state-pronto-revisao-text: var(--petroleo-700); --color-state-pronto-revisao-icon: var(--petroleo-600);
+  --color-state-concluida-bg: var(--musgo-50); --color-state-concluida-border: var(--musgo-500);
+  --color-state-concluida-text: var(--musgo-700); --color-state-concluida-icon: var(--musgo-600);
+  --color-state-erro-bg: var(--tijolo-50); --color-state-erro-border: var(--tijolo-500);
+  --color-state-erro-text: var(--tijolo-700); --color-state-erro-icon: var(--tijolo-600);
+  --color-state-interrompida-bg: var(--neutro-50); --color-state-interrompida-border: var(--neutro-500);
+  --color-state-interrompida-text: var(--neutro-700); --color-state-interrompida-icon: var(--neutro-600);
+
+  /* ---- tipografia ---- */
+  --font-ui: 'Space Grotesk', 'Segoe UI', system-ui, sans-serif;
+  --font-editorial: var(--font-ui);
+  --font-mono: 'IBM Plex Mono', ui-monospace, 'Cascadia Mono', monospace;
+  --text-ui-rotulo-size: 11px; --text-ui-rotulo-line: 16px;          /* medium, espaçado, caixa alta */
+  --text-ui-legenda-size: 12px; --text-ui-legenda-line: 16px;
+  --text-ui-corpo-size: 13px; --text-ui-corpo-line: 20px;
+  --text-ui-corpo-forte-size: 13px; --text-ui-corpo-forte-line: 20px;
+  --text-ui-corpo-longo-size: 15px; --text-ui-corpo-longo-line: 24px;
+  --text-ui-titulo-3-size: 14px; --text-ui-titulo-3-line: 20px;
+  --text-ui-titulo-2-size: 17px; --text-ui-titulo-2-line: 24px;
+  --text-ui-titulo-1-size: 20px; --text-ui-titulo-1-line: 28px;
+  --text-mono-dado-size: 12px; --text-mono-dado-line: 18px;
+  --text-editorial-titulo-2-size: 32px; --text-editorial-titulo-2-line: 38px;
+  --text-editorial-titulo-1-size: 44px; --text-editorial-titulo-1-line: 50px;
+
+  /* ---- espaço, raio, controles ---- */
+  --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px; --space-5: 20px; --space-6: 24px; --space-8: 32px;
+  --radius-sm: 4px; --radius-md: 8px; --radius-lg: 12px; --radius-full: 999px;
+  --controle-sm: 24px; --controle-md: 32px; --controle-lg: 40px;
+
+  /* ---- elevação ---- */
+  --elevacao-1: 0 1px 2px #1f18160f, 0 1px 3px #1f181614;
+  --elevacao-2: 0 4px 12px #1f181614, 0 2px 4px #1f18160f;
+  --elevacao-3: 0 16px 40px #1f181629, 0 4px 12px #1f181614;
+  --elevacao-4: 0 8px 24px #1f18162e;
+}
+
+/* Estilos de texto do Figma como classes utilitárias */
+.t-rotulo { font: 500 var(--text-ui-rotulo-size)/var(--text-ui-rotulo-line) var(--font-ui); letter-spacing: .12em; text-transform: uppercase; }
+.t-legenda { font: 400 var(--text-ui-legenda-size)/var(--text-ui-legenda-line) var(--font-ui); }
+.t-corpo { font: 400 var(--text-ui-corpo-size)/var(--text-ui-corpo-line) var(--font-ui); }
+.t-corpo-forte { font: 500 var(--text-ui-corpo-forte-size)/var(--text-ui-corpo-forte-line) var(--font-ui); }
+.t-corpo-longo { font: 400 var(--text-ui-corpo-longo-size)/var(--text-ui-corpo-longo-line) var(--font-ui); }
+.t-titulo-3 { font: 500 var(--text-ui-titulo-3-size)/var(--text-ui-titulo-3-line) var(--font-ui); }
+.t-titulo-2 { font: 500 var(--text-ui-titulo-2-size)/var(--text-ui-titulo-2-line) var(--font-ui); letter-spacing: -.03em; }
+.t-titulo-1 { font: 700 var(--text-ui-titulo-1-size)/var(--text-ui-titulo-1-line) var(--font-ui); letter-spacing: -.05em; }
+.t-mono { font: 400 var(--text-mono-dado-size)/var(--text-mono-dado-line) var(--font-mono); }

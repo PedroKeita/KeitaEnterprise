@@ -10,45 +10,41 @@
   <body>
     <a class="pular" href="#scene" onclick="event.preventDefault();var b=document.querySelector('.rail button');b&&b.focus()">Pular para o menu</a>
     <header class="topbar">
-      <div class="brand"><span class="logo"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 21V5l8-3 8 3v16"/><path d="M9 21v-5h6v5"/></svg></span><b id="brand-name">Keita Enterprise</b></div>
-      <button type="button" class="busca" data-action="equipe" aria-label="Achar funcionário (Ctrl+K)"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><span>Achar funcionário, sala ou IA</span><kbd>Ctrl K</kbd></button>
+      <div class="brand"><span class="logo" aria-hidden="true">K</span><span class="marca">Keita</span></div>
+      <div class="empresa" id="brand-name" title="Sua empresa">Keita Enterprise</div>
+      <button type="button" class="busca" data-action="equipe" aria-label="Buscar (Ctrl+K)"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><span>Buscar funcionário, sala ou IA…</span><kbd>Ctrl K</kbd></button>
       <div class="espaco"></div>
+      <button type="button" id="medidores" class="medidores" data-action="cotas" aria-label="IAs e cotas"><span class="medidores-rot">IAs</span><span class="medidores-barras"></span></button>
+      <span id="mode-badge" hidden></span>
+      <button type="button" class="avatar-dono" data-action="settings" aria-label="Configurações" title="Configurações"><span id="iniciais">EU</span></button>
+    </header>
+
+    <nav class="rail" aria-label="Navegação">
+      <button type="button" data-screen="escritorio" data-action="escritorio"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 3 8l9 5 9-5-9-5Z"/><path d="m3 13 9 5 9-5"/></svg><span>Escritório</span></button>
+      <hr>
+      <button type="button" data-screen="tarefas" data-action="tasks"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h2M4 12h2M4 18h2"/><path d="M9 6h11M9 12h11M9 18h11"/></svg><span>Tarefas</span><span id="task-count" class="count"></span></button>
+      <button type="button" data-screen="entregas" data-action="entregas"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3h8l4 4v12a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z"/><path d="M15 3v5h5M4 8v11a3 3 0 0 0 3 3h9"/></svg><span>Entregas</span></button>
+      <button type="button" data-screen="equipe" data-action="equipe"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3"/><path d="M3 20a6 6 0 0 1 12 0"/><path d="M16 5a3 3 0 0 1 0 6M21 20a6 6 0 0 0-4-5.6"/></svg><span>Equipe</span></button>
+      <button type="button" data-screen="rotinas" data-action="rotinas"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M17 2l3 3-3 3"/><path d="M4 11V9a4 4 0 0 1 4-4h12"/><path d="M7 22l-3-3 3-3"/><path d="M20 13v2a4 4 0 0 1-4 4H4"/></svg><span>Rotinas</span></button>
+      <button type="button" data-screen="ias" data-action="cotas"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M10 10h4v4h-4zM9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/></svg><span>IAs</span></button>
+      <div class="espaco"></div>
+      <button type="button" data-screen="config" data-action="settings"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"/></svg><span>Configurações</span></button>
+      <button type="button" data-screen="ajuda" data-action="ajuda"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6V14M12 17h.01"/></svg><span>Ajuda</span></button>
+      <button type="button" class="primary nova" data-action="new-task"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span>Nova tarefa</span></button>
+    </nav>
+
+    <div class="cena-ferramentas" role="toolbar" aria-label="Escritório">
       <div class="modos" role="group" aria-label="Modo de visualização">
         <button type="button" data-modo="3d" aria-pressed="true">3D</button>
         <button type="button" data-modo="2d" aria-pressed="false">2D</button>
         <button type="button" data-modo="painel" aria-pressed="false">Painel</button>
       </div>
-      <button type="button" id="medidores" class="medidores" data-action="cotas" aria-label="Cotas das IAs"></button>
-      <button type="button" id="mode-badge" class="badge" aria-label="Estado das IAs e cotas"></button>
-      <button type="button" class="icone" data-action="settings" title="Configurações" aria-label="Configurações"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></svg></button>
-    </header>
-
-    <nav class="rail" aria-label="Navegação">
-      <div class="grupo"><div class="grupo-titulo">Escritório</div>
-          <button type="button" data-action="equipe" title="Achar qualquer funcionário e trocar a IA dele"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3"/><path d="M3 20a6 6 0 0 1 12 0"/><path d="M16 5a3 3 0 0 1 0 6M21 20a6 6 0 0 0-4-5.6"/></svg><span>Equipe</span><kbd>Ctrl K</kbd></button>
-          <button type="button" data-action="reuniao" title="Chamar todo mundo para a sala de reunião"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11l14-6v14L3 13z"/><path d="M7 13v5h3"/></svg><span>Reunião geral</span></button>
-      </div>
-      <div class="grupo"><div class="grupo-titulo">Trabalho</div>
-          <button type="button" data-action="tasks"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M8 9h8M8 13h8M8 17h5"/></svg><span>Tarefas</span> <span id="task-count" class="count"></span></button>
-          <button type="button" data-action="entregas"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5"/></svg><span>Entregas</span></button>
-          <button type="button" data-action="radar" title="O Claude (Pesquisa) busca na web as novidades de IA e tecnologia"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><span>Atualizar radar</span></button>
-          <button type="button" data-action="melhorias" title="UX e QA revisam o código e propõem melhorias"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6M10 3v6l-5 9a2 2 0 0 0 2 3h10a2 2 0 0 0 2-3l-5-9V3"/></svg><span>Revisão UX/QA</span></button>
-      </div>
-      <div class="grupo"><div class="grupo-titulo">Gestão</div>
-          <button type="button" data-action="new-dept"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M8 7V4h8v3"/></svg><span>Novo departamento</span></button>
-          <button type="button" data-action="new-agent"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/><path d="M19 3v4M17 5h4"/></svg><span>Contratar funcionário</span></button>
-          <button type="button" data-action="conexoes"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 7V3M15 7V3M6 7h12v4a6 6 0 0 1-12 0zM12 17v4"/></svg><span>Conexões</span></button>
-          <button type="button" data-action="cotas"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg><span>Cotas das IAs</span></button>
-          <button type="button" data-action="ajuda"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6V14M12 17h.01"/></svg><span>Ajuda</span></button>
-          <button type="button" data-action="atalhos"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/></svg><span>Atalhos</span><kbd>?</kbd></button>
-      </div>
-      <div class="espaco"></div>
-      <button type="button" class="primary nova" data-action="new-task"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span>Nova tarefa</span></button>
-    </nav>
+      <button type="button" class="ferramenta" data-action="reuniao" title="Chamar todo mundo para a sala de reunião"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11l14-6v14L3 13z"/><path d="M7 13v5h3"/></svg><span>Reunião geral</span></button>
+    </div>
 
     <div id="scene"></div>
 
-    <footer class="base">
+    <footer class="base" aria-label="Prédio, andar e o que está rodando agora">
       <div id="floors" role="group" aria-label="Prédio e andar"></div>
       <div id="fila" class="fila" aria-label="Tarefas em andamento"></div>
     </footer>
