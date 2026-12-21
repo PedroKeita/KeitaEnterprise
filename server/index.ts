@@ -1,5 +1,5 @@
 // Keita Enterprise server: the agents' API + the 3D interface, all at http://localhost:5173
-import { PACKAGED, DIST_DIR } from './core/paths.ts';
+import { PACKAGED, DIST_DIR, DATA_DIR } from './core/paths.ts';
 import { seedSkills } from './team/skills.ts';
 import express from 'express';
 import path from 'node:path';
@@ -133,6 +133,29 @@ api.patch('/settings', wrap((req, res) => {
   changed();
   res.json(state.settings);
 }));
+
+// Company logo (V2 / M9): the screen crops it to a 256 px square PNG; the server only takes PNG, so no SVG script runs
+const LOGO_FILE = () => path.join(DATA_DIR, 'logo.png');
+const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+api.put('/settings/logo', express.raw({ type: 'image/png', limit: '600kb' }), wrap((req, res) => {
+  const buf = req.body;
+  if (!Buffer.isBuffer(buf) || buf.length < 16 || !buf.subarray(0, 8).equals(PNG_SIGNATURE)) throw new Error('Send the logo as a PNG image');
+  fs.mkdirSync(DATA_DIR, { recursive: true });
+  fs.writeFileSync(LOGO_FILE(), buf);
+  state.settings.companyLogo = Date.now(); // version: the screen reloads the image when it changes
+  changed();
+  res.json({ ok: true, companyLogo: state.settings.companyLogo });
+}));
+api.delete('/settings/logo', (req, res) => {
+  try { fs.rmSync(LOGO_FILE(), { force: true }); } catch { /* already gone */ }
+  delete state.settings.companyLogo;
+  changed();
+  res.json({ ok: true });
+});
+api.get('/logo', (req, res) => {
+  if (!state.settings.companyLogo || !fs.existsSync(LOGO_FILE())) return res.status(404).end();
+  res.set('Cache-Control', 'no-cache').type('image/png').sendFile(LOGO_FILE());
+});
 
 // Validation of department and room fields (errors become 400 through wrap)
 // Group = campus building. Empty = no group (goes to Expansion). Central only takes the Board (fixed floors).

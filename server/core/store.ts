@@ -246,7 +246,7 @@ export function publicState() {
     // the task detail fetches everything from GET /api/tasks/:id
     // the decision draft and the previous deliverable of change requests also stay in the detail only
     tasks: state.tasks.map(({ log, result, checkpoint, ...t }) => ({
-      ...t, logCount: log?.length ?? 0, temResultado: !!result,
+      ...t, logCount: log?.length ?? 0, lastLogAt: log?.at(-1)?.at ?? null, temResultado: !!result,
       ...(t.status === 'erro' && result && { erroResumo: String(result).replace(/^(Erro|Error):\s*/, '').split('\n')[0].slice(0, 200) }),
       ...(t.decisao && { decisao: { ...t.decisao, rascunho: undefined } }),
       ...(t.ajustes && { ajustes: t.ajustes.map(({ texto, em }) => ({ texto, em })) }),

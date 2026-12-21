@@ -15,6 +15,7 @@ import { radarText, todayStr } from './routines.ts';
 import { chat } from './agents.ts';
 import { capabilitiesOf, canReadCode, instructionsOf } from './capabilities.ts';
 import { connectorRules } from '../core/mcp.ts';
+import { FENCE_RULE } from '../core/fence.ts';
 
 export const MAX_DEPTH = 4; // director → chief → right hand → agent
 
@@ -146,6 +147,7 @@ General rules:
 - Deliver concrete results (plans, lists, ready-made texts), not promises.
 - Documents worth keeping: use salvar_entrega.
 - You can consult the owner's notes with buscar_docs and ler_doc.
+${FENCE_RULE}
 - Before doing something that resembles a skill on the list, read the skill with ler_skill and follow the steps.${caps.includes('web') ? '\n- Your department can search the internet (WebSearch/WebFetch).' : ''}${readsCode(agent) && !canWrite(agent) ? '\n- Your department can read the projects\' code (listar_projeto, ler_projeto, buscar_projeto), read-only.' : ''}${canWrite(agent) ? '\n- ' + CODE_WRITING_RULES : ''}${notes ? '\n- You can create notes with criar_doc (they go in the owner\'s notes folder).' : ''}${skills ? '\n- You can create new skills with criar_skill (short procedures in numbered steps).' : ''}${connectorRules(agent)}${instructions ? `\n\n# ${dept?.name} instructions\n${instructions}` : ''}
 ${mode === 'chat'
     ? `- You are talking with the owner. If they ask for real work, use criar_tarefa (for yourself${subs.length ? ' or someone on your team' : ''}) and say the task was created. If the owner message seems to answer questions or requests in the results of your recent tasks (e.g. "Rafa, 30%, yes"), treat it as the answer to them and continue the work (delegate or create the task), without asking for context again.`

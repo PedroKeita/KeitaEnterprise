@@ -1,5 +1,6 @@
 // Notifications: the bell at the top lists what needs your attention (decisions, finished and failed tasks)
 // and Windows notifies you when an agent stops waiting for your decision, even with the app minimized.
+import { shouldNotify, attentionTitle } from './notifyGate.ts';
 import { $, ago, escape, STATUS } from '../ui/util.ts';
 import { ctx, agent } from './ctx.ts';
 import { pendingDecisions, decisionsModal } from '../screens/decisions.ts';
@@ -28,6 +29,10 @@ export function renderBell() {
   bell.classList.toggle('unread', unread);
   bell.setAttribute('aria-label', unread ? 'Notifications (there is something new)' : 'Notifications');
   if (!$('#bell-list').hidden) fillList();
+  // taskbar: "(2) Keita Enterprise" while decisions or reviews wait
+  const waiting = items.filter((i) => i.kind === 'decision' || i.kind === 'review').length;
+  const next = attentionTitle(document.title.replace(/^\(\d+\) /, ''), waiting);
+  if (document.title !== next) document.title = next;
 }
 
 function fillList() {
@@ -36,7 +41,7 @@ function fillList() {
     const name = escape(agent(task.agentId)?.name ?? 'Someone');
     const text = kind === 'decision' ? `${name} needs you: ${escape(task.decisao.pergunta)}` : kind === 'review' ? `${name} delivered: ${escape(task.title)}` : `${name}: ${escape(task.title)}`;
     return `<button type="button" class="bell-item ${kind}" data-kind="${kind}" data-task="${escape(task.id)}">
-      <span class="bell-state">${kind === 'decision' ? 'Decidir' : kind === 'review' ? 'Revisar' : escape(STATUS[kind] ?? kind)}</span>
+      <span class="bell-state">${kind === 'decision' ? 'Decide' : kind === 'review' ? 'Review' : escape(STATUS[kind] ?? kind)}</span>
       <span class="bell-text">${text}</span><span class="sub">${escape(ago(at))}</span></button>`;
   }).join('') : '<p class="sub bell-empty">Nothing new here.</p>';
 }
@@ -61,9 +66,12 @@ document.addEventListener('click', (e) => { if (!(e.target as HTMLElement).close
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('#bell-list').hidden) toggleList(false); });
 
 /** System notification (Windows tray) when a decision arrives. Clicking brings the app up and opens the question. */
+const recent = new Map<string, number>();
+const looking = () => document.visibilityState === 'visible' && document.hasFocus();
 export function notifyDecision(ev: { taskId: string; agentId: string; pergunta: string }) {
   renderBell();
   if (typeof Notification === 'undefined') return;
+  if (!shouldNotify(recent, `decisao-${ev.taskId}`, Date.now(), looking())) return;
   const show = () => {
     const n = new Notification(`${agent(ev.agentId)?.name ?? 'An agent'} needs a decision from you`, { body: ev.pergunta, tag: `decisao-${ev.taskId}` });
     n.onclick = () => { window.focus(); decisionsModal(ev.taskId); };

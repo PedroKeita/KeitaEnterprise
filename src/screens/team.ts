@@ -37,7 +37,7 @@ export function teamModal() {
   modal({
     title: 'Team',
     wide: true,
-    body: `<input name="q" placeholder="Search by name, role, department, building or AI… (Ctrl+K opens this screen)" autocomplete="off">
+    body: `<input name="q" placeholder="Search by name, role, department, building or AI…" autocomplete="off">
       <div class="equipe"><table><thead><tr><th>Employee</th><th>Where</th><th>Now</th><th>AI</th></tr></thead><tbody>${textLines()}</tbody></table></div>`,
     foot: '<button type="button" data-new="department">New department</button><button type="button" data-new="agent" class="primary">Hire employee</button>',
     onOpen: (form, close) => {
@@ -65,9 +65,6 @@ export function teamModal() {
     },
   });
 }
-addEventListener('keydown', (e) => {
-  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); teamModal(); }
-});
 
 export const colorPicker = (current) => `<div class="colors">${COLORS.map((c) =>
   `<label><input type="radio" name="color" value="${c}" aria-label="Color ${c}" ${c === current ? 'checked' : ''}><span style="background:${c}"></span></label>`).join('')}</div>`;

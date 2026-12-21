@@ -72,6 +72,7 @@ export const TOOL_DELEGATE = {
             agente_id: { type: 'string' },
             titulo: { type: 'string' },
             descricao: { type: 'string', description: 'Goal, needed context and exact delivery format' },
+            pronto_quando: { type: 'string', description: 'How you will know it is done: the evidence you expect back (e.g. "a list of 5 sources with dates", "tests pass")' },
           },
           required: ['agente_id', 'titulo', 'descricao'],
         },
@@ -90,6 +91,12 @@ export const TOOL_CREATE = {
   },
 };
 /** Pauses the task and asks the owner. Only for directly requested tasks (not subtasks: those answer to the chief). */
+/** Subtasks ask whoever delegated, not the owner (V2 / O3). */
+export const TOOL_ASK_LEAD = {
+  name: 'perguntar_chefe',
+  description: 'Asks whoever gave you this task a short question you cannot answer by reading the files (a choice, missing context). You get the answer right away and continue. Do not use it for things you can decide yourself.',
+  input_schema: { type: 'object', properties: { pergunta: { type: 'string', description: 'The question, short and direct, with the options you see' } }, required: ['pergunta'] },
+};
 export const TOOL_ASK_OWNER = {
   name: 'pedir_decisao',
   description: 'Whenever you need to ask the owner something, use this tool instead of writing the question in your answer. Use it when the task depends on a choice or information only the owner has (e.g. where to publish, which option to follow, spending something, deleting something). The task pauses without using quota, the question shows up for the owner in Decisions and you continue where you left off when they answer. Give 2 to 4 concrete options and mark the one you recommend. Do not use it for doubts you can resolve yourself by reading the files.',

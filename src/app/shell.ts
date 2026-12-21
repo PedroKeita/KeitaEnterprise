@@ -13,6 +13,7 @@ import { decisionsModal } from '../screens/decisions.ts';
 import { openHome, closeHome, isHomeOpen } from '../screens/home.ts';
 import { closeTaskPanel } from '../screens/taskPanel.ts';
 import { connectorsModal } from '../screens/connectors.ts';
+import { paletteModal } from '../screens/palette.ts';
 
 /** "AIs" meter at the top: one short bar per AI (the first window of each: Claude 5 h, Antigravity week,
  * Copilot month). The full numbers and each brain's state are in the tooltip; clicking opens the AIs screen. */
@@ -53,7 +54,15 @@ $('#queue').addEventListener('click', (e) => {
 export function applyCompanyName() {
   const name = ctx.state.settings?.companyName || 'Keita Enterprise';
   if ($('#brand-name').textContent !== name) $('#brand-name').textContent = name;
-  if (document.title !== name) document.title = name;
+  if (document.title.replace(/^\(\d+\) /, '') !== name) document.title = name; // the bell may add "(2) "
+  // company logo in place of the Keita mark (D14); without it, the K
+  const logo = ctx.state.settings?.companyLogo;
+  const mark = $('.brand .logo');
+  if (mark && mark.dataset.logo !== String(logo ?? '')) {
+    mark.dataset.logo = String(logo ?? '');
+    mark.innerHTML = logo ? `<img src="/api/logo?v=${logo}" alt="">` : 'K';
+    mark.classList.toggle('has-logo', !!logo);
+  }
   const owner = String(ctx.state.settings?.ownerName || '').trim();
   const initials = owner ? owner.split(/\s+/).map((w) => w[0]).slice(0, 2).join('').toUpperCase() : 'ME';
   if ($('#owner-initials').textContent !== initials) $('#owner-initials').textContent = initials;
@@ -71,7 +80,7 @@ export function setScreen(screen) {
     if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
   });
 }
-const SCREEN_OF = { home: 'home', 'new-task-ctrl': undefined, decisions: 'decisions', office: 'office', tasks: 'tasks', deliverables: 'deliverables', team: 'team', routines: 'routines', quotas: 'ai', connections: 'ai', connectors: 'connectors', settings: 'settings', help: 'help', shortcuts: 'help' };
+const SCREEN_OF = { home: 'home', 'new-task-ctrl': undefined, decisions: 'decisions', office: 'office', tasks: 'tasks', deliverables: 'deliverables', team: 'team', search: undefined, routines: 'routines', quotas: 'ai', connections: 'ai', connectors: 'connectors', settings: 'settings', help: 'help', shortcuts: 'help' };
 /** Background screen when no window is open: Tasks if the board is open, otherwise Office. */
 export const baseScreen = () => (!$('#board').classList.contains('hidden') ? 'tasks' : isHomeOpen() ? 'home' : 'office');
 new MutationObserver(() => { if (!$('#modal-root').children.length) setScreen(baseScreen()); }).observe($('#modal-root'), { childList: true });
@@ -86,6 +95,7 @@ export function runAction(a: string) {
   if (a === 'new-task') newTaskModal();
   if (a === 'meeting') openMeeting();
   if (a === 'team') teamModal();
+  if (a === 'search') paletteModal();
   if (a === 'quotas') quotasModal();
   if (a === 'routines') routinesModal();
   if (a === 'shortcuts') shortcutsModal();

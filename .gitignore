@@ -6,3 +6,6 @@ logs/
 _to_delete/
 build/
 release/
+
+# Python cache
+__pycache__/

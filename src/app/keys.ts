@@ -45,7 +45,7 @@ export function runShortcut(id: string) {
 addEventListener('keydown', (e) => {
   if (e.defaultPrevented || e.repeat) return;
   const s = matchShortcut(e, isTyping(document.activeElement), ctx.prefs.singleKeys);
-  if (!s || s.id === 'team') return; // Ctrl+K already has its own
+  if (!s || s.id === 'search') return; // Ctrl+K has its own (src/screens/palette.ts)
   const modalOpen = !!document.querySelector('#modal-root')?.children.length;
   if (modalOpen && s.id !== 'show-shortcuts') return;
   e.preventDefault();

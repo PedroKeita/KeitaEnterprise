@@ -18,7 +18,7 @@ export interface Shortcut {
 
 export const SHORTCUTS: Shortcut[] = [
   { id: 'show-shortcuts', keys: '?', aria: 'Shift+?', label: 'Show this list of shortcuts', key: '?', single: true },
-  { id: 'team', keys: 'Ctrl + K', aria: 'Control+K', label: 'Find an employee, room or AI', key: 'k', ctrl: true },
+  { id: 'search', keys: 'Ctrl + K', aria: 'Control+K', label: 'Search or run: employees, tasks, deliverables and actions', key: 'k', ctrl: true },
   { id: 'new-task', keys: 'Alt + N', aria: 'Alt+N', label: 'New task', key: 'n', alt: true },
   { id: 'home', keys: 'Alt + I', aria: 'Alt+I', label: 'Home', key: 'i', alt: true },
   { id: 'new-task-ctrl', keys: 'Ctrl + N', aria: 'Control+N', label: 'New task (from any screen)', key: 'n', ctrl: true },

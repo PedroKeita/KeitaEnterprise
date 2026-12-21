@@ -5,7 +5,7 @@ const { app, BrowserWindow, Tray, Menu, shell, nativeImage, Notification, utilit
 const path = require('node:path');
 const fs = require('node:fs');
 const http = require('node:http');
-const { spawn } = require('node:child_process');
+const { spawn, execFileSync } = require('node:child_process');
 
 const ROOT = path.resolve(__dirname, '..');
 // Installed: the server ships with the app (resources/server) and runs inside Electron itself, no Node install needed.
@@ -179,15 +179,47 @@ async function restartIfStale() {
   try { newest = newestServerFile(); } catch (e) { console.error('[server] could not read server/:', e.message); return false; }
   if (startedAt && newest <= startedAt) return false;
   console.log(`[server] code is newer than the running server (${startedAt ? new Date(startedAt).toISOString() : 'old version'}): restarting`);
-  restartServer();
+  await restartServer();
   return true;
 }
 
-function restartServer() {
-  const req = http.request(`http://127.0.0.1:${PORT}/api/admin/reiniciar`, { method: 'POST' }, (res) => res.resume());
-  req.on('error', () => {});
-  req.end();
-  setTimeout(async () => { await waitForServer(); win?.loadURL(URL); }, 2500);
+/** PIDs listening on the server port (Windows netstat; elsewhere lsof). */
+function pidsOnPort() {
+  try {
+    if (process.platform === 'win32') {
+      const out = execFileSync('netstat', ['-ano', '-p', 'TCP'], { encoding: 'utf8', windowsHide: true });
+      return [...new Set(out.split(/\r?\n/).map((l) => l.trim().split(/\s+/))
+        .filter((p) => p.length >= 5 && p[1].endsWith(`:${PORT}`) && p[3] === 'LISTENING').map((p) => Number(p[4])).filter(Boolean))];
+    }
+    return execFileSync('lsof', ['-ti', `tcp:${PORT}`, '-sTCP:LISTEN'], { encoding: 'utf8' }).split(/\s+/).map(Number).filter(Boolean);
+  } catch { return []; }
+}
+
+let restarting = false;
+/**
+ * Restarts the server. Installed: the server is a child of the app. From source: stops whatever holds the port
+ * (an old server may not know the restart route) and starts it again, then reloads the window.
+ */
+async function restartServer() {
+  if (restarting) return;
+  restarting = true;
+  try {
+    if (PACKAGED) { serverProc ? serverProc.kill() : startPackagedServer(); }
+    else {
+      for (const pid of pidsOnPort()) {
+        try {
+          if (process.platform === 'win32') execFileSync('taskkill', ['/PID', String(pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' });
+          else process.kill(pid, 'SIGKILL');
+        } catch { /* already gone */ }
+      }
+      for (let i = 0; i < 20 && pidsOnPort().length; i++) await new Promise((r) => setTimeout(r, 250));
+      fs.mkdirSync(LOG_DIR, { recursive: true });
+      fs.appendFileSync(path.join(LOG_DIR, 'reinicio.log'), `restart ${new Date().toISOString()} (app)\n`);
+      startServer();
+    }
+    await new Promise((r) => setTimeout(r, 1500));
+    if (await waitForServer()) win?.loadURL(URL);
+  } finally { restarting = false; }
 }
 
 function createTray() {
@@ -215,13 +247,14 @@ if (!app.requestSingleInstanceLock()) {
     createWindow(hidden);
     createTray();
     if (!(await isServerUp())) startServer();
-    else if (await restartIfStale()) await new Promise((r) => setTimeout(r, 2500)); // restartServer reloads the window once the new one is up
+    else await restartIfStale(); // restartServer waits for the new one and reloads the window
     if (await waitForServer()) win.loadURL(URL);
     else win.webContents.executeJavaScript(`document.getElementById('m').textContent=${JSON.stringify(`Could not start the server. See the file ${path.join(LOG_DIR, 'servidor.log')}`)}`);
     if (PACKAGED) checkUpdates();
     // watchdog: if the server goes down (e.g. a failed restart), start it again automatically
     let failures = 0;
     setInterval(async () => {
+      if (restarting) return;
       if (await isServerUp()) { failures = 0; return; }
       if (++failures < 2) return;
       failures = -3; // give it time to come up before trying again

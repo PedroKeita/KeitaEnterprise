@@ -23,6 +23,7 @@ import { evaluateResponse } from '../core/response.ts';
 import type { NewTask } from '../core/types.ts';
 import { MAX_DEPTH, bump, rankOf, subordinates, actionablesOf, readsCode, systemPrompt } from './hierarchy.ts';
 import { hasCapability } from './capabilities.ts';
+import { untrusted } from '../core/fence.ts';
 import { isMcpTool, resolveTool, permissionOf, callMcpTool } from '../core/mcp.ts';
 
 /** Asking the owner before a connector tool runs (permission "ask"): becomes a Decision. */
@@ -35,7 +36,7 @@ export function mcpPermissionDecision(agentId: string, connectorName: string, co
     recomendada: null, origem: 'agente', agentId, pedidaEm: Date.now(), mcp: { connector: connectorId, tool, key },
   };
 }
-import { toolsFor, TOOL_ASK_OWNER } from './tools.ts';
+import { toolsFor, TOOL_ASK_OWNER, TOOL_ASK_LEAD } from './tools.ts';
 import { adjustmentFrom, adjustmentsSummary } from '../core/review.ts';
 import { decisionFromTool, decisionFromAnswer, ownerAnswer, decisionsSummary, type Decision } from '../core/decision.ts';
 import { saveDeliverable, listDeliverables, readDeliverable, searchDocs, readDoc, writeDoc } from './documents.ts';
@@ -323,13 +324,14 @@ export async function delegateBatch(task, agent, depth, taskArr = []) {
   bump(agent.id, 'waiting', +1);
   try {
     const results = await Promise.all(valid.map(async ({ colega: peer, t }, i) => {
-      const sub = createTask({ agentId: peer.id, title: t.titulo, description: t.descricao, parentId: task.id, createdBy: agent.id });
+      const doneWhen = String(t.pronto_quando ?? '').trim().slice(0, 500);
+      const sub = createTask({ agentId: peer.id, title: t.titulo, description: `${t.descricao ?? ''}${doneWhen ? `\n\nDone when: ${doneWhen}` : ''}`, parentId: task.id, createdBy: agent.id });
       log(task, `Delegated "${t.titulo}" to ${peer.name}`);
       // the "head" visits the desks one at a time (visual only)
       setTimeout(() => emit({ type: 'visit', from: agent.id, to: peer.id, text: `${peer.name}: ${t.titulo}` }), i * 7000);
       const r = await runTask(sub.id, depth + 1);
       log(task, `${peer.name} returned "${t.titulo}"`);
-      return `## Result from ${peer.name} (${t.titulo})\n${r}`;
+      return `## Result from ${peer.name} (${t.titulo})${doneWhen ? `\nYou asked for: ${doneWhen}. Check the result against it before using it.` : ''}\n${r}`;
     }));
     return results.join('\n\n') + (errors.length ? `\n\nNot sent:\n${errors.join('\n')}` : '');
   } finally {
@@ -348,9 +350,10 @@ export async function commonTool(agent, name, input, task) {
     const f = (input.filtro ?? '').toLowerCase();
     return JSON.stringify(listDeliverables().map((d) => d.path).filter((p) => p.toLowerCase().includes(f)).slice(0, 50));
   }
-  if (name === 'ler_entrega') return readDeliverable(input.caminho);
-  if (name === 'buscar_docs') return searchDocs(String(input.consulta ?? ''));
-  if (name === 'ler_doc') return readDoc(String(input.caminho ?? ''));
+  // outside text reaches the AI fenced (V2 / O4)
+  if (name === 'ler_entrega') return untrusted(`deliverable ${input.caminho}`, readDeliverable(input.caminho));
+  if (name === 'buscar_docs') return untrusted('notes search results', searchDocs(String(input.consulta ?? '')));
+  if (name === 'ler_doc') return untrusted(`note ${input.caminho}`, readDoc(String(input.caminho ?? '')));
   if (name === 'ler_skill') return readSkill(String(input.nome ?? ''));
   if (isMcpTool(name)) {
     const hit = resolveTool(name);
@@ -359,7 +362,8 @@ export async function commonTool(agent, name, input, task) {
     if (perm === 'block') return `Erro: the owner blocked ${hit.tool.name} on ${hit.connector.name}.`;
     if (perm === 'ask' && !task?.mcpGrants?.includes(name)) return `Erro: ${hit.tool.name} on ${hit.connector.name} needs the owner's permission. Create a task for it (the owner is asked before it runs).`;
     try {
-      const r = await callMcpTool(hit.connector, hit.tool.name, input);
+      const raw = await callMcpTool(hit.connector, hit.tool.name, input);
+      const r = raw.startsWith('Erro:') ? raw : untrusted(`${hit.connector.name} / ${hit.tool.name} result`, raw);
       if (task) log(task, `${hit.connector.name}: ${hit.tool.name}`, { tipo: 'ferramenta', conector: hit.connector.id });
       return r;
     } catch (e) { return `Erro: ${hit.connector.name} did not answer (${e?.message ?? e}).`; }
@@ -370,9 +374,9 @@ export async function commonTool(agent, name, input, task) {
   }
   if (name === 'listar_projeto' || name === 'ler_projeto' || name === 'buscar_projeto') {
     if (!readsCode(agent)) return 'Your department cannot read the projects\' code (capability "Read project code").';
-    if (name === 'listar_projeto') return listProject(String(input.caminho ?? ''));
-    if (name === 'buscar_projeto') return searchProject(String(input.texto ?? ''), String(input.caminho ?? ''));
-    return readProject(String(input.caminho ?? ''), input.de, input.ate);
+    if (name === 'listar_projeto') return untrusted('project listing', listProject(String(input.caminho ?? '')));
+    if (name === 'buscar_projeto') return untrusted('project search results', searchProject(String(input.texto ?? ''), String(input.caminho ?? '')));
+    return untrusted(`project file ${input.caminho}`, readProject(String(input.caminho ?? ''), input.de, input.ate));
   }
   if (name === 'escrever_arquivo' || name === 'editar_arquivo' || name === 'verificar_projeto') {
     if (!canWrite(agent)) return 'Your department is not allowed to write code.';
@@ -390,6 +394,36 @@ export async function commonTool(agent, name, input, task) {
     return writeDoc(agent, String(input.caminho ?? 'nota.md'), String(input.conteudo ?? ''));
   }
   return null;
+}
+
+/**
+ * A subtask's question goes to whoever delegated it (V2 / O3, idea from Orca): one short answer from the lead,
+ * with the parent task as context, and the work goes on. If the lead can't answer, the agent follows its best
+ * assumption and says so; the lead sees the question in its own timeline.
+ */
+export async function askLead(task, agent, question: string) {
+  const parent = state.tasks.find((t) => t.id === task.parentId);
+  const lead = findAgent(parent?.agentId ?? task.createdBy);
+  const q = question.replace(/\s+/g, ' ').trim().slice(0, 600);
+  if (!q) return 'Erro: write the question.';
+  if (!lead) return 'Nobody to ask: follow your best assumption and say which one you made.';
+  log(task, `Asked ${lead.name}: ${q}`, { tipo: 'pergunta' });
+  if (parent) log(parent, `${agent.name} asked: ${q}`, { tipo: 'pergunta' });
+  emit({ type: 'visit', from: agent.id, to: lead.id, text: `${agent.name}: ${q.slice(0, 80)}` });
+  try {
+    const answer = await llmLoop({
+      agent: parent ? taskBrain(lead, parent).ag : lead, // a deadline task keeps its free AI
+      system: systemPrompt(lead, 'task'),
+      messages: [{ role: 'user', content: `You delegated "${task.title}" to ${agent.name} as part of your task "${parent?.title ?? ''}".\n\nYour task:\n${String(parent?.description ?? '').slice(0, 3000)}\n\n${agent.name} asks: ${q}\n\nAnswer in up to 5 sentences, deciding what you can. If only the owner can decide, say "Follow your best assumption and flag it in your report" and suggest which one.` }],
+      maxTurns: 1, effort: 'low',
+    });
+    const text = String(answer ?? '').trim() || 'Follow your best assumption and flag it in your report.';
+    log(task, `${lead.name} answered: ${text.slice(0, 300)}`, { tipo: 'pergunta' });
+    if (parent) { log(parent, `You answered ${agent.name}: ${text.slice(0, 300)}`, { tipo: 'pergunta' }); changed(); }
+    return `${lead.name} answered: ${text}`;
+  } catch (e) {
+    return `${lead.name} could not answer now (${e?.message ?? e}). Follow your best assumption and flag it in your report.`;
+  }
 }
 
 export async function realTask(task, agent, depth) {
@@ -416,6 +450,12 @@ export async function realTask(task, agent, depth) {
         return 'Permission requested from the owner. Stop now and answer only "Waiting for the owner."; the task continues when they answer.';
       }
     }
+    if (name === 'perguntar_chefe' && !canAsk) {
+      const answer = await askLead(task, agent, String(input.pergunta ?? ''));
+      task.checkpoint = addStep(task.checkpoint, name, input, answer);
+      changed();
+      return answer;
+    }
     if (name === 'pedir_decisao' && canAsk) {
       const { decision, error } = decisionFromTool(input, agent.id);
       if (error) return `Erro: ${error}`;
@@ -439,7 +479,7 @@ export async function realTask(task, agent, depth) {
     effort: modeName.effort, // high effort only in the final review
     web: usesWeb(agent) && !modeName.semWeb, maxTurns: canWrite(agent) ? 40 : undefined,
     messages,
-    tools: canAsk ? [...toolsFor(agent, 'task'), TOOL_ASK_OWNER] : toolsFor(agent, 'task'),
+    tools: canAsk ? [...toolsFor(agent, 'task'), TOOL_ASK_OWNER] : task.parentId ? [...toolsFor(agent, 'task'), TOOL_ASK_LEAD] : toolsFor(agent, 'task'),
     onTool,
   });
   if (asked) throw new NeedsOwner(asked);

@@ -1,5 +1,6 @@
 // Home "Since you left" (Figma W01): what changed since the last visit, what needs you,
 // failures with "Try again", upcoming deadlines and the latest finished tasks. Opens beside the office.
+import { stalledTasks, quietMinutes } from '../app/stall.ts';
 import { $, api, toast, escape } from '../ui/util.ts';
 import { ctx, agent, dept } from '../app/ctx.ts';
 import { pendingDecisions, decisionsModal } from './decisions.ts';
@@ -61,6 +62,7 @@ export function renderHome() {
   const deadlines = main
     .filter((t) => t.prazo && !['concluida', 'erro'].includes(t.status) && t.prazo - Date.now() < 2 * DAY)
     .sort((a, b) => a.prazo - b.prazo);
+  const stalled = stalledTasks(ctx.state.tasks, Date.now());
   const owner = String(ctx.state.settings?.ownerName || '').trim().split(/\s+/)[0];
   panel().innerHTML = `
     <div class="home-head">
@@ -83,6 +85,10 @@ export function renderHome() {
     ${failed.slice(0, 2).map((t) => `<div class="home-alert" role="status">
       <div><b>${who(t)}</b> · ${escape(t.title)}<div class="sub">${escape(String(t.erroResumo ?? '').slice(0, 140)) || 'The task failed. Nothing was lost.'}</div></div>
       <button type="button" data-act="retry" data-task="${escape(t.id)}">Try again</button></div>`).join('')}
+    ${stalled.slice(0, 2).map((t) => `<div class="home-alert stuck" role="status">
+      <div><b>${who(t)}</b> · ${escape(t.title)}<div class="sub">No news for ${quietMinutes(t, Date.now())} min. The AI may be stuck.</div></div>
+      <button type="button" data-act="open" data-task="${escape(t.id)}">Open</button>
+      <button type="button" data-act="pause" data-task="${escape(t.id)}">Pause</button></div>`).join('')}
     ${deadlines.length ? `<h3 class="home-title">Upcoming deadlines</h3><ul class="home-list">${deadlines.slice(0, 3).map((t) => `<li><button type="button" class="link" data-act="open" data-task="${escape(t.id)}">${escape(t.title)}</button><span class="text-mono sub">${new Date(t.prazo).toLocaleDateString('en-US', { day: '2-digit', month: '2-digit' })}</span></li>`).join('')}</ul>` : ''}
     <div class="home-row"><h3 class="home-title">Done</h3>${done.length ? `<button type="button" class="link" data-act="board">See all ${done.length} tasks →</button>` : ''}</div>
     ${done.length ? `<ul class="home-list">${done.slice(0, 3).map((t) => `<li><button type="button" class="link" data-act="open" data-task="${escape(t.id)}">✓ ${escape(t.title)}</button><span class="text-mono sub">${time(t.updatedAt)}</span></li>`).join('')}</ul>` : '<p class="sub">No tasks finished in this period.</p>'}`;
@@ -98,6 +104,10 @@ panel().addEventListener('click', async (e) => {
     if (b.dataset.act === 'review') reviewModal(id);
     if (b.dataset.act === 'open') openTaskPanel(id);
     if (b.dataset.act === 'board') { closeHome(); toggleBoard(); }
+    if (b.dataset.act === 'pause') { await api(`/tasks/${id}/pausar`, { method: 'POST' }); toast('Pause requested'); }
     if (b.dataset.act === 'retry') { await api(`/tasks/${id}/retry`, { method: 'POST', body: {} }); toast('Trying again'); }
   } catch (err) { toast(err.message, 'erro'); }
 });
+
+// stuck tasks depend on the clock, not only on new events
+setInterval(() => renderHome(), 60000);
