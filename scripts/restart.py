@@ -1,11 +1,11 @@
-"""Reinicia o servidor do Keita Enterprise e espera ele responder.
+"""Restarts the Keita Enterprise server and waits for it to respond.
 
-Uso:
-  python scripts/restart.py            # para, gera o build da tela, sobe e confere
+Usage:
+  python scripts/restart.py            # stop, build the UI, start and check
   python scripts/restart.py --no-build
-  python scripts/restart.py --stop     # só para
+  python scripts/restart.py --stop     # stop only
 
-Sai com código 0 se o servidor respondeu; senão mostra o fim de logs/servidor.log e sai com 1.
+Exits with code 0 if the server responded; otherwise prints the tail of logs/servidor.log and exits with 1.
 """
 import os
 import re
@@ -49,19 +49,19 @@ def stop(p: int) -> None:
     for pid in pids:
         cmd = ["taskkill", "/PID", str(pid), "/T", "/F"] if WIN else ["kill", "-9", str(pid)]
         subprocess.run(cmd, capture_output=True)
-    for _ in range(20):  # espera a porta liberar
+    for _ in range(20):  # wait for the port to be released
         if not pids_on_port(p):
             break
         time.sleep(0.25)
-    print(f"parado ({len(pids)} processo(s))" if pids else "nada rodando na porta")
+    print(f"stopped ({len(pids)} process(es))" if pids else "nothing running on the port")
 
 
 def build() -> None:
-    print("gerando o build da tela…")
+    print("building the UI…")
     r = subprocess.run("npx vite build", cwd=RAIZ, shell=True, capture_output=True, text=True, errors="ignore")
     if r.returncode != 0:
         print(r.stdout[-2000:], r.stderr[-2000:])
-        sys.exit("build falhou; servidor não foi iniciado")
+        sys.exit("build failed; server was not started")
 
 
 def start() -> None:
@@ -69,12 +69,12 @@ def start() -> None:
     os.makedirs(os.path.dirname(LOG), exist_ok=True)
     try:
         log = open(LOG, "w", encoding="utf-8")
-    except PermissionError:  # um processo antigo (npm/cmd) ainda segura o arquivo: usa outro
+    except PermissionError:  # an old process (npm/cmd) still holds the file: use another one
         LOG = os.path.join(RAIZ, "logs", f"servidor-{int(time.time())}.log")
         log = open(LOG, "w", encoding="utf-8")
     opcoes = {"cwd": RAIZ, "stdout": log, "stderr": subprocess.STDOUT, "stdin": subprocess.DEVNULL}
     if WIN:
-        # sem janela e fora deste processo: o servidor continua depois que o script termina
+        # no window and detached from this process: the server keeps running after the script ends
         opcoes["creationflags"] = subprocess.CREATE_NO_WINDOW | subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP
     else:
         opcoes["start_new_session"] = True
@@ -106,9 +106,9 @@ def main() -> None:
     start()
     t0 = time.time()
     if wait_until_up(p):
-        print(f"servidor no ar em http://localhost:{p} ({time.time() - t0:.0f} s) · log: {os.path.relpath(LOG, RAIZ)}")
+        print(f"server up at http://localhost:{p} ({time.time() - t0:.0f} s) · log: {os.path.relpath(LOG, RAIZ)}")
         return
-    print(f"o servidor não respondeu em {ESPERA_MAX_S} s. Fim do log:")
+    print(f"the server did not respond within {ESPERA_MAX_S} s. End of log:")
     if os.path.exists(LOG):
         with open(LOG, encoding="utf-8", errors="ignore") as f:
             print("".join(f.readlines()[-30:]))

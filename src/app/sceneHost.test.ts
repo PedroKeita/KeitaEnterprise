@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { SceneHost } from './sceneHost.ts';
 
-/** Cena falsa: só anota o que recebeu. */
+/** Fake scene: only records what it received. */
 function fakeScene(mode) {
   const log = [];
   const s: any = { mode, log, disposed: false, currentFloor: null };
@@ -20,7 +20,7 @@ const STATE = {
   agents: [{ id: 'ag_1', name: 'Isa', departmentId: 'dep_diretoria', rank: 'diretora', roomId: null, status: 'livre' }],
 };
 
-test('troca de cena: a nova recebe layout, planos, estado e seleção; a antiga recebe dispose', () => {
+test('scene switch: the new one gets layout, plans, state and selection; the old one gets dispose', () => {
   const made = [];
   const host = new SceneHost((m) => { const s = fakeScene(m); made.push(s); return s; }, { onSelectAgent: () => {} });
   host.setState(STATE);
@@ -40,7 +40,7 @@ test('troca de cena: a nova recebe layout, planos, estado e seleção; a antiga 
   assert.equal(host.view, next);
 });
 
-test('estado igual não remonta o cenário, só atualiza', () => {
+test('the same state does not rebuild the set, it only updates', () => {
   const host = new SceneHost((m) => fakeScene(m), {});
   host.setState(STATE);
   host.setState({ ...STATE, agents: [{ ...STATE.agents[0], status: 'trabalhando' }] });

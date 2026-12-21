@@ -1,4 +1,4 @@
-// Junta o servidor (TypeScript) num único arquivo JavaScript que o Electron roda sem precisar de Node instalado.
+// Bundles the server (TypeScript) into a single JavaScript file that Electron runs without Node installed.
 import { build } from 'esbuild';
 
 await build({
@@ -8,10 +8,10 @@ await build({
   platform: 'node',
   format: 'esm',
   target: 'node22',
-  // nativos e só de desenvolvimento ficam de fora (o terminal embutido vai ao lado, em node_modules)
+  // native and dev-only packages stay out (the embedded terminal ships alongside, in node_modules)
   external: ['@lydell/node-pty', 'vite', 'electron'],
-  // dependências CommonJS (express) precisam de require dentro do ESM
+  // CommonJS dependencies (express) need require inside ESM
   banner: { js: "import { createRequire as __cr } from 'node:module'; const require = __cr(import.meta.url);" },
   logLevel: 'warning',
 });
-console.log('servidor empacotado em build/server/server.mjs');
+console.log('server bundled into build/server/server.mjs');

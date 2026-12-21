@@ -1,28 +1,28 @@
-// Decisões do dono: quando um agente precisa de uma escolha sua, a tarefa para (sem gastar cota),
-// a pergunta vai para a tela Decisões e a tarefa retoma com a resposta.
-// Puro: monta, confere e resume decisões, sem estado nem IA. Fácil de testar.
+// Owner decisions: when an agent needs a choice from you, the task stops (without spending quota),
+// the question goes to the Decisions screen and the task resumes with the answer.
+// Pure: builds, checks and summarizes decisions, with no state or AI. Easy to test.
 
 export interface DecisionOption {
   titulo: string;
   detalhe?: string;
 }
 
-/** Pergunta aberta numa tarefa (campo `decisao` da tarefa, em dados). */
+/** Open question on a task (the task's `decisao` field, in data). */
 export interface Decision {
   pergunta: string;
   contexto: string;
   opcoes: DecisionOption[];
-  /** Índice da opção recomendada pelo agente, ou null. */
+  /** Index of the option the agent recommends, or null. */
   recomendada: number | null;
-  /** 'agente' = o agente usou pedir_decisao; 'resposta' = a resposta final era uma pergunta ao dono. */
+  /** 'agente' = the agent used pedir_decisao; 'resposta' = the final answer was a question to the owner. */
   origem: 'agente' | 'resposta';
   agentId: string;
   pedidaEm: number;
-  /** Texto que o agente já tinha escrito quando perguntou (só quando a origem é a resposta). */
+  /** Text the agent had already written when it asked (only when the origin is the answer). */
   rascunho?: string;
 }
 
-/** Decisão já respondida (campo `decisoes` da tarefa). */
+/** Already answered decision (the task's `decisoes` field). */
 export interface AnsweredDecision {
   pergunta: string;
   resposta: string;
@@ -39,10 +39,10 @@ const MAX_DRAFT = 2000;
 
 const clip = (v: unknown, n: number) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
 
-/** Lê os argumentos da ferramenta pedir_decisao. Devolve a decisão ou um erro para o agente corrigir. */
+/** Reads the pedir_decisao tool arguments. Returns the decision or an error for the agent to fix. */
 export function decisionFromTool(input: any, agentId: string, now = Date.now()): { decision?: Decision; error?: string } {
   const pergunta = clip(input?.pergunta, MAX_QUESTION);
-  if (pergunta.length < 5) return { error: 'Escreva a pergunta para o dono em "pergunta".' };
+  if (pergunta.length < 5) return { error: 'Write the question for the owner in "pergunta".' };
   const raw = Array.isArray(input?.opcoes) ? input.opcoes : [];
   const opcoes = raw
     .map((o) => (typeof o === 'string' ? { titulo: clip(o, MAX_TITLE) } : { titulo: clip(o?.titulo, MAX_TITLE), detalhe: clip(o?.detalhe, MAX_DETAIL) || undefined }))
@@ -52,13 +52,13 @@ export function decisionFromTool(input: any, agentId: string, now = Date.now()):
   return { decision: { pergunta, contexto: clip(input?.contexto, MAX_CONTEXT), opcoes, recomendada: rec, origem: 'agente', agentId, pedidaEm: now } };
 }
 
-// Frases de quem está pedindo uma escolha ou confirmação ao dono.
-const ASKS = /\b(voc[eê] prefere|prefere que|qual (voc[eê]|das op[cç][oõ]es|op[cç][aã]o|caminho)|quer que eu|deseja que eu|posso (seguir|continuar|prosseguir|fazer)|devo (seguir|continuar|usar|fazer)|me (diga|confirme|avise)|confirma(r)? (se|que|qual)|pode confirmar|o que voc[eê] (acha|prefere|decide)|como (voc[eê] )?prefere)\b/i;
-// Pergunta feita a você: segunda pessoa (você, sua, seu, te…). "Qual é a capital? Brasília." não conta.
-const SECOND_PERSON = /\b(voc[eê]s?|sua|suas|seu|seus|te|contigo|prefere|quer|deseja|pode|consegue|topa)\b/i;
-// Pedido de resposta sem ponto de interrogação: "Me diga…", "Aguardo sua resposta".
-const REQUEST = /\b(me (diga|conte|fale|avise|confirme|responda|passe|mande|informe)|aguardo (a |o )?(sua|seu)|preciso (que voc[eê]|saber|da sua)|assim que voc[eê] (responder|confirmar|disser))\b/i;
-// Até onde procurar a pergunta (a última parte da resposta).
+// Phrases of someone asking the owner for a choice or confirmation (English and Portuguese: the owner may write in either).
+const ASKS = /\b(would you (prefer|like)|do you (prefer|want)|which (one|option|path|approach|do you)|want me to|should I (go|continue|proceed|use|do)|can I (go ahead|continue|proceed)|let me know|(please|could you|can you) confirm|what do you (think|prefer|decide)|how would you like|voc[eê] prefere|prefere que|qual (voc[eê]|das op[cç][oõ]es|op[cç][aã]o|caminho)|quer que eu|deseja que eu|posso (seguir|continuar|prosseguir|fazer)|devo (seguir|continuar|usar|fazer)|me (diga|confirme|avise)|confirma(r)? (se|que|qual)|pode confirmar|o que voc[eê] (acha|prefere|decide)|como (voc[eê] )?prefere)\b/i;
+// A question addressed to you: second person (you, your…). "What is the capital? Brasília." doesn't count.
+const SECOND_PERSON = /\b(you|your|yours|voc[eê]s?|sua|suas|seu|seus|te|contigo|prefere|quer|deseja|pode|consegue|topa)\b/i;
+// A request for an answer without a question mark: "Let me know…", "I'll wait for your answer".
+const REQUEST = /\b(let me know|tell me|please (confirm|reply|answer|tell me|let me know)|(I'?ll|I will) wait for your|waiting for your (answer|reply|decision|confirmation)|I need (you to|to know|your)|once you (reply|answer|confirm|tell me)|me (diga|conte|fale|avise|confirme|responda|passe|mande|informe)|aguardo (a |o )?(sua|seu)|preciso (que voc[eê]|saber|da sua)|assim que voc[eê] (responder|confirmar|disser))\b/i;
+// How far back to look for the question (the last part of the answer).
 const TAIL_PARAGRAPHS = 5;
 
 const plain = (t: string) => t.replace(/[*_`#>]/g, '').replace(/^\s*[-•]\s*/, '').trim();
@@ -66,14 +66,14 @@ const sentences = (paragraph: string) => paragraph.split(/(?<=[?.!])\s+|\n+/).ma
 const isQuestion = (sent: string) => sent.endsWith('?') && (ASKS.test(sent) || SECOND_PERSON.test(sent));
 const isRequest = (sent: string) => REQUEST.test(sent);
 
-// Resposta curta e sem arquivo salvo que pergunta algo ao dono quase sempre está parada esperando ele.
+// A short answer with no saved file that asks the owner something is almost always stopped waiting for them.
 const SHORT_ANSWER = 2500;
-// Oferta de ajuda no fim de uma entrega ("Quer que eu detalhe mais?") não é pedido: a entrega já está pronta.
-const OFFER = /^(e )?(quer|deseja|gostaria|prefere) que eu (tamb[eé]m |ainda )?(detalhe|aprofunde|expanda|explique|fa[cç]a mais|ajude|crie mais|adicione mais)|^posso (tamb[eé]m|ajudar|detalhar|aprofundar|explicar)|^se (quiser|precisar|preferir)/i;
+// An offer of help at the end of a deliverable ("Want me to go deeper?") is not a request: the deliverable is done.
+const OFFER = /^(and )?(would you like|do you want|want) me to (also |still )?(expand|detail|elaborate|explain|go deeper|do more|help|create more|add more)|^I can (also|help|expand|elaborate|explain|go deeper)|^if you('d)? (like|want|need|prefer)|^(e )?(quer|deseja|gostaria|prefere) que eu (tamb[eé]m |ainda )?(detalhe|aprofunde|expanda|explique|fa[cç]a mais|ajude|crie mais|adicione mais)|^posso (tamb[eé]m|ajudar|detalhar|aprofundar|explicar)|^se (quiser|precisar|preferir)/i;
 
 interface Ask { pergunta: string; opcoes: DecisionOption[] }
 
-/** Lista logo depois da pergunta (2 a 5 itens) vira opções: "**Estudos**: inglês…" → título "Estudos", detalhe "inglês…". */
+/** A list right after the question (2 to 5 items) becomes options: "**Studies**: English…" → title "Studies", detail "English…". */
 function optionsAfter(paragraphs: string[], index: number): DecisionOption[] {
   const next = paragraphs[index + 1] ?? '';
   const lines = next.split('\n').map((l) => l.trim()).filter(Boolean);
@@ -87,15 +87,15 @@ function optionsAfter(paragraphs: string[], index: number): DecisionOption[] {
   });
 }
 
-/** Acha o pedido ao dono no fim da resposta. Numa resposta curta e sem entrega salva, basta os parágrafos finais
- *  perguntarem algo a você; numa entrega longa ou salva, o último parágrafo precisa pedir algo (oferta de ajuda não conta).
- *  A pergunta mostrada é a primeira desse trecho. */
+/** Finds the request to the owner at the end of the answer. In a short answer with no saved deliverable, it is enough for the last paragraphs
+ *  to ask you something; in a long or saved deliverable, the last paragraph must ask for something (an offer of help doesn't count).
+ *  The question shown is the first one in that part. */
 export function findAsk(textValue: unknown, delivered = false): Ask | null {
   const t = String(textValue ?? '').trim();
   if (!t) return null;
   const paragraphs = t.split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean);
   const asks = (p: string) => sentences(p).some((x) => isQuestion(x) || isRequest(x));
-  // entrega longa ou já salva: só para se o último parágrafo pedir algo de verdade (não uma oferta de ajuda)
+  // long or already saved deliverable: stop only if the last paragraph really asks for something (not an offer of help)
   const long = delivered || t.length > SHORT_ANSWER;
   if (long && !sentences(paragraphs.at(-1) ?? '').some((x) => (isQuestion(x) || isRequest(x)) && !OFFER.test(x))) return null;
   const start = Math.max(0, paragraphs.length - TAIL_PARAGRAPHS);
@@ -105,13 +105,13 @@ export function findAsk(textValue: unknown, delivered = false): Ask | null {
   return { pergunta: clip(sentence, MAX_QUESTION), opcoes: optionsAfter(paragraphs, first) };
 }
 
-/** Só a pergunta (ou null). */
+/** Just the question (or null). */
 export function ownerQuestion(textValue: unknown, delivered = false): string | null {
   return findAsk(textValue, delivered)?.pergunta ?? null;
 }
 
-/** Decisão montada a partir de uma resposta que pergunta algo ao dono. A lista logo depois da pergunta vira opções;
- *  sem lista, o dono responde em texto. `delivered`: a tarefa já salvou arquivo (aí só vale se o fim pedir resposta). */
+/** Decision built from an answer that asks the owner something. The list right after the question becomes options;
+ *  without a list, the owner answers in text. `delivered`: the task already saved a file (then it only counts if the end asks for an answer). */
 export function decisionFromAnswer(textValue: string, agentId: string, now = Date.now(), delivered = false): Decision | null {
   const ask = findAsk(textValue, delivered);
   if (!ask) return null;
@@ -119,19 +119,19 @@ export function decisionFromAnswer(textValue: string, agentId: string, now = Dat
   return { pergunta: ask.pergunta, contexto: clip(plain(draft).slice(-MAX_CONTEXT), MAX_CONTEXT), opcoes: ask.opcoes, recomendada: null, origem: 'resposta', agentId, pedidaEm: now, rascunho: draft.slice(0, MAX_DRAFT) };
 }
 
-/** Texto da resposta do dono: a opção escolhida e/ou o que ele escreveu. Erro se não veio nada válido. */
+/** Text of the owner's answer: the chosen option and/or what they wrote. Error if nothing valid came. */
 export function ownerAnswer(d: Decision, choice: unknown, freeText: unknown): { resposta?: string; error?: string } {
   const text = clip(freeText, 1000);
   const i = choice === null || choice === undefined || choice === '' ? null : Number(choice);
-  if (i !== null && (!Number.isInteger(i) || i < 0 || i >= d.opcoes.length)) return { error: 'Opção inválida' };
-  if (i === null && !text) return { error: 'Escolha uma opção ou escreva a sua resposta' };
+  if (i !== null && (!Number.isInteger(i) || i < 0 || i >= d.opcoes.length)) return { error: 'Invalid option' };
+  if (i === null && !text) return { error: 'Pick an option or write your answer' };
   const opt = i !== null ? d.opcoes[i] : null;
-  return { resposta: [opt && `${opt.titulo}${opt.detalhe ? ` (${opt.detalhe})` : ''}`, text].filter(Boolean).join('. Observação do dono: ') };
+  return { resposta: [opt && `${opt.titulo}${opt.detalhe ? ` (${opt.detalhe})` : ''}`, text].filter(Boolean).join('. Owner note: ') };
 }
 
-/** Texto para o agente quando a tarefa retoma: o que ele perguntou e o que o dono respondeu. */
+/** Text for the agent when the task resumes: what it asked and what the owner answered. */
 export function decisionsSummary(list: AnsweredDecision[] | undefined): string {
   if (!list?.length) return '';
-  const items = list.map((d, i) => `${i + 1}. Você perguntou: ${d.pergunta}\n   O dono respondeu: ${d.resposta}${d.rascunho ? `\n   Seu rascunho até ali:\n${d.rascunho}` : ''}`);
-  return ['## Decisões do dono', 'Você parou para perguntar e o dono já respondeu. Siga a resposta e continue a tarefa de onde parou, sem perguntar de novo o mesmo.', '', ...items].join('\n');
+  const items = list.map((d, i) => `${i + 1}. You asked: ${d.pergunta}\n   The owner answered: ${d.resposta}${d.rascunho ? `\n   Your draft up to that point:\n${d.rascunho}` : ''}`);
+  return ['## Owner decisions', 'You stopped to ask and the owner has answered. Follow the answer and continue the task from where you stopped, without asking the same thing again.', '', ...items].join('\n');
 }

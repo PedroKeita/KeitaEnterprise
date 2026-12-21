@@ -4,7 +4,7 @@ import { Slots } from './slots.ts';
 
 const tickCount = () => new Promise((r) => setImmediate(r));
 
-test('deixa passar até o limite e segura o resto', async () => {
+test('lets through up to the limit and holds the rest', async () => {
   const v = new Slots(() => 2);
   await v.acquire('claude');
   await v.acquire('claude');
@@ -15,7 +15,7 @@ test('deixa passar até o limite e segura o resto', async () => {
   assert.deepEqual(v.snapshot('claude'), { emUso: 2, esperando: 1 });
 });
 
-test('ao liberar, o primeiro da fila entra', async () => {
+test('on release, the first in the queue gets in', async () => {
   const v = new Slots(() => 1);
   const release = await v.acquire('agy');
   const sequence: string[] = [];
@@ -27,7 +27,7 @@ test('ao liberar, o primeiro da fila entra', async () => {
   assert.deepEqual(v.snapshot('agy'), { emUso: 1, esperando: 1 });
 });
 
-test('liberar duas vezes não abre vaga extra', async () => {
+test('releasing twice does not open an extra slot', async () => {
   const v = new Slots(() => 1);
   const releaseSlot = await v.acquire('copilot');
   releaseSlot();
@@ -35,7 +35,7 @@ test('liberar duas vezes não abre vaga extra', async () => {
   assert.deepEqual(v.snapshot('copilot'), { emUso: 0, esperando: 0 });
 });
 
-test('provedores são independentes e limite 0 significa sem limite', async () => {
+test('providers are independent and limit 0 means no limit', async () => {
   const v = new Slots((p) => (p === 'claude' ? 1 : 0));
   await v.acquire('claude');
   let ollama = 0;

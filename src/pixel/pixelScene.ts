@@ -1,5 +1,5 @@
-// Modo 2D: um andar visto de cima em pixel art (estilo RPG), desenhado em baixa resolução e ampliado sem suavizar.
-// Os funcionários seguem os planos do diretor, como no 3D. No modo jogável, você anda com o seu próprio personagem.
+// 2D mode: one floor seen from above in pixel art (RPG style), drawn at low resolution and scaled up without smoothing.
+// Employees follow the director's plans, like in 3D. In playable mode you walk around with your own character.
 import { FH, GAP, type Layout } from '../app/layout.ts';
 import { planMeeting, planMeetingEnd, planVisit, visibleState } from '../app/director.ts';
 import type { AgentPlan, SceneView } from '../app/views.ts';
@@ -9,10 +9,10 @@ import { drawFloor, desk, type Brush } from './tiles.ts';
 import { floorBounds, floorWalls, inputVector, moveWithCollision, PLAYER_SPEED, type Rect } from './player.ts';
 import { loadPrefs, type Avatar } from '../ui/prefs.ts';
 
-const PX_OF = { 16: 12, 32: 24 }; // pixels por unidade do mundo: o personagem tem 16 ou 32 px de altura
+const PX_OF = { 16: 12, 32: 24 }; // pixels per world unit: the character is 16 or 32 px tall
 const TALK_DIST = 1.8;
 const ELEVATOR_DIST = 1.6;
-const STATE_TEXT = { livre: 'livre', trabalhando: 'trabalhando', pensando: 'pensando', falando: 'falando', aguardando: 'esperando colega', reuniao: 'em reunião' };
+const STATE_TEXT = { livre: 'free', trabalhando: 'working', pensando: 'thinking', falando: 'talking', aguardando: 'waiting for colleague', reuniao: 'in a meeting' };
 const STATE_DOT = { livre: '#64748b', trabalhando: '#22c55e', pensando: '#a78bfa', falando: '#38bdf8', aguardando: '#f59e0b', reuniao: '#6366f1' };
 
 interface Bubble { text: string; until: number }
@@ -69,10 +69,10 @@ export class PixelScene implements SceneView {
     this.ctx = this.canvas.getContext('2d');
     this.small = document.createElement('canvas');
     this.sctx = this.small.getContext('2d');
-    // leitor de tela: a cena é desenho, então os agentes do andar também viram uma lista de botões
+    // screen reader: the scene is a drawing, so the floor's agents also become a list of buttons
     this.list = document.createElement('ul');
     this.list.className = 'sr-only';
-    this.list.setAttribute('aria-label', 'Funcionários neste andar');
+    this.list.setAttribute('aria-label', 'Employees on this floor');
     this.live = document.createElement('div');
     this.live.className = 'sr-only';
     this.live.setAttribute('aria-live', 'polite');
@@ -113,7 +113,7 @@ export class PixelScene implements SceneView {
     this.fit();
   }
 
-  /** Andar com mais gente (o 2D sempre mostra um andar). */
+  /** Busiest floor (2D always shows one floor). */
   busiestFloor(): string | null {
     const count = new Map<string, number>();
     for (const f of this.floors) count.set(f.key, 0);
@@ -146,7 +146,7 @@ export class PixelScene implements SceneView {
   update(state: any) { this.state = state; this.renderList(); }
 
   // ---------- desenho ----------
-  /** Tamanho da imagem pequena = o prédio do andar; a escala é inteira para o pixel ficar nítido. */
+  /** Small image size = the floor's building; the scale is an integer so pixels stay crisp. */
   fit() {
     const b = this.layout?.bOf(this.floor?.b);
     if (!b || !this.layout) return;
@@ -156,12 +156,12 @@ export class PixelScene implements SceneView {
     this.small.width = Math.ceil(w * this.PX); this.small.height = Math.ceil(h * this.PX);
     const cw = this.canvas.width, ch = this.canvas.height;
     const fitK = Math.min(cw / this.small.width, ch / this.small.height);
-    const scale = fitK >= 1 ? Math.floor(fitK) : fitK; // escala inteira deixa o pixel nítido
+    const scale = fitK >= 1 ? Math.floor(fitK) : fitK; // an integer scale keeps pixels crisp
     this.view.scale = scale;
     this.view.ox = Math.floor((cw - this.small.width * scale) / 2);
     this.view.oy = Math.floor((ch - this.small.height * scale) / 2);
   }
-  /** Mundo (x, z) para pixel da imagem pequena. */
+  /** World (x, z) to small-image pixel. */
   sx(x: number) { return Math.round((x - this.view.x0) * this.PX); }
   sy(z: number) { return Math.round((z - this.view.z0) * this.PX); }
 
@@ -172,7 +172,7 @@ export class PixelScene implements SceneView {
       stepWalker(w, dt, this.layout, agent?.status === 'livre' || !agent?.status);
     }
     if (this.playing) this.stepPlayer(dt);
-    if (t - this.listAt > 1) { this.listAt = t; this.renderList(); } // quem entrou ou saiu do andar
+    if (t - this.listAt > 1) { this.listAt = t; this.renderList(); } // who entered or left the floor
     this.draw(t);
   }
 
@@ -190,7 +190,7 @@ export class PixelScene implements SceneView {
       if (this.floorOf(p.seat.home)?.key !== f.key) continue;
       desk(brush, p.seat.home.x, p.seat.home.z, this.visible(p.agent.id) === 'trabalhando', t + p.seat.index);
     }
-    // personagens em ordem de profundidade (quem está mais embaixo fica na frente)
+    // characters in depth order (whoever is lower is drawn in front)
     const actors: { z: number; draw: () => void }[] = here.map((w) => ({ z: w.pos.z, draw: () => this.drawWalker(w, t) }));
     if (this.playing) actors.push({ z: this.player.z, draw: () => this.drawSprite(this.sheet('__player', this.avatar), this.player.x, this.player.z, this.player.dir, this.player.moving ? this.player.step : -1, t, 0) });
     actors.sort((a, b) => a.z - b.z).forEach((a) => a.draw());
@@ -205,7 +205,7 @@ export class PixelScene implements SceneView {
     return sh;
   }
 
-  /** Um quadro da folha: andando alterna passo A / parado / passo B; parado "respira" de leve. */
+  /** One frame of the sheet: walking alternates step A / standing / step B; standing "breathes" slightly. */
   drawSprite(sheet: HTMLCanvasElement, x: number, z: number, dir: Dir, step: number, t: number, phase: number) {
     const s = this.sctx, n = this.size;
     const frame = step < 0 ? 0 : [1, 0, 2, 0][Math.floor(step) % 4];
@@ -222,7 +222,7 @@ export class PixelScene implements SceneView {
     const dir: Dir = seated ? 'up' : w.dir;
     this.drawSprite(this.sheet(w.id, lookFor(w.id, w.color)), w.pos.x, w.pos.z, dir, w.moving ? t * 8 + w.phase : -1, t, w.phase);
     const s = this.sctx, n = this.size, x = this.sx(w.pos.x), top = this.sy(w.pos.z) - n;
-    // estado: um pontinho colorido acima da cabeça; seleção: seta que pula
+    // state: a small colored dot above the head; selection: a bouncing arrow
     s.fillStyle = STATE_DOT[this.visible(w.id)];
     s.fillRect(x + n / 4, top - n / 8, Math.max(2, n / 8), Math.max(2, n / 8));
     if (this.selected === w.id) {
@@ -238,9 +238,9 @@ export class PixelScene implements SceneView {
     void agent;
   }
 
-  /** No modo jogável a câmera segue você com zoom (uns 28 passos de largura); fora dele, mostra o andar inteiro. */
+  /** In playable mode the camera follows you zoomed in (about 28 steps wide); otherwise it shows the whole floor. */
   camera() {
-    if (!this.playing) return; // fit() já foi feito ao trocar de andar ou de tamanho
+    if (!this.playing) return; // fit() already ran when the floor or size changed
     const cw = this.canvas.width, ch = this.canvas.height;
     const k = Math.max(1, Math.round(cw / (28 * this.PX)));
     this.view.scale = k;
@@ -257,7 +257,7 @@ export class PixelScene implements SceneView {
     c.drawImage(this.small, this.view.ox, this.view.oy, this.small.width * this.view.scale, this.small.height * this.view.scale);
   }
 
-  /** Nomes das salas e balões de fala na tela grande (texto legível, não pixelado). */
+  /** Room names and speech bubbles on the big canvas (readable text, not pixelated). */
   drawText(plan, t: number) {
     const c = this.ctx, k = this.view.scale, dpr = devicePixelRatio || 1;
     const X = (x: number) => this.view.ox + this.sx(x) * k, Y = (z: number) => this.view.oy + this.sy(z) * k;
@@ -265,8 +265,8 @@ export class PixelScene implements SceneView {
     c.font = `${Math.round(11 * dpr)}px system-ui, sans-serif`;
     c.fillStyle = 'rgba(226,232,240,.85)';
     const C = this.layout.C;
-    for (const cell of plan?.cells ?? []) c.fillText(cell.name ?? (cell.copa ? 'Copa' : cell.reuniao ? 'Reunião geral' : ''), X(cell.x + C / 2), Y(cell.z) + 14 * dpr);
-    for (const e of plan?.empties ?? []) c.fillText(e.kind === 'reuniao' ? 'Sala de reunião' : 'Lounge', X(e.x + C / 2), Y(e.z) + 14 * dpr);
+    for (const cell of plan?.cells ?? []) c.fillText(cell.name ?? (cell.copa ? 'Kitchen' : cell.reuniao ? 'All-hands meeting' : ''), X(cell.x + C / 2), Y(cell.z) + 14 * dpr);
+    for (const e of plan?.empties ?? []) c.fillText(e.kind === 'reuniao' ? 'Meeting room' : 'Lounge', X(e.x + C / 2), Y(e.z) + 14 * dpr);
     const now = t;
     for (const w of this.walkers.values()) {
       if (this.floorOf(w.pos)?.key !== this.currentFloor) continue;
@@ -288,8 +288,8 @@ export class PixelScene implements SceneView {
     }
     if (!this.playing) return;
     c.fillStyle = '#fde047';
-    c.fillText(this.avatar.name || 'Você', X(this.player.x), Y(this.player.z) + 4 * k + 10 * dpr);
-    const help = this.prompt || 'WASD ou setas: andar · Shift: correr · E: interagir · Esc: sair do modo jogável';
+    c.fillText(this.avatar.name || 'You', X(this.player.x), Y(this.player.z) + 4 * k + 10 * dpr);
+    const help = this.prompt || 'WASD or arrows: walk · Shift: run · E: interact · Esc: leave playable mode';
     c.font = `${Math.round(13 * dpr)}px system-ui, sans-serif`;
     const tw = c.measureText(help).width + 24 * dpr;
     c.fillStyle = 'rgba(15,23,42,.85)';
@@ -303,7 +303,7 @@ export class PixelScene implements SceneView {
     return visibleState({ status: agent?.status, meeting: this.walkers.get(id)?.meeting, thinking: this.thinking === id, speaking: this.speaking.has(id) });
   }
 
-  // ---------- teclado e leitor de tela ----------
+  // ---------- keyboard and screen reader ----------
   renderList() {
     const ids = [...this.walkers.values()].filter((w) => this.floorOf(w.pos)?.key === this.currentFloor).map((w) => w.id);
     const rows = ids.map((id) => {
@@ -334,7 +334,7 @@ export class PixelScene implements SceneView {
     else if (cell?.deptId) this.onSelectDept?.(cell.deptId);
   }
 
-  // ---------- contrato da cena ----------
+  // ---------- scene contract ----------
   setFloor(key: string | null) {
     if (!key || !this.floors.some((f) => f.key === key)) return;
     this.currentFloor = key;
@@ -393,7 +393,7 @@ export class PixelScene implements SceneView {
   }
   setLowPower(on: boolean) { this.lowPower = on; }
   setReduceMotion(on: boolean) { this.reduceMotion = on; }
-  // ---------- modo jogável ----------
+  // ---------- playable mode ----------
   setLook(p: { pixelSize: 16 | 32; avatar: Avatar }) {
     this.avatar = p.avatar;
     if (this.size !== p.pixelSize) { this.size = p.pixelSize; this.fit(); }
@@ -406,10 +406,10 @@ export class PixelScene implements SceneView {
     if (on) this.spawn(); else this.fit();
     this.canvas.tabIndex = on ? 0 : -1;
     if (on) this.canvas.focus();
-    this.live.textContent = on ? 'Modo jogável ligado. WASD ou setas andam, E interage, Esc sai.' : 'Modo jogável desligado.';
+    this.live.textContent = on ? 'Playable mode on. WASD or arrows walk, E interacts, Esc exits.' : 'Playable mode off.';
     return on;
   }
-  /** Começa na frente do elevador do andar. */
+  /** Starts in front of the floor's elevator. */
   spawn() {
     const f = this.floor;
     if (!f || !this.layout) return;
@@ -430,7 +430,7 @@ export class PixelScene implements SceneView {
     }
     const near = this.nearestAgent();
     const name = near && this.state?.agents.find((a) => a.id === near.id)?.name;
-    this.prompt = this.nearElevator() ? 'E: subir um andar · Q: descer um andar' : name ? `E: falar com ${name}` : '';
+    this.prompt = this.nearElevator() ? 'E: go up a floor · Q: go down a floor' : name ? `E: talk to ${name}` : '';
   }
   nearestAgent() {
     let best: Walker | null = null, bestD = TALK_DIST;
@@ -447,11 +447,11 @@ export class PixelScene implements SceneView {
     const el = this.layout.elevator(f.y, this.layout.bOf(f.b)).in;
     return Math.hypot(el.x - this.player.x, el.z - this.player.z) < ELEVATOR_DIST;
   }
-  /** Outro andar do mesmo prédio, saindo do elevador. */
+  /** Another floor of the same building, stepping out of the elevator. */
   ride(delta: number) {
     const f = this.floor;
     const next = this.floors.find((x) => x.b === f.b && x.level === f.level + delta);
-    if (!next) return void (this.live.textContent = delta > 0 ? 'Este é o último andar.' : 'Este é o térreo.');
+    if (!next) return void (this.live.textContent = delta > 0 ? 'This is the top floor.' : 'This is the ground floor.');
     this.setFloor(next.key);
     const el = this.layout.elevator(next.y, this.layout.bOf(next.b)).in;
     Object.assign(this.player, { x: el.x, z: el.z + 0.2, dir: 'down' });

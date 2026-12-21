@@ -1,20 +1,20 @@
-// Cenário do 2D em pixel art (estilo RPG visto de cima): piso em ladrilhos, paredes com a face da frente,
-// portas, móveis e plantas. Tudo desenhado com retângulos; nenhuma imagem de fora.
+// 2D pixel-art set (top-down RPG style): tiled floor, walls with their front face,
+// doors, furniture and plants. All drawn with rectangles; no outside images.
 import type { Layout } from '../app/layout.ts';
 import { boxWalls, floorBoxes, WALL, type Rect } from './player.ts';
 import { tint } from './sprites.ts';
 
-/** Pincel em coordenadas do mundo (x, z), já convertido para os pixels da imagem pequena. */
+/** Brush in world coordinates (x, z), already converted to the small image's pixels. */
 export interface Brush { s: CanvasRenderingContext2D; px: number; sx: (x: number) => number; sy: (z: number) => number }
 
-const FACE = 0.7; // altura da face da frente das paredes (o "3/4" dos RPGs)
+const FACE = 0.7; // height of the walls' front face (the RPG "3/4" look)
 
 export function rect(b: Brush, x: number, z: number, w: number, d: number, color: string) {
   b.s.fillStyle = color;
   b.s.fillRect(b.sx(x), b.sy(z), Math.max(1, Math.round(w * b.px)), Math.max(1, Math.round(d * b.px)));
 }
 
-/** Ladrilhos em xadrez suave. */
+/** Soft checkered tiles. */
 function checker(b: Brush, x: number, z: number, w: number, d: number, c1: string, c2: string, tile = 1) {
   rect(b, x, z, w, d, c1);
   b.s.fillStyle = c2;
@@ -24,7 +24,7 @@ function checker(b: Brush, x: number, z: number, w: number, d: number, c1: strin
   }
 }
 
-/** Assoalho de tábuas (cor puxada para a do departamento). */
+/** Plank floor (color pulled toward the department's). */
 function planks(b: Brush, x: number, z: number, w: number, d: number, base: string) {
   rect(b, x, z, w, d, base);
   const seam = tint(base, -0.22), light = tint(base, 0.06);
@@ -43,7 +43,7 @@ function plant(b: Brush, x: number, z: number) {
   rect(b, x - 0.15, z - 0.85, 0.2, 0.15, '#57c776');
 }
 
-/** Mesa de trabalho com monitor; a tela pisca quando o funcionário está trabalhando. */
+/** Work desk with a monitor; the screen flickers when the employee is working. */
 export function desk(b: Brush, x: number, z: number, working: boolean, t: number) {
   rect(b, x - 0.8, z - 1.15, 1.6, 0.6, '#8a5a34');
   rect(b, x - 0.8, z - 1.15, 1.6, 0.12, '#a9713f');
@@ -69,16 +69,16 @@ function meetingTable(b: Brush, cx: number, cz: number, w: number) {
 
 function lounge(b: Brush, x: number, z: number, C: number) {
   rect(b, x + C / 2 - 2, z + C / 2 - 1.2, 4, 2.6, '#14532d');
-  rect(b, x + C / 2 - 1.8, z + C / 2 - 1, 3.6, 0.7, '#b45309'); // sofá
+  rect(b, x + C / 2 - 1.8, z + C / 2 - 1, 3.6, 0.7, '#b45309'); // sofa
   rect(b, x + C / 2 - 1.8, z + C / 2 - 1, 3.6, 0.2, '#d97706');
   rect(b, x + C / 2 - 0.6, z + C / 2 + 0.1, 1.2, 0.7, '#78350f'); // mesinha
   rect(b, x + C / 2 - 0.2, z + C / 2 + 0.25, 0.25, 0.2, '#f8fafc');
 }
 
 function pantry(b: Brush, x: number, z: number, C: number) {
-  rect(b, x + 0.4, z + WALL + FACE, C - 0.8, 0.8, '#cbd5e1'); // balcão
+  rect(b, x + 0.4, z + WALL + FACE, C - 0.8, 0.8, '#cbd5e1'); // counter
   rect(b, x + 0.4, z + WALL + FACE + 0.7, C - 0.8, 0.1, '#94a3b8');
-  rect(b, x + 1, z + WALL + FACE + 0.05, 0.7, 0.6, '#1f2937'); // máquina de café
+  rect(b, x + 1, z + WALL + FACE + 0.05, 0.7, 0.6, '#1f2937'); // coffee machine
   rect(b, x + 1.2, z + WALL + FACE + 0.15, 0.25, 0.15, '#ef4444');
   for (const [dx, dz] of [[C / 2 - 1.5, C / 2 + 1], [C / 2 + 1.5, C / 2 + 1]]) {
     rect(b, x + dx - 0.6, z + dz - 0.6, 1.2, 1.2, '#f1f5f9');
@@ -86,7 +86,7 @@ function pantry(b: Brush, x: number, z: number, C: number) {
   }
 }
 
-/** Parede: o topo escuro e, nas paredes de cima de cada sala, a face da frente com rodapé. */
+/** Wall: the dark top and, on each room's upper walls, the front face with a baseboard. */
 function wall(b: Brush, w: Rect, color: string, faceBelow: boolean) {
   rect(b, w.x, w.z, w.w, w.d, tint(color, -0.55));
   if (!faceBelow) return;
@@ -95,16 +95,16 @@ function wall(b: Brush, w: Rect, color: string, faceBelow: boolean) {
   for (let i = 0.8; i < w.w - 0.4; i += 2.4) rect(b, w.x + i, w.z + w.d + 0.15, 0.5, 0.3, tint(color, 0.15)); // quadros/janelas
 }
 
-/** Desenha o andar inteiro (sem os personagens). */
+/** Draws the whole floor (without the characters). */
 export function drawFloor(b: Brush, layout: Layout, floorKey: string, t: number, elevatorBusy: boolean) {
   const plan = layout.floorPlans.find((p) => p.f.key === floorKey);
   if (!plan) return;
   const bd = plan.b, P = layout.P, C = layout.C;
   const W = 3 * P - 3, D = bd.rows * P - 3;
-  rect(b, bd.ox - 2, bd.oz - 2, W + 4, D + 4, '#1d3a24'); // gramado em volta
+  rect(b, bd.ox - 2, bd.oz - 2, W + 4, D + 4, '#1d3a24'); // lawn around it
   for (let i = 0; i < W + 4; i += 1.7) for (let j = (i * 7) % 3; j < D + 4; j += 2.9) rect(b, bd.ox - 2 + i, bd.oz - 2 + j, 0.15, 0.25, '#2b5233');
   checker(b, bd.ox, bd.oz, W, D, '#3a4258', '#343b50'); // corredores
-  // núcleo e elevador
+  // core and elevator
   const core = { x: bd.ox + P, z: bd.oz + P };
   checker(b, core.x, core.z, C, C, '#475569', '#424e62', 0.5);
   const el = layout.elevator(plan.f.y, bd);
@@ -122,12 +122,12 @@ export function drawFloor(b: Brush, layout: Layout, floorKey: string, t: number,
     if (e.kind === 'reuniao') planks(b, e.x, e.z, C, C, '#6b4f3a');
     else rect(b, e.x, e.z, C, C, '#3b3a52');
   }
-  // paredes (as de cima de cada caixa ganham a face da frente)
+  // walls (the upper ones of each box get the front face)
   for (const box of floorBoxes(layout, floorKey)) {
     const color = (box as any).color ?? '#64748b';
     for (const w of boxWalls(box, C)) wall(b, w, color, w.z === box.z && w.d === WALL && w.w !== WALL);
   }
-  // móveis
+  // furniture
   for (const c of plan.cells) {
     if (c.copa) pantry(b, c.x, c.z, C);
     else if (c.reuniao) { meetingTable(b, c.x + C / 2, c.z + C / 2 + 0.6, C - 3); rect(b, c.x + C / 2 - 1.5, c.z + WALL + FACE + 0.1, 3, 0.35, '#0f172a'); }
@@ -142,7 +142,7 @@ export function drawFloor(b: Brush, layout: Layout, floorKey: string, t: number,
   }
 }
 
-/** Madeira puxada levemente para a cor do departamento. */
+/** Wood pulled slightly toward the department color. */
 function mixWood(color?: string) {
   const wood = [150, 110, 72];
   const n = parseInt((color ?? '#64748b').replace('#', '').padEnd(6, '0').slice(0, 6), 16);

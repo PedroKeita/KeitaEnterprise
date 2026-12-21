@@ -1,10 +1,8 @@
 # 🏢 Keita Enterprise
 
-[Português](../../README.md) · [English](README.en.md) · [日本語](README.ja.md) · [Русский](README.ru.md) · **中文**
+[English](../../README.md) · [日本語](README.ja.md) · [Русский](README.ru.md) · **中文**
 
 你的个人 3D AI 智能体公司。生活中的每个领域（大学、工作、项目、学习）都是一个**部门**，**员工都是 AI 智能体**。你可以和他们聊天、分配任务，他们会互相分工、保存文档并把结果交给你。你可以看着办公室里走来走去的角色，了解一切进展。
-
-> 应用界面为葡萄牙语。
 
 ![Keita Enterprise 运行画面（虚构数据）](../media/demo.gif)
 
@@ -133,7 +131,7 @@ npm run app      # 用本地代码启动 Electron 应用
 npm run dist     # 在 release/ 中生成安装程序
 ```
 
-技术栈：Electron、Express、Three.js 和 TypeScript（Node 24 直接运行 `.ts`；Vite 构建界面；esbuild 为安装程序打包服务器）。目录结构见[葡萄牙语 README](../../README.md#10-para-desenvolvedores)。
+技术栈：Electron、Express、Three.js 和 TypeScript（Node 24 直接运行 `.ts`；Vite 构建界面；esbuild 为安装程序打包服务器）。目录结构见[英文 README](../../README.md#10-for-developers)。
 
 **发布版本：** 在 `docs/releases/vX.Y.Z.md` 中写好发布说明，然后创建并推送标签：
 

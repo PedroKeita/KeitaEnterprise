@@ -1,16 +1,16 @@
-// Previsão de cota: "no ritmo atual, acaba em X". Puro, para testar sem relógio real.
+// Quota forecast: "at the current pace, runs out at X". Pure, so it can be tested without a real clock.
 
 export interface ForecastInput {
-  pct: number | null; // uso atual da janela (0–100)
-  inicio: number; // quando a janela começou a contar (ms)
-  volta: number | null; // quando a janela renova (ms), se souber
+  pct: number | null; // current window usage (0-100)
+  inicio: number; // when the window started counting (ms)
+  volta: number | null; // when the window renews (ms), if known
   agora?: number;
 }
 
-const MIN_ELAPSED_MS = 10 * 60000; // com menos de 10 min de dado, o ritmo ainda não diz nada
+const MIN_ELAPSED_MS = 10 * 60000; // with less than 10 min of data, the pace says nothing yet
 const MIN_PCT = 3;
 
-/** Momento estimado em que a janela chega a 100%, ou null (sem dado, já cheia ou só renova antes disso). */
+/** Estimated moment the window hits 100%, or null (no data, already full, or it renews before that). */
 export function forecastEnd({ pct, inicio: startAt, volta: returnsAt, agora: nowTs = Date.now() }: ForecastInput): number | null {
   if (pct == null || pct < MIN_PCT || pct >= 100) return null;
   const elapsed = nowTs - startAt;

@@ -38,9 +38,9 @@ test('an untouched Portuguese starter skill is replaced by the English one, even
 
 test('a skill the owner edited is kept as it is', () => {
   const file = path.join(skillsDir(), 'prioritize-tasks.md');
-  fs.writeFileSync(file, '---\nname: prioritize-tasks\n---\nMinha versão');
+  fs.writeFileSync(file, '---\nname: prioritize-tasks\n---\nMy version');
   seedSkills();
-  assert.equal(fs.readFileSync(file, 'utf8'), '---\nname: prioritize-tasks\n---\nMinha versão');
+  assert.equal(fs.readFileSync(file, 'utf8'), '---\nname: prioritize-tasks\n---\nMy version');
 });
 
 test('every starter skill is in English and has a name and description', () => {

@@ -1,7 +1,7 @@
-// Onde o app guarda e lê as coisas.
-// Instalado (Electron): o processo principal passa KEITA_DATA_DIR (pasta do usuário em %APPDATA%) e
-// KEITA_APP_DIR (onde está a tela compilada). Em desenvolvimento, tudo fica na pasta do projeto.
-// Este módulo também carrega o .env: precisa ser importado antes de quem lê process.env.
+// Where the app stores and reads things.
+// Installed (Electron): the main process passes KEITA_DATA_DIR (user folder in %APPDATA%) and
+// KEITA_APP_DIR (where the compiled UI is). In development, everything lives in the project folder.
+// This module also loads .env: it must be imported before anything that reads process.env.
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -13,7 +13,7 @@ export const LOGS_DIR = PACKAGED ? path.join(DATA_DIR, 'logs') : path.resolve('l
 export const DIST_DIR = path.join(APP_DIR, 'dist');
 
 fs.mkdirSync(DATA_DIR, { recursive: true });
-// em desenvolvimento o npm script já carrega o .env (--env-file); instalado, carrega daqui
+// in development the npm script already loads .env (--env-file); when installed, load it here
 if (PACKAGED && fs.existsSync(ENV_FILE)) {
-  try { process.loadEnvFile(ENV_FILE); } catch (e) { console.error('[env] não deu para ler o .env:', e.message); }
+  try { process.loadEnvFile(ENV_FILE); } catch (e) { console.error('[env] could not read .env:', e.message); }
 }

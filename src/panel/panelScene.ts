@@ -1,16 +1,16 @@
-// Modo Painel: a empresa em cartões HTML (sem WebGL e sem laço de desenho). Só muda quando chega estado ou plano novo.
+// Panel mode: the company as HTML cards (no WebGL and no draw loop). Changes only when a new state or plan arrives.
 import { visibleState, type Visible } from '../app/director.ts';
 import type { Layout } from '../app/layout.ts';
 import type { AgentPlan, SceneView } from '../app/views.ts';
 import { escape } from '../scene/office.ts';
 
 const STATE_LABEL: Record<Visible, [string, string]> = {
-  livre: ['○', 'Livre'],
-  trabalhando: ['⚙', 'Trabalhando'],
-  pensando: ['💭', 'Pensando'],
-  falando: ['💬', 'Falando'],
-  aguardando: ['⏳', 'Esperando colega'],
-  reuniao: ['👥', 'Em reunião'],
+  livre: ['○', 'Free'],
+  trabalhando: ['⚙', 'Working'],
+  pensando: ['💭', 'Thinking'],
+  falando: ['💬', 'Talking'],
+  aguardando: ['⏳', 'Waiting for colleague'],
+  reuniao: ['👥', 'In a meeting'],
 };
 const OPEN_TASK = new Set(['em_andamento', 'aguardando', 'pendente']);
 const TASK_ORDER = { em_andamento: 0, aguardando: 1, pendente: 2 };
@@ -36,7 +36,7 @@ export class PanelScene implements SceneView {
   constructor(container: HTMLElement) {
     this.root = document.createElement('section');
     this.root.className = 'painel';
-    this.root.setAttribute('aria-label', 'Painel da empresa');
+    this.root.setAttribute('aria-label', 'Company panel');
     this.live = document.createElement('div');
     this.live.className = 'sr-only';
     this.live.setAttribute('aria-live', 'polite');
@@ -65,7 +65,7 @@ export class PanelScene implements SceneView {
     for (const p of this.plans) this.refreshAgent(p.agent.id);
   }
 
-  /** Desenha todos os cartões (ao montar ou quando muda quem está em cada sala). */
+  /** Draws every card (on build or when who is in each room changes). */
   render() {
     if (!this.state) return;
     const byDept = new Map<string, AgentPlan[]>();
@@ -77,11 +77,11 @@ export class PanelScene implements SceneView {
       <article class="painel-dep" style="--dep:${escape(d.color)}">
         <h2><button type="button" data-dept="${escape(d.id)}">${escape(d.name)}</button></h2>
         <ul>${byDept.get(d.id).map((p) => `<li><button type="button" class="painel-ag" data-agent="${escape(p.agent.id)}" aria-describedby="pa-${escape(p.agent.id)}"></button></li>`).join('')}</ul>
-      </article>`).join('') || '<p class="sub">Nenhum funcionário ainda.</p>';
+      </article>`).join('') || '<p class="sub">No employees yet.</p>';
     for (const p of this.plans) this.refreshAgent(p.agent.id, true);
   }
 
-  /** Atualiza só o cartão de um agente (não perde o foco do teclado). */
+  /** Updates only one agent's card (keeps keyboard focus). */
   refreshAgent(id: string, quiet = false) {
     const btn = this.root.querySelector<HTMLElement>(`[data-agent="${CSS.escape(id)}"]`);
     const agent = this.state?.agents.find((a) => a.id === id);
@@ -93,12 +93,12 @@ export class PanelScene implements SceneView {
     const room = plan && this.layout?.cells.get(plan.seat.cellKey)?.name;
     const task = (this.state.tasks ?? []).filter((t) => t.agentId === id && OPEN_TASK.has(t.status))
       .sort((a, b) => TASK_ORDER[a.status] - TASK_ORDER[b.status])[0];
-    const now = f.said ? `“${f.said}”` : task ? (task.status === 'em_andamento' ? 'Trabalhando na tarefa' : task.status === 'aguardando' ? 'Esperando um colega' : 'Tarefa na fila') : 'Sem tarefa agora';
+    const now = f.said ? `“${f.said}”` : task ? (task.status === 'em_andamento' ? 'Working on the task' : task.status === 'aguardando' ? 'Waiting for a colleague' : 'Task queued') : 'No task right now';
     btn.classList.toggle('on', this.selected === id);
     btn.dataset.estado = vis;
     btn.innerHTML = `
       <span class="pa-head"><b>${escape(agent.name)}</b><span class="pa-estado"><span aria-hidden="true">${icon}</span> ${label}</span></span>
-      <span class="pa-sub">${escape(agent.role ?? '')}${room ? ` · ${escape(room)}` : ''} · IA: ${escape(agent.model || 'Automático')}</span>
+      <span class="pa-sub">${escape(agent.role ?? '')}${room ? ` · ${escape(room)}` : ''} · AI: ${escape(agent.model || 'Automatic')}</span>
       <span class="pa-linha"><span class="pa-rot">Tarefa</span> ${task ? escape(task.title) : '—'}</span>
       <span class="pa-linha" id="pa-${escape(id)}"><span class="pa-rot">Agora</span> ${escape(now)}</span>`;
     if (!quiet && f.visible && f.visible !== vis) this.live.textContent = `${agent.name}: ${label}`;

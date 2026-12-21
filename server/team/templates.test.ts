@@ -8,19 +8,19 @@ const base = {
   agents: [{ id: 'a1', departmentId: 'dep_estudos' }, { id: 'a2', departmentId: 'dep_qa' }],
 };
 
-test('modelo Estudos mantém só os departamentos dele', () => {
+test('the Studies template keeps only its departments', () => {
   const r = applyTemplate(base, 'estudos');
   assert.deepEqual(r.departments.map((d) => d.id), ['dep_diretoria', 'dep_estudos']);
   assert.deepEqual(r.agents.map((a) => a.id), ['a1']);
   assert.equal(r.rooms.length, 1);
 });
 
-test('modelo Completa devolve tudo e não altera a original', () => {
+test('the Complete template returns everything and does not change the original', () => {
   assert.equal(applyTemplate(base, 'completa').agents.length, 2);
   applyTemplate(base, 'estudos');
   assert.equal(base.agents.length, 2);
 });
 
-test('modelo desconhecido gera erro', () => {
+test('an unknown template throws', () => {
   assert.throws(() => applyTemplate(base, 'toString'));
 });

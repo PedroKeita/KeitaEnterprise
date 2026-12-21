@@ -1,12 +1,12 @@
-' Inicia o Escritorio IA em segundo plano (sem janela preta) e abre o aplicativo.
-' E este arquivo que roda quando o Windows inicia.
+' Starts Escritorio IA in the background (no console window) and opens the app.
+' This is the file that runs when Windows starts.
 Set fso = CreateObject("Scripting.FileSystemObject")
 Set sh = CreateObject("WScript.Shell")
 dir = fso.GetParentFolderName(fso.GetParentFolderName(WScript.ScriptFullName))
 sh.CurrentDirectory = dir
 If Not fso.FolderExists(dir & "\logs") Then fso.CreateFolder(dir & "\logs")
 
-' Le a porta do .env (padrao 5173)
+' Reads the port from .env (default 5173)
 porta = "5173"
 If fso.FileExists(dir & "\.env") Then
   Set f = fso.OpenTextFile(dir & "\.env", 1)
@@ -24,7 +24,7 @@ For Each arg In WScript.Arguments
   If LCase(arg) = "/semnavegador" Then abrir = False
 Next
 If abrir Then
-  ' abre o aplicativo do PC (o app espera o servidor ficar pronto); sem ele, cai no navegador
+  ' opens the desktop app (it waits for the server to be ready); without it, falls back to the browser
   app = dir & "\node_modules\electron\dist\electron.exe"
   If fso.FileExists(app) Then
     sh.Run Chr(34) & app & Chr(34) & " " & Chr(34) & dir & Chr(34), 1, False

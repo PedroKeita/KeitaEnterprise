@@ -1,180 +1,166 @@
 # 🏢 Keita Enterprise
 
-**Português** · [English](docs/readme/README.en.md) · [日本語](docs/readme/README.ja.md) · [Русский](docs/readme/README.ru.md) · [中文](docs/readme/README.zh.md)
+**English** · [日本語](docs/readme/README.ja.md) · [Русский](docs/readme/README.ru.md) · [中文](docs/readme/README.zh.md)
 
-Sua empresa pessoal de agentes de IA, em 3D. Cada área da sua vida (faculdade, trabalho, projetos, estudos) vira um **departamento**, e os **funcionários são agentes de IA**. Você conversa com eles, manda tarefas, e eles dividem o trabalho entre si, salvam documentos e te entregam o resultado. Você acompanha tudo vendo os bonecos andando pelo escritório.
+Your personal company of AI agents, in 3D. Each area of your life (college, work, projects, studies) becomes a **department**, and the **employees are AI agents**. You chat with them and assign tasks; they split the work among themselves, save documents and hand you the result. You watch it all happen as the characters walk around the office.
 
-![Keita Enterprise rodando (dados fictícios)](docs/media/demo.gif)
+![Keita Enterprise running (fictional data)](docs/media/demo.gif)
 
-**[⬇️ Baixar para Windows](https://github.com/PedroKeita/KeitaEnterprise/releases/latest)**
-
----
-
-## Sumário
-1. [Instalar](#1-instalar)
-2. [Primeiro uso](#2-primeiro-uso)
-3. [Conectar uma IA](#3-conectar-uma-ia)
-4. [Como usar](#4-como-usar)
-5. [Como a empresa funciona](#5-como-a-empresa-funciona)
-6. [Configurações, acessibilidade e PC fraco](#6-configurações-acessibilidade-e-pc-fraco)
-7. [Atualizações, dados e desinstalação](#7-atualizações-dados-e-desinstalação)
-8. [Privacidade e segurança](#8-privacidade-e-segurança)
-9. [Problemas e ajuda](#9-problemas-e-ajuda)
-10. [Para desenvolvedores](#10-para-desenvolvedores)
+**[⬇️ Download for Windows](https://github.com/PedroKeita/KeitaEnterprise/releases/latest)**
 
 ---
 
-## 1. Instalar
+## 1. Install
 
-Requisitos: **Windows 10 ou 11 (64 bits)**. Não precisa instalar Node, Python nem nada além do app.
+Requirements: **Windows 10 or 11 (64-bit)**. No Node, Python or anything else is needed.
 
-1. Abra a página de **[Releases](https://github.com/PedroKeita/KeitaEnterprise/releases/latest)** e baixe o `Keita-Enterprise-Setup-<versão>.exe`, que fica em **Assets**.
-2. Abra o arquivo baixado.
-3. O instalador ainda não tem assinatura digital. Se o Windows mostrar **"O Windows protegeu o computador"**, clique em **Mais informações** e depois em **Executar assim mesmo**.
-4. Escolha a pasta, digite o **nome da sua empresa** (ele aparece nos atalhos, na janela e no topo do app) e decida se o app abre junto com o Windows.
-5. Pronto: o atalho fica na área de trabalho e no menu Iniciar.
+1. Open the **[Releases](https://github.com/PedroKeita/KeitaEnterprise/releases/latest)** page and download `Keita-Enterprise-Setup-<version>.exe` under **Assets**.
+2. Run the downloaded file.
+3. The installer is not digitally signed yet. If Windows shows **"Windows protected your PC"**, click **More info** and then **Run anyway**.
+4. Pick a folder, type **your company's name** (it is used for the shortcuts, the window and the app header) and choose whether the app starts with Windows.
+5. Done: shortcuts are on the desktop and in the Start menu.
 
-## 2. Primeiro uso
+## 2. First run
 
-Na primeira vez, um assistente de 3 passos te ajuda a começar:
+A 3-step wizard helps you get started:
 
-1. **Nome:** confirme o nome da empresa e diga como os agentes devem te chamar.
-2. **IA:** conecte pelo menos uma inteligência artificial (veja a seção abaixo). Dá para pular e fazer depois.
-3. **Equipe:** escolha um modelo para começar.
+1. **Name:** confirm the company name and tell the agents what to call you.
+2. **AI:** connect at least one AI (see below). You can skip it and do it later.
+3. **Team:** pick a starting template.
 
-| Modelo | Departamentos |
+| Template | Departments |
 |---|---|
-| Estudos | Diretoria, Faculdade, Estudos, Documentação, Pesquisa |
-| Time de software | Diretoria, Projetos, UX, QA, Arquitetura, Documentação, Pesquisa |
-| Conteúdo | Diretoria, Projetos, Documentação, Pesquisa |
-| Completa | Todos |
+| Studies | Board, College, Studies, Documentation, Research |
+| Software team | Board, Projects, UX, QA, Architecture, Documentation, Research |
+| Content | Board, Projects, Documentation, Research |
+| Full | All of them |
 
-Depois, tudo pode ser mudado: criar departamentos, contratar ou demitir funcionários, trocar nomes, cores e personalidades.
+Everything can be changed later: create departments, hire or fire employees, change names, colors and personalities.
 
-## 3. Conectar uma IA
+## 3. Connect an AI
 
-Os agentes precisam de uma IA para pensar. Abra **Conexões** no menu lateral. Tudo usa as suas próprias contas.
+Agents need an AI to think. Open **Connections** in the side menu. Everything uses your own accounts.
 
-| Tipo | Opções | Custo |
+| Type | Options | Cost |
 |---|---|---|
-| **Grátis, na internet** | Gemini (Google): crie a chave em [aistudio.google.com](https://aistudio.google.com/apikey) e cole em Conexões | Grátis com limite diário |
-| **Grátis, no seu PC** | Ollama ou LM Studio | Grátis, mas pede um PC com boa placa de vídeo |
-| **Chave de API** | OpenAI, OpenRouter, Groq, DeepSeek, Mistral, xAI (Grok), Cerebras, Together AI, Fireworks AI, NVIDIA NIM, Moonshot (Kimi), Qwen | Pago por uso, na conta do provedor |
-| **Assinatura** | Claude, GitHub Copilot, Antigravity | Usa a assinatura que você já paga; o login é feito num terminal dentro do próprio app |
+| **Free, online** | Gemini (Google): create a key at [aistudio.google.com](https://aistudio.google.com/apikey) and paste it in Connections | Free with a daily limit |
+| **Free, on your PC** | Ollama or LM Studio | Free, but needs a PC with a good graphics card |
+| **API key** | OpenAI, OpenRouter, Groq, DeepSeek, Mistral, xAI (Grok), Cerebras, Together AI, Fireworks AI, NVIDIA NIM, Moonshot (Kimi), Qwen | Pay per use, on the provider's account |
+| **Subscription** | Claude, GitHub Copilot, Antigravity | Uses the subscription you already pay for; you log in through a terminal built into the app |
 
-- Cada chave é **testada antes de salvar** e fica guardada **só no seu PC**.
-- No modo **Automático** (padrão), cada funcionário usa a melhor IA disponível e troca sozinho para outra quando a cota acaba.
-- **Cotas das IAs** (menu lateral) mostra quanto você já usou de cada uma.
+- Each key is **tested before it is saved** and is stored **only on your PC**.
+- In **Automatic** mode (default), each employee uses the best available AI and switches to another one when a quota runs out.
+- **AI quotas** (AI quotas) shows how much of each one you have used.
 
-**Recomendação para começar:** Gemini, que é grátis e não exige um PC forte.
+**Recommended to start:** Gemini, which is free and does not need a powerful PC.
 
-## 4. Como usar
+## 4. How to use
 
-- **Converse:** clique num funcionário no escritório 3D. Abre um painel com a aba *Conversa* (chat) e a aba *Tarefas*.
-- **Mande trabalho:** use **Nova tarefa**. Pedidos amplos vão para a **Diretoria**, que divide o trabalho e repassa aos departamentos. Você vê os bonecos indo até a mesa dos colegas.
-- **Acompanhe:** o quadro de **Tarefas** separa pendentes, em andamento, aguardando colega e concluídas. Clique numa tarefa para ver o resultado, quem ajudou e a linha do tempo.
-- **Entregas:** os documentos que os agentes salvam ficam em **Entregas**.
-- **Peça pelo chat:** algo como *"crie uma tarefa para montar meu cronograma de provas"*. O agente cria a tarefa sozinho.
-- **Prazo:** tarefas com prazo de 2 dias ou mais podem ir para a fila da IA local, sem custo.
-- **Reunião:** junta os chefes para discutir um assunto com você.
+- **Chat:** click an employee in the 3D office. A panel opens with a *Conversa* (chat) tab and a *Tarefas* (tasks) tab.
+- **Assign work:** use **Nova tarefa** (New task). Broad requests go to the **Board**, which splits the work and passes it to the departments. You see the characters walking to their colleagues' desks.
+- **Track progress:** the **Tasks** board shows pending, in progress, waiting for a colleague and done. Click a task to see the result, who helped and the timeline.
+- **Deliverables:** documents saved by the agents are listed under **Entregas**.
+- **Ask in the chat:** for example *"create a task to build my exam schedule"*. The agent creates the task itself.
+- **Deadlines:** tasks due in 2 days or more can go to the local AI queue, at no cost.
+- **Meeting:** gathers the department heads to discuss a topic with you.
 
-**Modo de visualização** (topo da tela): **3D** mostra o campus; **Painel** mostra a empresa em cartões, com a tarefa e o que cada funcionário está fazendo agora. O Painel é leve e funciona em qualquer PC; se o 3D não abrir, o app usa o Painel sozinho.
+**View mode** (top of the screen): **3D** shows the campus; **Painel** (Panel) shows the company as cards, with each employee's task and what they are doing right now. The Panel is light and works on any PC; if 3D does not open, the app switches to the Panel by itself.
 
-Cores no chão de cada boneco: cinza = livre, verde = trabalhando, amarelo = aguardando colega, azul = pensando.
+Floor colors under each character: gray = free, green = working, yellow = waiting for a colleague, blue = thinking.
 
-## 5. Como a empresa funciona
+## 5. How the company works
 
-| Nível | Quem | O que faz |
+| Level | Who | What they do |
 |---|---|---|
-| 👑 Diretora | 1 para a empresa | Recebe pedidos amplos e aciona os chefes |
-| ⭐ Chefe | 1 por departamento | Planeja e divide o trabalho do departamento |
-| 🤝 Braço direito | 1 por departamento | Detalha instruções, distribui para as salas e revisa |
-| 🔧 Agente | 1 por sala | Executa tarefas pequenas e específicas |
+| 👑 Director | 1 per company | Receives broad requests and engages the heads |
+| ⭐ Head | 1 per department | Plans and splits the department's work |
+| 🤝 Right hand | 1 per department | Details instructions, assigns them to rooms and reviews |
+| 🔧 Agent | 1 per room | Does small, specific tasks |
 
-- Os funcionários **delegam tarefas entre si** e trabalham ao mesmo tempo.
-- **Skills** são procedimentos em passos (ex.: "resumir conteúdo", "planejar a semana") que os agentes seguem.
-- **Obsidian (opcional):** se você usa o Obsidian, informe a pasta do cofre nas configurações. Todos os agentes podem consultar suas notas; só o departamento de Documentação escreve, e apenas na pasta própria dele.
-- **Pesquisa:** o departamento de Pesquisa busca novidades na internet, sempre com fonte e data (**Atualizar radar**).
+- Employees **delegate tasks to each other** and work at the same time.
+- **Skills** are step-by-step procedures (e.g. "summarize content", "plan the week") the agents follow.
+- **Obsidian (optional):** if you use Obsidian, set your vault folder in the settings. All agents can read your notes; only the Documentation department writes, and only in its own folder.
+- **Research:** the Research department looks up news on the internet, always with source and date (**Atualizar radar**).
 
-## 6. Configurações, acessibilidade e PC fraco
+## 6. Settings, accessibility and low-end PCs
 
-Abra **⚙️ Configurações**:
+Open **⚙️ Settings**:
 
-- **Nome da empresa**, como os agentes te chamam e um **contexto sobre você** que todos os agentes leem.
-- **Tamanho da letra:** Normal, Grande ou Maior.
-- **Alto contraste.**
-- **Menos movimento:** a câmera não desliza e as animações somem (já vem ligado se o Windows estiver configurado para reduzir animações).
-- **Modo PC fraco:** 3D sem sombras e com menos nitidez. Mesmo sem ele, o app reduz a qualidade sozinho se ficar lento.
-- **Edição de código pelos agentes:** vem **desligada**. Se ligar, os departamentos de Projetos e Arquitetura podem criar e alterar arquivos nas pastas de projeto que você liberar. Cada mudança vira um commit no git e pode ser desfeita.
+- **Company name**, what the agents call you and a **context about you** that every agent reads.
+- **Font size:** Normal, Large or Larger.
+- **High contrast.**
+- **Reduce motion:** the camera stops gliding and animations are removed (on by default if Windows is set to reduce animations).
+- **Low-end PC mode:** 3D without shadows and with lower resolution. Even without it, the app lowers quality by itself when it gets slow.
+- **Code editing by agents:** **off** by default. When on, the Projects and Architecture departments can create and change files in the project folders you allow. Each change becomes a git commit and can be undone.
 
-Tudo funciona pelo teclado: **Tab** navega, **Enter** confirma e **Esc** fecha janelas.
+Everything works with the keyboard: **Tab** moves, **Enter** confirms, **Esc** closes windows.
 
-## 7. Atualizações, dados e desinstalação
+## 7. Updates, data and uninstalling
 
-- **Atualização automática:** o app verifica se há versão nova ao abrir e a cada 6 horas. Quando encontra, baixa em segundo plano e pergunta se pode reiniciar. Se você escolher "Depois", ela é instalada quando você sair do app.
-- **Seus dados** (empresa, conversas, tarefas, entregas e chaves) ficam em `%APPDATA%\Keita Enterprise`. Atualizar **nunca** apaga nada.
-- **Bandeja:** fechar a janela deixa o app perto do relógio. Para sair de verdade, clique com o botão direito no ícone e escolha **Sair**.
-- **Desinstalar:** em *Configurações do Windows → Aplicativos*. O desinstalador pergunta se você quer apagar também os seus dados.
+- **Automatic updates:** the app checks for a new version on start and every 6 hours. When it finds one, it downloads it in the background and asks to restart. If you choose "Later", it is installed when you quit.
+- **Your data** (company, chats, tasks, deliverables and keys) lives in `%APPDATA%\Keita Enterprise`. Updating **never** deletes anything.
+- **Tray:** closing the window keeps the app next to the clock. To really quit, right-click the icon and choose **Sair** (Quit).
+- **Uninstall:** in *Windows Settings → Apps*. The uninstaller asks whether to delete your data too.
 
-## 8. Privacidade e segurança
+## 8. Privacy and security
 
-- Não existe servidor do Keita Enterprise: o app roda **no seu PC** e só conversa com as IAs que **você** conectou.
-- As chaves de API ficam só no seu computador e nunca aparecem no diagnóstico.
-- A interface só aceita conexões do próprio PC.
-- Os agentes só leem as pastas que você liberar e, por padrão, **não editam código**.
+- There is no Keita Enterprise server: the app runs **on your PC** and only talks to the AIs **you** connected.
+- API keys stay on your computer and never appear in the diagnostics.
+- The interface only accepts connections from your own PC.
+- Agents only read the folders you allow and, by default, **do not edit code**.
 
-## 9. Problemas e ajuda
+## 9. Troubleshooting
 
-| Problema | O que fazer |
+| Problem | What to do |
 |---|---|
-| "O Windows protegeu o computador" | **Mais informações → Executar assim mesmo** (o instalador não tem assinatura digital paga) |
-| Agentes não respondem | Abra **Conexões** e confira se pelo menos uma IA está conectada; veja também **Cotas das IAs** |
-| 3D lento | Ligue o **Modo PC fraco** nas configurações |
-| IA local muito lenta | Use um modelo menor no Ollama ou deixe tarefas pesadas para o Gemini |
-| Outro problema | Menu **Ajuda → Copiar diagnóstico** e abra uma [issue](https://github.com/PedroKeita/KeitaEnterprise/issues) colando o texto. Ele leva a versão, o estado das IAs e o fim do log, **nunca** as suas chaves |
+| "Windows protected your PC" | **More info → Run anyway** (the installer has no paid digital signature) |
+| Agents do not answer | Open **Connections** and check that at least one AI is connected; also check **AI quotas** |
+| Slow 3D | Turn on **low-end PC mode** in the settings |
+| Local AI too slow | Use a smaller model in Ollama or leave heavy tasks to Gemini |
+| Anything else | **Help → Copy diagnostics** and open an [issue](https://github.com/PedroKeita/KeitaEnterprise/issues) with the text. It includes the version, AI status and the end of the log, **never** your keys |
 
-## 10. Para desenvolvedores
+## 10. For developers
 
-Requisitos: **Node.js 24** e **Git**.
+Requirements: **Node.js 24** and **Git**.
 
 ```bash
 git clone https://github.com/PedroKeita/KeitaEnterprise.git
 cd KeitaEnterprise
 npm install
-npm run dev      # servidor + interface com recarregamento automático
-npm test         # verificação de tipos + testes
-npm run app      # abre o aplicativo Electron usando o código local
-npm run dist     # gera o instalador em release/
+npm run dev      # server + UI with hot reload
+npm test         # type check + tests
+npm run app      # opens the Electron app from the local code
+npm run dist     # builds the installer into release/
 ```
 
-Tecnologias: Electron, Express, Three.js e TypeScript (o Node 24 roda `.ts` direto; o Vite monta a interface; o esbuild empacota o servidor para o instalador).
+Stack: Electron, Express, Three.js and TypeScript (Node 24 runs `.ts` directly; Vite builds the UI; esbuild bundles the server for the installer).
 
 ```
-electron/          app de PC: janela, bandeja, atualização, instalador (installer.nsh)
+electron/          desktop app: window, tray, updates, installer (installer.nsh)
 server/
-  index.ts         API e eventos ao vivo (SSE)
-  core/            estado salvo, caminhos, validação, conexões, diagnóstico
-  ai/              cérebros: provedores, Claude, CLIs, APIs, cotas
-  team/            agentes, hierarquia, ferramentas, reunião, rotinas, skills, modelos de equipe
-  code/            escrita de código pelos agentes (travas e commits)
-  skills/          skills iniciais (Markdown)
+  index.ts         API and live events (SSE)
+  core/            saved state, paths, validation, connections, diagnostics
+  ai/              brains: providers, Claude, CLIs, APIs, quotas
+  team/            agents, hierarchy, tools, meetings, routines, skills, team templates
+  code/            code writing by agents (locks and commits)
+  skills/          starter skills (Markdown)
 src/
-  main.ts          interface principal
-  scene/           campus e escritório 3D (Three.js)
-  ui/              telas: conexões, cotas, primeiro uso, preferências, modal
-scripts/           build do servidor, reinício, envio ao GitHub
-docs/              plano de distribuição, notas de versão, README traduzidos
+  main.ts          main interface
+  scene/           3D campus and office (Three.js)
+  ui/              screens: connections, quotas, onboarding, preferences, modal
+scripts/           server build, restart, push to GitHub
+docs/              distribution plan, release notes, translated READMEs
 ```
 
-**Lançar uma versão:** escreva as notas em `docs/releases/vX.Y.Z.md`, crie a tag e envie:
+**Releasing:** write the notes in `docs/releases/vX.Y.Z.md`, then create and push a tag:
 
 ```bash
 git tag -a v1.0.1 -m "Keita Enterprise 1.0.1"
 git push origin v1.0.1
 ```
 
-O GitHub Actions roda os testes, gera o instalador no Windows e publica o Release com o `.exe`, o `latest.yml` (usado pela atualização automática) e as notas.
+GitHub Actions runs the tests, builds the installer on Windows and publishes the Release with the `.exe`, `latest.yml` (used by auto-update) and the notes.
 
-## Licença
+## License
 
-Todos os direitos reservados. Nenhuma licença de uso, cópia, modificação ou distribuição é concedida sem autorização por escrito do autor. Veja [LICENSE](LICENSE).
+All rights reserved. No license to use, copy, modify or distribute is granted without the author's written permission. See [LICENSE](LICENSE).

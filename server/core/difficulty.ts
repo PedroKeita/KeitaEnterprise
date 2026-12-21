@@ -1,5 +1,5 @@
-// Classificação de dificuldade: a IA local (grátis) lê a tarefa antes e as fáceis não vão para o Claude.
-// Puro aqui; quem chama a IA é o agents.ts.
+// Difficulty rating: the (free) local AI reads the task first and easy ones don't go to Claude.
+// Pure here; agents.ts is what calls the AI. Stored values stay 'facil' | 'dificil'.
 
 export type Difficulty = 'facil' | 'dificil';
 
@@ -7,12 +7,12 @@ const MAX_DESCRIPTION = 2000;
 
 export function classificationPrompt(task: { title?: string; description?: string }): string {
   const desc = String(task.description ?? '').slice(0, MAX_DESCRIPTION);
-  return `Classifique a dificuldade desta tarefa para uma IA.
-FACIL: resumir, reescrever, traduzir, listar, responder algo direto, texto curto, sem pesquisa e sem raciocínio longo.
-DIFICIL: planejar, analisar a fundo, decidir entre opções, escrever ou revisar código, várias etapas, exige conhecimento especializado.
-Responda com UMA palavra: FACIL ou DIFICIL.
+  return `Rate how hard this task is for an AI.
+EASY: summarize, rewrite, translate, list, answer something directly, short text, no research and no long reasoning.
+HARD: plan, analyze in depth, choose between options, write or review code, several steps, needs specialized knowledge.
+Answer with ONE word: EASY or HARD.
 
-Tarefa: ${task.title ?? ''}
+Task: ${task.title ?? ''}
 ${desc}`;
 }
 
@@ -21,7 +21,7 @@ export function readDifficulty(textValue: unknown): Difficulty | null {
     .replace(/<think>[\s\S]*?<\/think>/gi, '')
     .normalize('NFD').replace(/[̀-ͯ]/g, '')
     .toUpperCase();
-  const easy = /\bFACIL\b/.test(t), hard = /\bDIFICIL\b/.test(t);
-  if (easy === hard) return null; // nenhum ou os dois: não decide
+  const easy = /\b(EASY|FACIL)\b/.test(t), hard = /\b(HARD|DIFICIL)\b/.test(t);
+  if (easy === hard) return null; // neither or both: undecided
   return easy ? 'facil' : 'dificil';
 }

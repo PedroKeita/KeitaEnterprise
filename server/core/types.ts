@@ -1,4 +1,4 @@
-// Formatos centrais do Keita Enterprise. Usados por JSDoc nos .js (// @ts-check) e, depois, pelos .ts.
+// Core shapes of Keita Enterprise. Used by JSDoc in .js files (// @ts-check) and later by the .ts files.
 
 export type TaskMode = 'urgente' | 'normal' | 'prazo';
 export type TaskStatus = 'pendente' | 'rodando' | 'concluida' | 'falhou' | string;
@@ -37,14 +37,14 @@ export interface NewTask {
   model?: string;
 }
 
-/** Ferramenta oferecida ao modelo (formato de tool use). */
+/** Tool offered to the model (tool use format). */
 export interface Tool {
   name: string;
   description: string;
   input_schema: { type: string; properties: Record<string, unknown>; required?: string[] };
 }
 
-/** Resultado de escrever/editar um arquivo do projeto. */
+/** Result of writing/editing a project file. */
 export interface Recording {
   rel: string;
   existia: boolean;
@@ -59,21 +59,21 @@ export interface DefaultGroup {
   fixo?: readonly string[];
 }
 
-/** Saída de um processo (CLI, git, npm). */
+/** Output of a process (CLI, git, npm). */
 export interface Output {
   code: number;
   out: string;
   err?: string;
 }
 
-/** Resposta de postJson. */
+/** postJson response. */
 export interface JsonResponse {
   ok: boolean;
   status: number;
   json: any;
 }
 
-/** Rotina periódica (radar, resumo etc.). */
+/** Periodic routine (radar, summary etc.). */
 export interface Routine {
   horas: number;
   dep: string;
@@ -84,7 +84,7 @@ export interface Routine {
   manual?: boolean;
 }
 
-/** Saúde de um provedor (cota, falhas). */
+/** Provider health (quota, failures). */
 export interface ProviderHealth {
   bloqueadoAte?: number;
   ultimoErro?: string;
@@ -94,11 +94,11 @@ export interface ProviderHealth {
   [extra: string]: unknown;
 }
 
-/** Uso medido dos cérebros, salvo em data/uso-cerebros.json. */
+/** Measured brain usage, saved in data/uso-cerebros.json. */
 export interface BrainUsage {
   pedidos: any[];
   limites: Record<string, any>;
   amostras: Record<string, any>;
-  /** provedor -> fim do bloqueio (epoch ms) */
+  /** provider -> end of the block (epoch ms) */
   bloqueios?: Record<string, number>;
 }

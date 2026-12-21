@@ -1,4 +1,4 @@
-# Ao enviar uma tag v* (ex.: v1.0.1), gera o instalador no Windows e publica na página de Releases.
+# When a v* tag is pushed (e.g. v1.0.1), builds the Windows installer and publishes it on the Releases page.
 name: Release
 
 on:
@@ -18,19 +18,19 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      - name: Testes
+      - name: Tests
         run: npm test
-      - name: Versão da tag no package.json
+      - name: Set package.json version from tag
         shell: bash
         run: npm version "${GITHUB_REF_NAME#v}" --no-git-tag-version --allow-same-version
-      - name: Gera o instalador
+      - name: Build the installer
         run: npm run dist
-      - name: Cria o Release com o instalador e as notas
+      - name: Create the Release with the installer and notes
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           notes="docs/releases/${GITHUB_REF_NAME}.md"
-          [ -f "$notes" ] || { echo "Versão ${GITHUB_REF_NAME#v}" > notes.md; notes=notes.md; }
+          [ -f "$notes" ] || { echo "Version ${GITHUB_REF_NAME#v}" > notes.md; notes=notes.md; }
           gh release create "$GITHUB_REF_NAME" release/*.exe release/*.blockmap release/latest.yml \
             --title "${GITHUB_REF_NAME#v}" --notes-file "$notes" --verify-tag

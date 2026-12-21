@@ -5,7 +5,7 @@ import { dirOf, makeWalker, stepWalker, toQueue, WALK_SPEED } from './walkers.ts
 
 const layout: any = { route: (_a, b) => [vec(b.x, b.y, b.z)], pantrySpots: {}, buildingOf: () => null };
 
-test('anda pela rota na velocidade do 3D e para no fim', () => {
+test('walks the route at 3D speed and stops at the end', () => {
   const w = makeWalker('a', vec(0, 0, 0), '#fff', () => 0.5);
   w.queue = toQueue([{ walk: [vec(WALK_SPEED, 0, 0), vec(WALK_SPEED, 0, WALK_SPEED)] }], () => {});
   stepWalker(w, 1, layout, false);
@@ -14,7 +14,7 @@ test('anda pela rota na velocidade do 3D e para no fim', () => {
   assert.equal(w.pos.z, WALK_SPEED);
   assert.equal(w.queue.length, 0);
 });
-test('espera, fala e volta para casa', () => {
+test('waits, talks and goes back home', () => {
   const said: string[] = [];
   const w = makeWalker('a', vec(0, 0, 0), '#fff');
   w.pos = vec(3, 0, 0);
@@ -25,7 +25,7 @@ test('espera, fala e volta para casa', () => {
   assert.deepEqual(said, ['oi']);
   assert.equal(w.pos.x, 0);
 });
-test('olha para a direção em que anda (4 direções)', () => {
+test('faces the direction it walks (4 directions)', () => {
   assert.equal(dirOf(1, 0.2, 'down'), 'right');
   assert.equal(dirOf(0, -1, 'down'), 'up');
   assert.equal(dirOf(0, 0, 'left'), 'left');

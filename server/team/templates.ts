@@ -1,16 +1,16 @@
-// Modelos de equipe do primeiro uso: escolhem quais departamentos (com salas e funcionários) a empresa começa tendo.
+// First-run team templates: pick which departments (with rooms and employees) the company starts with.
 export const TEAM_TEMPLATES = Object.freeze({
-  estudos: { nome: 'Estudos', deps: ['diretoria', 'faculdade', 'estudos', 'docs', 'pesquisa'] },
-  software: { nome: 'Time de software', deps: ['diretoria', 'projetos', 'ux', 'qa', 'arquitetura', 'docs', 'pesquisa'] },
-  conteudo: { nome: 'Conteúdo', deps: ['diretoria', 'projetos', 'docs', 'pesquisa'] },
-  completa: { nome: 'Completa', deps: null },
+  estudos: { nome: 'Studies', deps: ['diretoria', 'faculdade', 'estudos', 'docs', 'pesquisa'] },
+  software: { nome: 'Software team', deps: ['diretoria', 'projetos', 'ux', 'qa', 'arquitetura', 'docs', 'pesquisa'] },
+  conteudo: { nome: 'Content', deps: ['diretoria', 'projetos', 'docs', 'pesquisa'] },
+  completa: { nome: 'Complete', deps: null },
 });
 
 interface Structure { departments: { id: string }[]; rooms: { departmentId: string }[]; agents: { id: string; departmentId: string }[] }
 
-/** Devolve uma cópia da estrutura só com os departamentos do modelo (não altera a original). */
+/** Returns a copy of the structure with only the template departments (does not change the original). */
 export function applyTemplate<T extends Structure>(structure: T, templateId: string): T {
-  if (!Object.hasOwn(TEAM_TEMPLATES, templateId)) throw new Error('Modelo de equipe desconhecido.');
+  if (!Object.hasOwn(TEAM_TEMPLATES, templateId)) throw new Error('Unknown team template.');
   const deps = TEAM_TEMPLATES[templateId].deps;
   if (!deps) return structure;
   const keep = new Set(deps.map((d) => `dep_${d}`));

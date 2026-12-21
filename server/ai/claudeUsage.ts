@@ -1,5 +1,5 @@
-// Uso real da assinatura do Claude (o mesmo do /usage), lido com o login que o Claude Code já guardou no PC.
-// Sem chave de API. O token nunca é logado nem sai deste módulo; só vai no cabeçalho para a Anthropic.
+// Real Claude subscription usage (the same as /usage), read with the login Claude Code already stored on the PC.
+// No API key. The token is never logged and never leaves this module; it only goes in the header to Anthropic.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -10,7 +10,7 @@ const USAGE_URL = 'https://api.anthropic.com/api/oauth/usage';
 const INTERVAL_MS = 3 * 60 * 1000;
 const WINDOWS = ['five_hour', 'seven_day'] as const;
 
-/** Converte a resposta do endpoint no formato que registrarLimite entende (porcentagem já em 0–100). */
+/** Converts the endpoint response into the format recordLimit understands (percentage already 0-100). */
 export function usageWindows(j: any): Record<string, { used_percentage: number; resets_at: string | null }> | null {
   const outputText = {};
   for (const k of WINDOWS) {
@@ -25,7 +25,7 @@ function readToken(): string | null {
   try {
     const c = JSON.parse(fs.readFileSync(CREDENTIALS_FILE, 'utf8'));
     const o = c?.claudeAiOauth;
-    // token vencido: o próprio Claude Code renova quando for usado; aqui só espera
+    // expired token: Claude Code itself renews it when used; here we just wait
     return o?.accessToken && (!o.expiresAt || o.expiresAt > Date.now()) ? o.accessToken : null;
   } catch { return null; }
 }
@@ -42,7 +42,7 @@ export async function refreshClaudeUsage(): Promise<boolean> {
     recordLimit('claude', { rate_limit_info: windowList });
     return true;
   } catch (e) {
-    if (!warned) { console.warn('[uso do Claude] não deu para ler o uso real:', e.message); warned = true; }
+    if (!warned) { console.warn('[Claude usage] could not read real usage:', e.message); warned = true; }
     return false;
   }
 }

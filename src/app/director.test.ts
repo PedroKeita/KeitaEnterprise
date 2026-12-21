@@ -14,7 +14,7 @@ const layout = Layout.build(STATE, roomDepth(STATE).D);
 const seats = assignSeats(STATE, layout);
 const seatOf = (id) => seats.find((s) => s.id === id);
 
-/** Um ponto está dentro de alguma sala, corredor, elevador ou calçada? (nunca no meio de uma parede entre salas) */
+/** Is a point inside some room, corridor, elevator or sidewalk? (never inside a wall between rooms) */
 function insideWall(p) {
   const c = layout.cellOfPoint(p);
   if (!c) return false;
@@ -23,7 +23,7 @@ function insideWall(p) {
   return onEdge;
 }
 
-test('agente novo ganha cadeira livre na sala do departamento', () => {
+test('a new agent gets a free chair in the department room', () => {
   assert.equal(seatOf('a1').cellKey, 'sala_x');
   assert.equal(seatOf('a2').cellKey, 'sala_x');
   assert.notDeepEqual(seatOf('a1').home.toArray(), seatOf('a2').home.toArray());
@@ -35,7 +35,7 @@ test('agente novo ganha cadeira livre na sala do departamento', () => {
   assert.equal(new Set(seats2.filter((s) => s.cellKey === 'sala_x').map((s) => s.index)).size, 3);
 });
 
-test('reunião leva os participantes às posições de meetingSpots', () => {
+test('a meeting takes the participants to the meetingSpots positions', () => {
   const ids = ['dir', 'c1', 'p1'];
   const spots = layout.meetingSpots(ids.length);
   const plans = planMeeting(layout, ids, (id) => seatOf(id).home);
@@ -45,22 +45,22 @@ test('reunião leva os participantes às posições de meetingSpots', () => {
     const walk: any = p.steps.find((s: any) => s.walk);
     assert.deepEqual(walk.walk.at(-1).toArray(), spots[k].toArray());
   });
-  // e devolve: a volta é uma rota do lugar da reunião até a cadeira
+  // and back: the return is a route from the meeting spot to the chair
   const back: any = goHome(layout, plans[1].spot, seatOf('c1').home)[0];
   assert.deepEqual(back.walk.at(-1).toArray(), seatOf('c1').home.toArray());
 });
 
-test('visit gera rota de ida, fala e volta', () => {
+test('visit builds the way there, the talk and the way back', () => {
   const steps: any[] = planVisit(layout, seatOf('a1').home, seatOf('p1').home, 'oi');
   assert.ok(steps[0].walk.length > 1);
   assert.ok(steps.some((s) => s.say === 'oi' && s.who === 'self'));
   assert.ok(steps.at(-1).walkHome);
 });
 
-test('nenhuma rota passa por dentro de parede de sala', () => {
+test('no route goes through a room wall', () => {
   const points = seats.map((s) => s.home);
   for (const c of layout.cells.values()) points.push(vec(c.x + layout.C / 2, c.y, c.z + layout.C / 2));
   for (const from of points) for (const to of points) {
-    for (const p of layout.route(from, to)) assert.ok(!insideWall(p), `ponto em parede: ${p.toArray()}`);
+    for (const p of layout.route(from, to)) assert.ok(!insideWall(p), `point inside a wall: ${p.toArray()}`);
   }
 });

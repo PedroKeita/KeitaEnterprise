@@ -1,10 +1,10 @@
-// Montagem pura do campus: prédios, andares, salas, portas e rotas. Sem Three.js (o 2D e o Painel usam o mesmo).
+// Pure campus assembly: buildings, floors, rooms, doors and routes. No Three.js (2D and the Panel use the same).
 import { planCampus, footprintOf, buildMesh, dijkstra } from '../scene/campus.ts';
 
 export const GAP = 3; // largura dos corredores
-export const FH = 6; // altura de cada andar
+export const FH = 6; // height of each floor
 
-/** Ponto simples (x, y, z) com o pouco de vetor que as rotas precisam. */
+/** Simple point (x, y, z) with the little vector math the routes need. */
 export class Vec3 {
   x: number; y: number; z: number;
   constructor(x = 0, y = 0, z = 0) { this.x = x; this.y = y; this.z = z; }
@@ -18,12 +18,12 @@ export const vec = (x: number, y: number, z: number) => new Vec3(x, y, z);
 const toVec = (p: Point) => vec(p.x, p.y, p.z);
 const hash = (s: string) => [...s].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7);
 
-/** Sala da chefia do departamento quando o agente não tem sala própria. */
+/** The department's management room when the agent has no room of its own. */
 export function cellKey(agent, state) {
   return agent.roomId && state.rooms?.some((r) => r.id === agent.roomId) ? agent.roomId : `chefia:${agent.departmentId}`;
 }
 
-/** Profundidade das salas: cresce com a sala mais cheia (2 mesas por fileira). */
+/** Room depth: grows with the fullest room (2 desks per row). */
 export function roomDepth(state) {
   const perCell = new Map();
   for (const a of state.agents) {
@@ -35,7 +35,7 @@ export function roomDepth(state) {
 }
 
 export class Layout {
-  // Ao redor do núcleo (col 1, row 1), as salas ocupam estas posições, na ordem.
+  // Around the core (col 1, row 1), rooms take these positions, in order.
   static SLOTS = [[1, 0], [0, 0], [2, 0], [0, 1], [2, 1], [0, 2], [2, 2], [1, 2]];
   C = 8.6;
   cells = new Map<string, any>();
@@ -46,7 +46,7 @@ export class Layout {
   size: any = null;
   holes = new Map<string, any[]>();
   floors: any[] = [];
-  /** Por andar: as salas e os espaços vazios (viram reunião ou lounge), na ordem de construção. */
+  /** Per floor: the rooms and empty spaces (they become meeting rooms or lounges), in build order. */
   floorPlans: { b: any; f: any; cells: any[]; empties: any[] }[] = [];
   pantrySpots: Record<string, Vec3[]> = {};
 
@@ -64,7 +64,7 @@ export class Layout {
   }
   origin(cell) { return vec(cell.x, cell.y, cell.z); }
 
-  /** Porta da sala: ponto de dentro, ponto no meio do corredor e a linha do corredor. */
+  /** Room door: inside point, point in the middle of the corridor and the corridor line. */
   doorInfo(cell) {
     const C = this.C, cx = cell.x + C / 2, cz = cell.z + C / 2, y = cell.y, h = GAP / 2;
     switch (cell.side) {
@@ -74,15 +74,15 @@ export class Layout {
       default: return { inner: vec(cx, y, cell.z + C - 0.9), outer: vec(cx, y, cell.z + C + h), line: ['h', cell.z + C + h] };
     }
   }
-  /** Elevador no núcleo: "out" é a frente dele no corredor, "in" é dentro da cabine. */
+  /** Elevator in the core: "out" is its front in the corridor, "in" is inside the cab. */
   elevator(y, b = this.b0) {
     const P = this.P, x = b.ox + P + this.C / 2, zl = b.oz + 2 * P - GAP / 2;
     return { out: vec(x, y, zl), in: vec(x, y, b.oz + P + this.C - 1.3), line: ['h', zl] };
   }
-  /** Edifício padrão (torre única na origem): usado sem campus (testes) e como reserva. */
+  /** Default building (single tower at the origin): used without a campus (tests) and as a fallback. */
   get b0() { return this.buildings?.[0] ?? { id: '_', ox: 0, oz: 0, rows: this.grid?.rows ?? 3 }; }
   bOf(id) { return this.buildings?.find((b) => b.id === id) ?? this.b0; }
-  /** Linhas dos corredores de um edifício (horizontais h e verticais v), em coordenadas absolutas. */
+  /** A building's corridor lines (horizontal h and vertical v), in absolute coordinates. */
   linesOf(b = this.b0) {
     const P = this.P;
     return {
@@ -90,7 +90,7 @@ export class Layout {
       v: [b.ox + P - GAP / 2, b.ox + 2 * P - GAP / 2],
     };
   }
-  /** Edifício que contém o ponto (com a fachada), ou null se o ponto está do lado de fora. */
+  /** Building containing the point (facade included), or null if the point is outside. */
   buildingOf(p: Point) {
     if (!this.buildings) return this.b0;
     return this.buildings.find((b) => p.x >= b.x0 - 0.2 && p.x <= b.x1 + 0.2 && p.z >= b.z0 - 0.2 && p.z <= b.z1 + 0.2) ?? null;
@@ -100,7 +100,7 @@ export class Layout {
     for (const v of net.v) if (Math.abs(p.x - v) < 0.8) return ['v', v];
     return null;
   }
-  /** Caminho pelos corredores de a (na linha la) até b (na linha lb). */
+  /** Path along the corridors from a (on line la) to b (on line lb). */
   corridorPath(a: Vec3, la, b: Vec3, lb, net = this.linesOf()) {
     const y = a.y, out: Vec3[] = [];
     const near = (list, p, q) => list.reduce((best, v) => (Math.abs(p - v) + Math.abs(q - v) < Math.abs(p - best) + Math.abs(q - best) ? v : best));
@@ -127,7 +127,7 @@ export class Layout {
     }
     return null;
   }
-  /** Rota por dentro de um edifício: corredores, elevador e portas das salas. */
+  /** Route inside a building: corridors, elevator and room doors. */
   routeInside(b, fromP: Point, toP: Point): Vec3[] {
     const from = toVec(fromP), to = toVec(toP);
     const net = this.linesOf(b);
@@ -148,7 +148,7 @@ export class Layout {
       line = tline;
     };
     if (Math.abs(cur.y - to.y) > 0.01) {
-      // pega o elevador: vai até ele, entra, sobe/desce e sai no andar certo
+      // take the elevator: walk to it, get in, go up/down and get out on the right floor
       const e1 = this.elevator(cur.y, b), e2 = this.elevator(to.y, b);
       leg(e1.out, e1.line);
       pts.push(e1.in, e2.in, e2.out);
@@ -162,7 +162,7 @@ export class Layout {
     } else leg(to.clone(), this.lineOf(to, net));
     return pts;
   }
-  /** Rota no campus: dentro do mesmo prédio, ou sai por uma porta/passarela, segue pelas calçadas e entra no outro. */
+  /** Campus route: inside the same building, or out through a door/skybridge, along the sidewalks and into the other one. */
   route(fromP: Point, toP: Point): Vec3[] {
     const from = toVec(fromP), to = toVec(toP);
     if (!this.buildings || !this.mesh) return this.routeInside(this.b0, from, to);
@@ -172,7 +172,7 @@ export class Layout {
     const nodes: any[] = [...this.mesh.nos.values()];
     const endpointsOf = (b, p, leaving) => {
       if (!b) {
-        // fora dos prédios (pátio, calçada): liga no ponto de calçada mais próximo
+        // outside the buildings (courtyard, sidewalk): connect to the nearest sidewalk point
         const d = (x) => Math.hypot(x.x - p.x, x.z - p.z);
         const n = nodes.filter((x) => !x.edificio && x.y < 0.5).reduce((m, x) => (d(x) < d(m) ? x : m));
         return [{ no: n.id, custo: d(n), pts: [] }];
@@ -190,11 +190,11 @@ export class Layout {
     const halfway = r.caminho.map((id) => { const n = this.mesh.nos.get(id); return vec(n.x, n.y, n.z); });
     return [...o.pts, ...halfway, ...(bb ? [d.inner.clone(), ...d.pts] : [to.clone()])];
   }
-  /** Lugares em fileiras na sala de reunião (quem é mais importante fica na frente). */
+  /** Spots in rows in the meeting room (the most important people stand in front). */
   meetingSpots(n) {
     const cell = this.cells.get('reuniao');
     if (!cell) return [];
-    // cabe todo mundo dentro da sala: até 8 por fileira, espaçamento encolhe se precisar
+    // everyone fits inside the room: up to 8 per row, spacing shrinks if needed
     const C = this.C, perRow = Math.max(3, Math.min(8, n)), rows = Math.ceil(n / perRow);
     const gx = Math.min(1.15, (C - 1) / perRow), gz = Math.min(1.15, (C - 4.2) / Math.max(1, rows));
     const spots: Vec3[] = [];
@@ -206,13 +206,13 @@ export class Layout {
     }
     return spots;
   }
-  /** Onde o CEO fica na reunião (palco). */
+  /** Where the CEO stands in the meeting (stage). */
   meetingStage() {
     const cell = this.cells.get('reuniao');
     return cell ? vec(cell.x + this.C / 2, cell.y, cell.z + 1.3) : null;
   }
 
-  /** Monta o campus inteiro para o estado da empresa. D = profundidade mínima das salas (roomDepth). */
+  /** Builds the whole campus for the company state. D = minimum room depth (roomDepth). */
   static build(state, D: number): Layout {
     const L = new Layout();
     L.C = Math.max(8.6, D);
@@ -225,11 +225,11 @@ export class Layout {
     const cellsOf = (b, f) => {
       const cells: any[] = f.kind === 'dept' ? roomsOf(byId.get(f.deptId))
         : f.kind === 'reuniao' ? [{ key: 'reuniao', reuniao: true, deptId: null }]
-        : [{ key: 'recepcao', recepcao: true, name: 'Recepção', deptId: null }];
-      if (f.copa) cells.splice(1, 0, { key: `copa:${b.id}`, copa: true, deptId: null }); // uma copa no térreo de cada prédio
+        : [{ key: 'recepcao', recepcao: true, name: 'Reception', deptId: null }];
+      if (f.copa) cells.splice(1, 0, { key: `copa:${b.id}`, copa: true, deptId: null }); // a kitchen on each building's ground floor
       return cells;
     };
-    // a grade precisa de linhas para o andar mais cheio; depois o campus é montado com essa base
+    // the grid needs rows for the fullest floor; then the campus is built on that footprint
     let gridRows = 3;
     for (const b of planCampus(state, footprintOf(L.C, 3)).buildings) for (const f of b.floors) {
       const n = cellsOf(b, f).length;
@@ -241,7 +241,7 @@ export class Layout {
     L.mesh = buildMesh({ ...campus, buildings: L.buildings });
     L.grid = { cols: 3, rows: gridRows, floors: Math.max(1, ...L.buildings.map((b) => b.floors.length)) };
     L.size = { x: 3 * P - GAP, z: gridRows * P - GAP };
-    // aberturas nas fachadas: portas no térreo e as duas pontas de cada passarela
+    // facade openings: ground-floor doors and both ends of each skybridge
     const OPPOSITE = { s: 'n', n: 's', e: 'w', w: 'e' };
     const hole = (bid, face, y, p) => {
       const b = L.bOf(bid);
@@ -265,7 +265,7 @@ export class Layout {
           L.cells.set(c.key, c);
           if (c.copa) L.pantrySpots[c.b ?? '_'] = L.pantrySpotsOf(c);
         });
-        // espaços vazios viram sala de reunião ou lounge
+        // empty spaces become meeting rooms or lounges
         const used = new Set(cells.map((c) => `${c.col},${c.row}`));
         const empties = [];
         for (let row = 0; row < gridRows; row++) {
@@ -281,7 +281,7 @@ export class Layout {
     return L;
   }
 
-  /** Pontos onde os agentes param na copa (café). */
+  /** Spots where agents stop in the kitchen (coffee). */
   pantrySpotsOf(cell) {
     const C = this.C, o = this.origin(cell);
     return [
@@ -292,7 +292,7 @@ export class Layout {
   }
 }
 
-/** Assinatura do que muda o layout (departamentos, salas, agentes e lotação). Igual = não precisa remontar. */
+/** Signature of what changes the layout (departments, rooms, agents and occupancy). Same = no rebuild needed. */
 export function layoutSignature(state): string {
   const { maxRows } = roomDepth(state);
   return JSON.stringify([

@@ -1,5 +1,5 @@
-// Personagens em pixel art (estilo RPG visto de cima), desenhados do zero aqui mesmo: nenhum arquivo de imagem.
-// Cada boneco é uma grade 16×16 de letras; o modo 32×32 dobra a grade e acrescenta detalhes (contorno fino, brilho no cabelo, olhos).
+// Pixel-art characters (top-down RPG style), drawn from scratch right here: no image files.
+// Each character is a 16×16 grid of letters; the 32×32 mode doubles the grid and adds details (thin outline, hair shine, eyes).
 import type { Dir } from './walkers.ts';
 
 export type HairStyle = 'curto' | 'longo' | 'coque' | 'careca';
@@ -9,9 +9,9 @@ export type Frame = 0 | 1 | 2; // parado, passo A, passo B
 export const SKINS = ['#f6d5b8', '#e8b48f', '#c98d63', '#9a6440', '#6b4128'];
 export const HAIR_COLORS = ['#2b1d16', '#5a3a22', '#a0662c', '#e0b85a', '#c2410c', '#9ca3af'];
 export const HAIR_STYLES: HairStyle[] = ['curto', 'longo', 'coque', 'careca'];
-export const HAIR_LABEL: Record<HairStyle, string> = { curto: 'Curto', longo: 'Longo', coque: 'Coque', careca: 'Careca' };
+export const HAIR_LABEL: Record<HairStyle, string> = { curto: 'Short', longo: 'Long', coque: 'Bun', careca: 'Bald' };
 
-// o contorno, s pele, S pele na sombra, h cabelo, H cabelo na sombra, e olho, c camisa, C camisa na sombra, p calça, k sapato
+// o outline, s skin, S shaded skin, h hair, H shaded hair, e eye, c shirt, C shaded shirt, p pants, k shoe
 const FRONT = [
   '................',
   '....oooooooo....',
@@ -50,7 +50,7 @@ const SIDE = [
   '....oooooo......',
 ];
 const LEGS: Record<'front' | 'side', [string[], string[]]> = {
-  // linhas 13 a 15 nos dois passos (um pé de cada vez sobe)
+  // rows 13 to 15 in both steps (one foot rises at a time)
   front: [['...opppoopppo...', '...okko..oooo...', '...oooo.........'], ['...opppoopppo...', '...oooo..okko...', '.........oooo...']],
   side: [['...oppo.oppo....', '...okko.okko....', '...oooo.oooo....'], ['....oppoppo.....', '....okkokko.....', '....oooooo......']],
 };
@@ -58,7 +58,7 @@ const LEGS: Record<'front' | 'side', [string[], string[]]> = {
 const mirror = (rows: string[]) => rows.map((r) => [...r].reverse().join(''));
 const set = (rows: string[][], y: number, x: number, ch: string) => { if (rows[y]?.[x] !== undefined) rows[y][x] = ch; };
 
-/** Grade 16×16 de um quadro (pura: dá para testar sem tela). */
+/** 16×16 grid of one frame (pure: testable without a screen). */
 export function charGrid(dir: Dir, frame: Frame, hair: HairStyle): string[] {
   const side = dir === 'left' || dir === 'right';
   let base = side ? SIDE : dir === 'up' ? BACK : FRONT;
@@ -75,7 +75,7 @@ export function charGrid(dir: Dir, frame: Frame, hair: HairStyle): string[] {
   return dir === 'left' ? mirror(rows) : rows;
 }
 
-/** Versão 32×32: dobra cada pixel, afina o contorno de fora e põe brilho no cabelo, olhos e sombra na roupa. */
+/** 32×32 version: doubles each pixel, thins the outer outline and adds hair shine, eyes and shading on the clothes. */
 export function detailGrid(g16: string[]): string[] {
   const at = (y: number, x: number) => g16[y]?.[x] ?? '.';
   const out: string[][] = Array.from({ length: 32 }, () => Array(32).fill('.'));
@@ -98,7 +98,7 @@ export function detailGrid(g16: string[]): string[] {
   return out.map((r) => r.join(''));
 }
 
-/** Cor mais clara (k > 0) ou mais escura (k < 0). */
+/** Lighter (k > 0) or darker (k < 0) color. */
 export function tint(hex: string, k: number) {
   const n = parseInt(hex.replace('#', '').padEnd(6, '0').slice(0, 6), 16);
   const f = (v: number) => Math.max(0, Math.min(255, Math.round(k >= 0 ? v + (255 - v) * k : v * (1 + k))));
@@ -115,7 +115,7 @@ export function palette(look: Look): Record<string, string> {
   };
 }
 
-/** Aparência de um funcionário: estável pelo id, com a camisa na cor do departamento. */
+/** An employee's look: stable by id, with the shirt in the department color. */
 export function lookFor(id: string, deptColor: string): Look {
   let h = 2166136261;
   for (const ch of id) h = Math.imul(h ^ ch.charCodeAt(0), 16777619) >>> 0;
@@ -130,7 +130,7 @@ export function lookFor(id: string, deptColor: string): Look {
 
 const DIRS: Dir[] = ['down', 'left', 'right', 'up'];
 
-/** Folha de sprites: 4 direções (linhas) × 3 quadros (colunas), no tamanho 16 ou 32. */
+/** Sprite sheet: 4 directions (rows) × 3 frames (columns), at size 16 or 32. */
 export function buildSheet(look: Look, size: 16 | 32): HTMLCanvasElement {
   const cv = document.createElement('canvas');
   cv.width = size * 3; cv.height = size * 4;

@@ -1,10 +1,8 @@
 # 🏢 Keita Enterprise
 
-[Português](../../README.md) · [English](README.en.md) · **日本語** · [Русский](README.ru.md) · [中文](README.zh.md)
+[English](../../README.md) · **日本語** · [Русский](README.ru.md) · [中文](README.zh.md)
 
 AIエージェントで動く、あなた専用の3D会社です。生活の各分野（大学、仕事、プロジェクト、勉強）が**部署**になり、**社員はAIエージェント**です。社員と会話したりタスクを任せたりすると、社員同士で仕事を分担し、ドキュメントを保存して結果を届けてくれます。その様子は、オフィスを歩き回るキャラクターで見られます。
-
-> アプリの画面はポルトガル語です。
 
 ![Keita Enterprise の動作（架空のデータ）](../media/demo.gif)
 
@@ -133,7 +131,7 @@ npm run app      # ローカルのコードで Electron アプリを起動
 npm run dist     # release/ にインストーラーを作成
 ```
 
-技術：Electron、Express、Three.js、TypeScript（Node 24 は `.ts` を直接実行し、Vite が画面を、esbuild がインストーラー用にサーバーをビルドします）。フォルダー構成は[ポルトガル語版README](../../README.md#10-para-desenvolvedores)を参照してください。
+技術：Electron、Express、Three.js、TypeScript（Node 24 は `.ts` を直接実行し、Vite が画面を、esbuild がインストーラー用にサーバーをビルドします）。フォルダー構成は[英語版README](../../README.md#10-for-developers)を参照してください。
 
 **リリース方法：** `docs/releases/vX.Y.Z.md` にリリースノートを書き、タグを作成してプッシュします。
 

@@ -1,22 +1,22 @@
-// Campus do escritório: onde fica cada edifício, cada andar e as ligações entre eles.
-// Módulo puro (sem Three.js nem DOM), testado com node --test em src/campus.test.ts.
-// Unidades do cenário: x para leste, z para o sul, y para cima.
-// Ainda não é usado por office.js: a ligação começa na etapa 3 do plano do campus.
+// Office campus: where each building and floor is, and the links between them.
+// Pure module (no Three.js or DOM), tested with node --test in src/campus.test.ts.
+// Scene units: x points east, z south, y up.
+// Not used by office.js yet: the hookup starts at stage 3 of the campus plan.
 
 const SLOTS: [number, number][] = [[0, 0], [0, -1], [1, 0], [-1, 0], [1, -1], [-1, -1], [2, 0], [-2, 0]];
 
 export const CAMPUS = Object.freeze({
-  MAX_FLOORS: 3, // andares ocupáveis por edifício (antena e caixa d'água não contam)
-  FH: 6, // altura de um andar (igual a FH em office.js)
-  GAP: 3, // largura do corredor (igual a GAP em office.js)
-  MARGIN: 1, // espessura da fachada (igual a MARGIN em office.js)
-  PASSARELA_LEN: 18, // vão mínimo entre as fachadas de dois edifícios vizinhos
+  MAX_FLOORS: 3, // usable floors per building (antenna and water tank don't count)
+  FH: 6, // height of a floor (same as FH in office.js)
+  GAP: 3, // corridor width (same as GAP in office.js)
+  MARGIN: 1, // facade thickness (same as MARGIN in office.js)
+  PASSARELA_LEN: 18, // minimum gap between the facades of two neighboring buildings
   PASSARELA_LARG: 3,
-  PORTA_FOLGA: 0.5, // distância dos pontos da porta até a fachada (por dentro e por fora)
-  PATIO: Object.freeze({ size: 24, gap: 3 }), // pátio ao sul do Central, a 3 da fachada
+  PORTA_FOLGA: 0.5, // distance from the door points to the facade (inside and outside)
+  PATIO: Object.freeze({ size: 24, gap: 3 }), // courtyard south of Central, 3 units from the facade
   CENTRAL: Object.freeze({ id: 'central', nome: 'Central', fixo: Object.freeze(['recepcao', 'dep_diretoria', 'reuniao']) }),
-  EXPANSAO: Object.freeze({ id: 'expansao', nome: 'Expansão' }),
-  // (coluna, linha) em múltiplos do passo: Central, Norte, Leste, Oeste e depois as posições de expansão
+  EXPANSAO: Object.freeze({ id: 'expansao', nome: 'Expansion' }),
+  // (column, row) in multiples of the step: Central, North, East, West and then the expansion positions
   SLOTS: Object.freeze(SLOTS.map((s) => Object.freeze(s) as readonly [number, number])),
 });
 
@@ -30,18 +30,18 @@ const distance = (p, q) => Math.hypot(p.x - q.x, p.y - q.y, p.z - q.z);
 
 export const floorKey = (bldgId, level) => `${bldgId}:${level}`;
 
-/** Base de um andar (sem a fachada) para o lado de célula C e o número de linhas da grade, como em office.js. */
+/** Footprint of a floor (without the facade) for cell side C and the grid's row count, as in office.js. */
 export function footprintOf(C, rows = 3) {
   const P = C + CAMPUS.GAP;
   return { sx: 3 * P - CAMPUS.GAP, sz: rows * P - CAMPUS.GAP, P };
 }
 
-/** Distância entre centros de edifícios vizinhos: base + fachadas + passarela (52 com C = 8,6). */
+/** Distance between neighboring building centers: footprint + facades + skybridge (52 with C = 8.6). */
 export function campusStep({ sx, sz }) {
   return Math.ceil(Math.max(sx, sz) + 2 * CAMPUS.MARGIN + CAMPUS.PASSARELA_LEN);
 }
 
-/** Posição número i; depois das 8 fixas, cresce em fileiras de 5 ao norte. */
+/** Position number i; after the 8 fixed ones, grows in rows of 5 to the north. */
 export function slotAt(i: number): readonly [number, number] {
   if (i < CAMPUS.SLOTS.length) return CAMPUS.SLOTS[i];
   const k = i - CAMPUS.SLOTS.length;
@@ -52,7 +52,7 @@ export function slotCenter([col, row]: readonly [number, number], step: number) 
   return { cx: col * step, cz: row * step };
 }
 
-/** Central sempre primeiro (posição 0); os demais grupos na ordem de state.grupos. */
+/** Central always first (position 0); the other groups in state.grupos order. */
 function stateGroups(entries) {
   const validOnes = (Array.isArray(entries) ? entries : [])
     .filter((g) => g && typeof g.id === 'string' && g.id && g.id !== CAMPUS.EXPANSAO.id)
@@ -68,17 +68,17 @@ const floorOfDept = (d) => ({ kind: 'dept', name: d.name, color: d.color, deptId
 
 function centralFloors(fixed, byId) {
   return fixed.flatMap((item) => {
-    if (item === 'recepcao') return [{ kind: 'recepcao', name: 'Recepção', color: RECEPTION_COLOR, deptId: null }];
-    if (item === 'reuniao') return [{ kind: 'reuniao', name: 'Reunião geral', color: MEETING_COLOR, deptId: null }];
+    if (item === 'recepcao') return [{ kind: 'recepcao', name: 'Reception', color: RECEPTION_COLOR, deptId: null }];
+    if (item === 'reuniao') return [{ kind: 'reuniao', name: 'All-hands meeting', color: MEETING_COLOR, deptId: null }];
     const d = byId.get(item);
     return d ? [floorOfDept(d)] : [];
   });
 }
 
 /**
- * Distribui os departamentos em edifícios, na ordem de state.departments (sem geometria).
- * Posições 0..n-1 ficam reservadas para os grupos; edifícios extras ("<nome> 2", Expansão) pegam as
- * seguintes na ordem em que aparecem. Como departamento novo entra no fim da lista, nada que já existe se move.
+ * Spreads the departments over buildings, in state.departments order (no geometry).
+ * Positions 0..n-1 are reserved for the groups; extra buildings ("<name> 2", Expansion) take the
+ * next ones in the order they appear. Since a new department goes at the end of the list, nothing existing moves.
  */
 function distribute(departmentList, groupList) {
   const [central, ...topics] = groupList;
@@ -89,7 +89,7 @@ function distribute(departmentList, groupList) {
   let nextSlot = groupList.length;
   for (const d of departmentList) {
     if (fixedFloors.has(d.id)) continue;
-    // grupo desconhecido, vazio ou "central" (que já está cheio) vai para a Expansão
+    // an unknown, empty or "central" group (Central is already full) goes to Expansion
     const g = topics.find((x) => x.id === d.grupo) ?? CAMPUS.EXPANSAO;
     let b = openItems.get(g.id);
     if (!b || b.andares.length >= CAMPUS.MAX_FLOORS) {
@@ -118,7 +118,7 @@ function place(b, fp, step) {
   return { ...b, slot, cx, cz, ox, oz, x0: ox - m, x1: ox + fp.sx + m, z0: oz - m, z1: oz + fp.sz + m };
 }
 
-/** Linhas de corredor do edifício (as mesmas de hLines/vLines em office.js, deslocadas pela origem). */
+/** The building's corridor lines (the same as hLines/vLines in office.js, shifted by the origin). */
 function textLines(b, fp) {
   const rows = Math.round((fp.sz + CAMPUS.GAP) / fp.P), g = CAMPUS.GAP / 2;
   return {
@@ -127,7 +127,7 @@ function textLines(b, fp) {
   };
 }
 
-/** Abertura numa face, sempre na ponta de uma linha de corredor (nunca dentro de uma sala). */
+/** Opening on a face, always at the end of a corridor line (never inside a room). */
 function opening(b, face, y, index, fp) {
   const f = CAMPUS.PORTA_FOLGA, m = CAMPUS.MARGIN, L = textLines(b, fp);
   if (face === 's' || face === 'n') {
@@ -140,7 +140,7 @@ function opening(b, face, y, index, fp) {
   return { face, y, line: ['h', z], inner: pt(xi, y, z), outer: pt(xo, y, z) };
 }
 
-/** Ponto da rua (linha entre edifícios, a meio passo do centro) logo em frente à porta. */
+/** Street point (line between buildings, half a step from the center) right in front of the door. */
 function withStreet(door, b, h) {
   const { x, z } = door.outer;
   const street = { s: pt(x, 0, b.cz + h), n: pt(x, 0, b.cz - h), e: pt(b.cx + h, 0, z), w: pt(b.cx - h, 0, z) }[door.face];
@@ -175,14 +175,14 @@ function boxOf(buildings, patio) {
 }
 
 /**
- * Layout do campus a partir do estado.
+ * Campus layout from the state.
  * @param state { departments: [{ id, name, color, grupo }], grupos: [{ id, nome, fixo? }] }
- * @param footprint { sx, sz, P? } base de um andar (use footprintDe(C, rows))
- * @param opcoes { portasServico } portas extras no térreo do Central (norte, leste, oeste)
+ * @param footprint { sx, sz, P? } footprint of a floor (use footprintDe(C, rows))
+ * @param opcoes { portasServico } extra doors on Central's ground floor (north, east, west)
  */
 export function planCampus(state, footprint, { portasServico: serviceDoors = false } = {}) {
-  if (!Array.isArray(state?.departments)) throw new TypeError('planCampus: state.departments precisa ser uma lista');
-  if (!(footprint?.sx > 0 && footprint?.sz > 0)) throw new TypeError('planCampus: footprint precisa de sx e sz positivos');
+  if (!Array.isArray(state?.departments)) throw new TypeError('planCampus: state.departments must be a list');
+  if (!(footprint?.sx > 0 && footprint?.sz > 0)) throw new TypeError('planCampus: footprint needs positive sx and sz');
   const fp = { sx: footprint.sx, sz: footprint.sz, P: footprint.P ?? (footprint.sx + CAMPUS.GAP) / 3 };
   const step = campusStep(fp), h = step / 2;
   const listArr = distribute(state.departments, stateGroups(state.grupos)).map((b) => place(b, fp, step));
@@ -197,8 +197,8 @@ export function planCampus(state, footprint, { portasServico: serviceDoors = fal
 }
 
 /**
- * Grafo do lado de fora: ruas (linhas a meio passo entre os edifícios, que nunca cruzam um prédio),
- * portas, passarelas e o pátio. Nós de porta e de passarela guardam o edifício e o ponto de entrada.
+ * Outdoor graph: streets (lines half a step between buildings, never crossing one),
+ * doors, skybridges and the courtyard. Door and skybridge nodes keep the building and the entry point.
  * @returns { nos: Map<id, {id,x,y,z,edificio?,entrada?}>, arestas: Map<id, [{para, custo}]> }
  */
 export function buildMesh(campus) {
@@ -213,7 +213,7 @@ export function buildMesh(campus) {
     edges.get(b).push({ para: a, custo: cost });
   };
   const streetId = (x, z) => `rua:${r2(x)}:${r2(z)}`;
-  const byX = new Map(), byZ = new Map(); // linha de rua -> nós sobre ela
+  const byX = new Map(), byZ = new Map(); // street line -> nodes on it
   const mark = (lookup, k, id) => lookup.set(r2(k), new Set([...(lookup.get(r2(k)) ?? []), id]));
   const h = campus.step / 2;
   const xs = [...new Set(campus.buildings.flatMap((b) => [r2(b.cx - h), r2(b.cx + h)]))];
@@ -249,18 +249,18 @@ export function buildMesh(campus) {
 }
 
 /**
- * Menor caminho com várias origens e vários destinos. Cada origem e cada destino tem um custo extra
- * (ex.: o trajeto por dentro do prédio até aquela saída). Devolve null se não houver caminho.
+ * Shortest path with several origins and destinations. Each origin and destination has an extra cost
+ * (e.g. the walk inside the building to that exit). Returns null if there is no path.
  * @returns { custo, caminho: [ids], origem, destino } | null
  */
 export function dijkstra({ nos: nodeMap, arestas: edgeMap }, origins, destinations) {
   const verify = (listArr, displayName) => listArr.map(({ no, custo: costValue = 0 }) => {
-    if (!(costValue >= 0)) throw new RangeError(`dijkstra: custo inválido na ${displayName} ${no}`);
+    if (!(costValue >= 0)) throw new RangeError(`dijkstra: invalid cost at ${displayName} ${no}`);
     return { no, custo: costValue };
   }).filter(({ no }) => nodeMap.has(no));
   const dist = new Map(), prev = new Map(), done = new Set(), endAt = new Map();
-  for (const { no, custo: pathCost } of verify(origins, 'origem')) if (pathCost < (dist.get(no) ?? Infinity)) dist.set(no, pathCost);
-  for (const { no, custo: edgeCost } of verify(destinations, 'destino')) endAt.set(no, Math.min(endAt.get(no) ?? Infinity, edgeCost));
+  for (const { no, custo: pathCost } of verify(origins, 'origin')) if (pathCost < (dist.get(no) ?? Infinity)) dist.set(no, pathCost);
+  for (const { no, custo: edgeCost } of verify(destinations, 'destination')) endAt.set(no, Math.min(endAt.get(no) ?? Infinity, edgeCost));
   let bestOption = null;
   for (;;) {
     let current = null, d = Infinity;
@@ -279,17 +279,17 @@ export function dijkstra({ nos: nodeMap, arestas: edgeMap }, origins, destinatio
 }
 
 /**
- * Modo de visão do campus (decisão do dono: outros prédios somem quando um andar está em foco).
- * - campus: tudo visível;
- * - edificio: só o edifício escolhido (todos os andares) e o entorno;
- * - andar: só o edifício do andar, do térreo até o andar em foco, e o entorno.
- * visivel(edificioId, level): edificioId null = entorno (pátio, ruas, árvores).
+ * Campus view mode (owner's decision: other buildings disappear when a floor is in focus).
+ * - campus: everything visible;
+ * - edificio: only the chosen building (every floor) and the surroundings;
+ * - andar: only the floor's building, from the ground floor up to the floor in focus, and the surroundings.
+ * visivel(edificioId, level): edificioId null = surroundings (courtyard, streets, trees).
  */
 export function chooseMode({ andar: floor = null, edificio: bldg = null } = {}) {
   const surroundings = (id) => id == null;
   if (floor != null) {
     const m = /^(.+):(\d+)$/.exec(String(floor));
-    if (!m) throw new TypeError(`escolherModo: chave de andar inválida "${floor}" (esperado "edificio:nivel")`);
+    if (!m) throw new TypeError(`escolherModo: invalid floor key "${floor}" (expected "edificio:nivel")`);
     const id = m[1], tier = Number(m[2]);
     return { modo: 'andar', edificio: id, nivel: tier, visivel: (b, level = 0) => surroundings(b) || (b === id && level <= tier) };
   }

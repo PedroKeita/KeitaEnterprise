@@ -1,17 +1,17 @@
-// Modo jogável do 2D: paredes do andar (com o vão das portas) e o movimento do seu personagem com colisão.
-// Puro (sem DOM): dá para testar no Node.
+// Playable 2D mode: the floor's walls (with door gaps) and your character's movement with collision.
+// Pure (no DOM): testable in Node.
 import { GAP, type Layout } from '../app/layout.ts';
 
 export interface Rect { x: number; z: number; w: number; d: number }
-export const WALL = 0.3; // espessura da parede
-export const DOOR = 1.8; // largura do vão da porta
-export const PLAYER_R = 0.32; // meia largura do personagem
+export const WALL = 0.3; // wall thickness
+export const DOOR = 1.8; // door gap width
+export const PLAYER_R = 0.32; // half the character's width
 export const PLAYER_SPEED = 3.2;
 
-/** Caixa (sala, sala vazia ou núcleo) com o lado da porta. */
+/** Box (room, empty room or core) with its door side. */
 export interface Box { x: number; z: number; side: string }
 
-/** Paredes de uma caixa C×C, deixando o vão da porta no meio do lado dela. */
+/** Walls of a C×C box, leaving the door gap in the middle of its side. */
 export function boxWalls(b: Box, C: number): Rect[] {
   const half = (C - DOOR) / 2;
   const edge = (side: string): Rect[] => {
@@ -23,7 +23,7 @@ export function boxWalls(b: Box, C: number): Rect[] {
   return ['n', 's', 'w', 'e'].flatMap(edge);
 }
 
-/** Caixas de um andar: salas, vazios (reunião/lounge) e o núcleo do elevador (porta ao sul). */
+/** Boxes of a floor: rooms, empties (meeting/lounge) and the elevator core (door to the south). */
 export function floorBoxes(layout: Layout, floorKey: string): Box[] {
   const plan = layout.floorPlans.find((p) => p.f.key === floorKey);
   if (!plan) return [];
@@ -35,7 +35,7 @@ export function floorWalls(layout: Layout, floorKey: string): Rect[] {
   return floorBoxes(layout, floorKey).flatMap((b) => boxWalls(b, layout.C));
 }
 
-/** Limite do prédio (o personagem não sai dele). */
+/** Building bounds (the character can't leave it). */
 export function floorBounds(layout: Layout, buildingId: string): Rect {
   const b = layout.bOf(buildingId), P = layout.P;
   return { x: b.ox, z: b.oz, w: 3 * P - GAP, d: b.rows * P - GAP };
@@ -43,7 +43,7 @@ export function floorBounds(layout: Layout, buildingId: string): Rect {
 
 const hits = (x: number, z: number, r: number, w: Rect) => x + r > w.x && x - r < w.x + w.w && z + r > w.z && z - r < w.z + w.d;
 
-/** Anda (dx, dz) um eixo de cada vez, para deslizar encostado na parede em vez de travar. */
+/** Moves (dx, dz) one axis at a time, to slide along a wall instead of getting stuck. */
 export function moveWithCollision(pos: { x: number; z: number }, dx: number, dz: number, walls: Rect[], bounds: Rect, solids: Rect[] = [], r = PLAYER_R) {
   const blocked = (x: number, z: number) =>
     x - r < bounds.x || x + r > bounds.x + bounds.w || z - r < bounds.z || z + r > bounds.z + bounds.d ||
@@ -54,7 +54,7 @@ export function moveWithCollision(pos: { x: number; z: number }, dx: number, dz:
   return { x, z };
 }
 
-/** Direção das teclas (WASD ou setas), normalizada. */
+/** Direction from the keys (WASD or arrows), normalized. */
 export function inputVector(keys: Set<string>) {
   let x = 0, z = 0;
   if (keys.has('a') || keys.has('arrowleft')) x -= 1;

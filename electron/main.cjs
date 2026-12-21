@@ -1,6 +1,6 @@
-// Keita Enterprise como aplicativo do PC (Electron).
-// O servidor continua rodando em segundo plano (os funcionários trabalham mesmo com a janela fechada);
-// este app só abre a janela, o ícone na bandeja e liga o servidor se ele estiver parado.
+// Keita Enterprise as a desktop app (Electron).
+// The server keeps running in the background (employees keep working even with the window closed);
+// this app only opens the window and the tray icon, and starts the server if it is stopped.
 const { app, BrowserWindow, Tray, Menu, shell, nativeImage, Notification, utilityProcess } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
@@ -8,10 +8,10 @@ const http = require('node:http');
 const { spawn } = require('node:child_process');
 
 const ROOT = path.resolve(__dirname, '..');
-// Instalado: o servidor vem junto (resources/server) e roda dentro do próprio Electron, sem Node instalado.
-// Os dados de cada pessoa ficam em %APPDATA%\Keita Enterprise, separados do programa.
-// KEITA_FORCE_PACKAGED/KEITA_RESOURCES servem para testar esse modo sem gerar o instalador.
-if (process.env.KEITA_USER_DATA) app.setPath('userData', process.env.KEITA_USER_DATA); // testes: perfil separado
+// Installed: the server ships with the app (resources/server) and runs inside Electron itself, no Node install needed.
+// Each person's data lives in %APPDATA%\Keita Enterprise, separate from the program.
+// KEITA_FORCE_PACKAGED/KEITA_RESOURCES let you test this mode without building the installer.
+if (process.env.KEITA_USER_DATA) app.setPath('userData', process.env.KEITA_USER_DATA); // tests: separate profile
 const PACKAGED = app.isPackaged || process.env.KEITA_FORCE_PACKAGED === '1';
 const RESOURCES = process.env.KEITA_RESOURCES || process.resourcesPath;
 const DATA_DIR = PACKAGED ? (process.env.KEITA_DATA_DIR || app.getPath('userData')) : path.join(ROOT, 'data');
@@ -24,7 +24,7 @@ function readPort() {
     const m = fs.readFileSync(ENV_FILE, 'utf8').match(/^PORT=(\d+)/m);
     if (m) return Number(m[1]);
   } catch {}
-  return PACKAGED ? 5179 : 5173; // porta diferente para não brigar com quem roda pelo código
+  return PACKAGED ? 5179 : 5173; // different port so it doesn't clash with a from-source run
 
 }
 const PORT = readPort();
@@ -38,18 +38,18 @@ function isServerUp() {
   });
 }
 
-// Atualização automática pelas Releases do GitHub: baixa em segundo plano e pergunta se reinicia agora.
+// Auto-update from GitHub Releases: downloads in the background and asks whether to restart now.
 function checkUpdates() {
   let autoUpdater;
   try { ({ autoUpdater } = require('electron-updater')); } catch { return; }
   autoUpdater.autoInstallOnAppQuit = true;
-  autoUpdater.on('error', (e) => console.error('[atualização]', e?.message ?? e));
+  autoUpdater.on('error', (e) => console.error('[update]', e?.message ?? e));
   autoUpdater.on('update-downloaded', async (info) => {
     const { dialog } = require('electron');
     const r = await dialog.showMessageBox({
-      type: 'info', buttons: ['Reiniciar agora', 'Depois'], defaultId: 0, cancelId: 1,
-      title: 'Atualização pronta', message: `A versão ${info.version} foi baixada.`,
-      detail: 'Reinicie para usar a versão nova. Se escolher "Depois", ela é instalada quando você sair do app.',
+      type: 'info', buttons: ['Restart now', 'Later'], defaultId: 0, cancelId: 1,
+      title: 'Update ready', message: `Version ${info.version} has been downloaded.`,
+      detail: 'Restart to use the new version. If you choose "Later", it will be installed when you quit the app.',
     });
     if (r.response === 0) { saindo = true; autoUpdater.quitAndInstall(); }
   });
@@ -63,15 +63,15 @@ function startPackagedServer() {
   fs.mkdirSync(LOG_DIR, { recursive: true });
   const log = fs.createWriteStream(path.join(LOG_DIR, 'servidor.log'), { flags: 'a' });
   serverProc = utilityProcess.fork(path.join(RESOURCES, 'server', 'server.mjs'), ['--prod'], {
-    stdio: 'pipe', serviceName: 'Keita Enterprise (servidor)',
+    stdio: 'pipe', serviceName: 'Keita Enterprise (server)',
     env: { ...process.env, KEITA_DATA_DIR: DATA_DIR, KEITA_APP_DIR: RESOURCES, KEITA_VERSION: app.getVersion(), PORT: String(PORT) },
   });
   serverProc.stdout?.pipe(log);
   serverProc.stderr?.pipe(log);
   serverProc.on('exit', (code) => {
     serverProc = null;
-    log.write(`\n[servidor saiu com código ${code}]\n`);
-    // saiu sem o app estar fechando (reinício pedido ou queda): sobe de novo
+    log.write(`\n[server exited with code ${code}]\n`);
+    // exited while the app was not quitting (requested restart or crash): start it again
     if (!saindo) setTimeout(() => { startPackagedServer(); waitForServer().then((ok) => ok && win?.loadURL(URL)); }, 1000);
   });
 }
@@ -96,10 +96,10 @@ async function waitForServer(ms = 60000) {
 }
 
 const LOADING_HTML = `data:text/html;charset=utf-8,${encodeURIComponent(`<!doctype html><html><body style="margin:0;height:100vh;display:grid;place-items:center;background:#dbeafe;font-family:Segoe UI,system-ui,sans-serif;color:#1e293b">
-<div style="text-align:center"><div style="font-size:64px">🏢</div><h2 style="margin:8px 0">Keita Enterprise</h2><p id="m" style="color:#475569">Ligando o escritório…</p></div></body></html>`)}`;
+<div style="text-align:center"><div style="font-size:64px">🏢</div><h2 style="margin:8px 0">Keita Enterprise</h2><p id="m" style="color:#475569">Starting the office…</p></div></body></html>`)}`;
 
 let win = null, tray = null, saindo = false;
-const hideOnClose = true; // o X esconde na bandeja; para sair use o menu da bandeja
+const hideOnClose = true; // the X hides to the tray; to quit, use the tray menu
 
 function createWindow(hidden) {
   win = new BrowserWindow({
@@ -109,22 +109,22 @@ function createWindow(hidden) {
     webPreferences: { contextIsolation: true, sandbox: true },
   });
   win.removeMenu();
-  // o título da página é o nome da empresa: a bandeja acompanha
+  // the page title is the company name: the tray tooltip follows it
   win.on('page-title-updated', (_e, title) => tray?.setToolTip(title));
   win.maximize();
   if (hidden) win.hide();
   win.loadURL(LOADING_HTML);
-  // links externos abrem no navegador padrão
+  // external links open in the default browser
   win.webContents.setWindowOpenHandler(({ url }) => { shell.openExternal(url); return { action: 'deny' }; });
   win.webContents.on('will-navigate', (e, url) => { if (!url.startsWith(URL) && !url.startsWith('data:')) { e.preventDefault(); shell.openExternal(url); } });
-  // F5 recarrega, F11 tela cheia, Ctrl+Shift+I ferramentas
+  // F5 reloads, F11 toggles full screen, Ctrl+Shift+I opens dev tools
   win.webContents.on('before-input-event', (e, i) => {
     if (i.type !== 'keyDown') return;
     if (i.key === 'F5') win.webContents.reload();
     else if (i.key === 'F11') win.setFullScreen(!win.isFullScreen());
     else if (i.control && i.shift && i.key.toLowerCase() === 'i') win.webContents.toggleDevTools();
   });
-  // se a página cair (servidor reiniciando), tenta de novo
+  // if the page fails to load (server restarting), try again
   win.webContents.on('did-fail-load', (_e, code, _d, url) => {
     if (code === -3 || !url.startsWith(URL)) return;
     setTimeout(async () => { await waitForServer(); win?.loadURL(URL); }, 1500);
@@ -135,7 +135,7 @@ function createWindow(hidden) {
     win.hide();
     if (!app.avisouBandeja && Notification.isSupported()) {
       app.avisouBandeja = true;
-      new Notification({ title: 'Keita Enterprise continua trabalhando', body: 'O app ficou na bandeja, perto do relógio. Clique no ícone para abrir.', icon: ICON }).show();
+      new Notification({ title: 'Keita Enterprise is still working', body: 'The app is in the tray, near the clock. Click the icon to open it.', icon: ICON }).show();
     }
   });
 }
@@ -194,13 +194,13 @@ function createTray() {
   tray = new Tray(nativeImage.createFromPath(ICON).resize({ width: 16, height: 16 }));
   tray.setToolTip('Keita Enterprise');
   tray.setContextMenu(Menu.buildFromTemplate([
-    { label: 'Abrir o escritório', click: showWindow },
-    { label: 'Abrir no navegador', click: () => shell.openExternal(URL) },
+    { label: 'Open the office', click: showWindow },
+    { label: 'Open in browser', click: () => shell.openExternal(URL) },
     { type: 'separator' },
-    { label: 'Reiniciar o servidor', click: restartServer },
-    { label: PACKAGED ? 'Pasta dos dados' : 'Pasta do projeto', click: () => shell.openPath(PACKAGED ? DATA_DIR : ROOT) },
+    { label: 'Restart the server', click: restartServer },
+    { label: PACKAGED ? 'Data folder' : 'Project folder', click: () => shell.openPath(PACKAGED ? DATA_DIR : ROOT) },
     { type: 'separator' },
-    { label: PACKAGED ? 'Sair' : 'Fechar o app (servidor continua)', click: () => { saindo = true; app.quit(); } },
+    { label: PACKAGED ? 'Quit' : 'Close the app (server keeps running)', click: () => { saindo = true; app.quit(); } },
   ]));
   tray.on('click', showWindow);
 }
@@ -217,14 +217,14 @@ if (!app.requestSingleInstanceLock()) {
     if (!(await isServerUp())) startServer();
     else if (await restartIfStale()) await new Promise((r) => setTimeout(r, 2500)); // restartServer reloads the window once the new one is up
     if (await waitForServer()) win.loadURL(URL);
+    else win.webContents.executeJavaScript(`document.getElementById('m').textContent=${JSON.stringify(`Could not start the server. See the file ${path.join(LOG_DIR, 'servidor.log')}`)}`);
     if (PACKAGED) checkUpdates();
-    else win.webContents.executeJavaScript(`document.getElementById('m').textContent=${JSON.stringify(`Não consegui ligar o servidor. Veja o arquivo ${path.join(LOG_DIR, 'servidor.log')}`)}`);
-    // vigia: se o servidor cair (ex.: reinício que falhou), liga de novo sozinho
+    // watchdog: if the server goes down (e.g. a failed restart), start it again automatically
     let failures = 0;
     setInterval(async () => {
       if (await isServerUp()) { failures = 0; return; }
       if (++failures < 2) return;
-      failures = -3; // dá tempo para ele subir antes de tentar outra vez
+      failures = -3; // give it time to come up before trying again
       startServer();
       if (await waitForServer()) win?.loadURL(URL);
     }, 15000);

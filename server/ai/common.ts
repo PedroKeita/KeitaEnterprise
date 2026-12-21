@@ -1,4 +1,4 @@
-// Peças comuns dos cérebros: estado dos provedores, constantes, poda de contexto e POST com novas tentativas.
+// Shared brain pieces: provider state, constants, context pruning and POST with retries.
 import https from 'node:https';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -11,11 +11,11 @@ export const OLLAMA_URL = (process.env.OLLAMA_URL || 'http://127.0.0.1:11434').r
 export let GEMINI_KEY = process.env.GEMINI_API_KEY || '';
 export const GEMINI_URL = 'https://generativelanguage.googleapis.com/v1beta/openai';
 export const GEMINI_DEFAULT = process.env.GEMINI_MODEL || 'gemini-3.7-flash';
-// o braço direito usa um Gemini mais leve e rápido (pode trocar no .env)
+// the right hand uses a lighter, faster Gemini (can be changed in .env)
 export const GEMINI_RIGHT_HAND = process.env.GEMINI_BRACO_MODEL || 'gemini-3.5-flash-lite';
 export const MAX_TURNS = 10;
 export const CLAUDE_CMD = process.env.CLAUDE_CMD || 'claude';
-export const CLAUDE_DIR = path.join(DATA_DIR, 'claude-workspace'); // pasta vazia: o Claude Code não lê nada do projeto
+export const CLAUDE_DIR = path.join(DATA_DIR, 'claude-workspace'); // empty folder: Claude Code reads nothing from the project
 
 export const CLI = {
   copilot: { cmd: process.env.COPILOT_CMD || 'copilot', nome: 'GitHub Copilot' },
@@ -41,29 +41,29 @@ export const toolDefs = (tools) => tools.map((t) => ({
 export const clean = (txt) => String(txt ?? '').replace(/<think>[\s\S]*?<\/think>/g, '').trim();
 
 
-/** Corta resultados de ferramenta antigos (leituras grandes) para não reenviar tudo a cada passo. */
+/** Trims old tool results (large reads) so everything is not resent at every step. */
 export const KEEP_RESULTS = 3, TRIM_AT = 1500;
-const TRIMMED_MARK = '(resultado antigo cortado', SUMMARIZED_MARK = '(resumo do resultado antigo';
-const trim = (t: string) => t.slice(0, 400) + '\n…(resultado antigo cortado para economizar; chame a ferramenta de novo se precisar)';
+const TRIMMED_MARK = '(old result trimmed', SUMMARIZED_MARK = '(summary of old result';
+const trim = (t: string) => t.slice(0, 400) + '\n…(old result trimmed to save space; call the tool again if needed)';
 
 /**
- * Resultados de ferramenta antigos e grandes (leituras de arquivo, buscas) não são reenviados inteiros a cada passo:
- * a IA local faz um resumo (grátis) e, sem ela, o texto é cortado. Os últimos MANTER_RESULTADOS ficam inteiros.
+ * Old, large tool results (file reads, searches) are not resent whole at every step:
+ * the local AI summarizes them (free) and, without it, the text is trimmed. The last KEEP_RESULTS stay whole.
  */
 export async function prune(transcript: string[], summarize: (t: string) => Promise<string | null> = summarizeWithLocalAi) {
-  const idx = transcript.map((t, i) => (t.startsWith('[RESULTADO DE ') ? i : -1)).filter((i) => i >= 0);
+  const idx = transcript.map((t, i) => (t.startsWith('[RESULT OF ') ? i : -1)).filter((i) => i >= 0);
   for (const i of idx.slice(0, -KEEP_RESULTS)) {
     const t = transcript[i];
     if (t.length <= TRIM_AT || t.includes(TRIMMED_MARK) || t.includes(SUMMARIZED_MARK)) continue;
     const header = t.slice(0, t.indexOf(']') + 1);
     const summary = await summarize(t).catch(() => null);
-    transcript[i] = summary ? `${header}\n${SUMMARIZED_MARK}, feito pela IA local; chame a ferramenta de novo se precisar do texto exato)\n${summary}` : trim(t);
+    transcript[i] = summary ? `${header}\n${SUMMARIZED_MARK}, made by the local AI; call the tool again if you need the exact text)\n${summary}` : trim(t);
   }
 }
 
 const MAX_SUMMARY_INPUT = 8000, MAX_SUMMARY = 700, SUMMARY_TIMEOUT_MS = 60000;
 const summaryCache = new Map<string, string>();
-/** Resumo curto pela IA local (Ollama). null se ela não estiver ligada ou falhar: aí quem chamou corta o texto. */
+/** Short summary by the local AI (Ollama). null if it is off or fails: then the caller trims the text. */
 export async function summarizeWithLocalAi(textValue: string): Promise<string | null> {
   const modelId = providers.ollama.models[0] ? process.env.OLLAMA_MODEL || providers.ollama.models[0].id : null;
   if (!modelId) return null;
@@ -77,7 +77,7 @@ export async function summarizeWithLocalAi(textValue: string): Promise<string | 
       model: modelId,
       temperature: 0,
       messages: [
-        { role: 'system', content: 'Resuma o resultado de ferramenta abaixo em até 8 linhas, em português, guardando nomes de arquivos, números, trechos de código importantes e conclusões. Sem comentários. /no_think' },
+        { role: 'system', content: 'Summarize the tool result below in up to 8 lines, in English, keeping file names, numbers, important code snippets and conclusions. No commentary. /no_think' },
         { role: 'user', content: textValue.slice(0, MAX_SUMMARY_INPUT) },
       ],
     }),
@@ -94,7 +94,7 @@ export function pruneMsgs(msgs) {
   const idx = msgs.map((m, i) => (m.role === 'tool' ? i : -1)).filter((i) => i >= 0);
   for (const i of idx.slice(0, -KEEP_RESULTS)) {
     const c = String(msgs[i].content);
-    if (c.length > TRIM_AT && !c.includes('(resultado antigo cortado')) msgs[i].content = c.slice(0, 400) + '\n…(resultado antigo cortado para economizar; chame a ferramenta de novo se precisar)';
+    if (c.length > TRIM_AT && !c.includes(TRIMMED_MARK)) msgs[i].content = trim(c);
   }
 }
 
@@ -107,7 +107,7 @@ export async function postJson(url, headers, body, { timeout = 60000, tentativas
       return await new Promise<JsonResponse>((resolve, reject) => {
         const req = https.request(url, {
           method: 'POST',
-          family: 4, // IPv4: evita travar tentando IPv6
+          family: 4, // IPv4: avoids hanging while trying IPv6
           headers: { 'content-type': 'application/json', 'content-length': data.length, ...headers },
           timeout,
         }, (res) => {
@@ -121,22 +121,20 @@ export async function postJson(url, headers, body, { timeout = 60000, tentativas
           });
           res.on('error', reject);
         });
-        req.on('timeout', () => req.destroy(new Error(`sem resposta em ${timeout / 1000} s`)));
+        req.on('timeout', () => req.destroy(new Error(`no response in ${timeout / 1000} s`)));
         req.on('error', reject);
         req.end(data);
       });
     } catch (e) {
       lastOne = e;
-      console.error(`[transcrição] tentativa ${t} falhou: ${e.code ?? ''} ${e.message}`);
+      console.error(`[transcription] attempt ${t} failed: ${e.code ?? ''} ${e.message}`);
       if (t < attempts) await new Promise((r) => setTimeout(r, 600 * t));
     }
   }
-  throw new Error(`não consegui falar com o Gemini (${lastOne?.code ?? lastOne?.message})`);
+  throw new Error(`could not reach Gemini (${lastOne?.code ?? lastOne?.message})`);
 }
 
-/** Transcreve um áudio curto (fala do dono pelo microfone) usando o Gemini. */
-
-/** Troca a chave do Gemini sem reiniciar (tela Conexões). Os imports de GEMINI_KEY veem o valor novo. */
+/** Swaps the Gemini key without restarting (Connections screen). Imports of GEMINI_KEY see the new value. */
 export function setGeminiKey(keyName: string) {
   GEMINI_KEY = keyName;
   process.env.GEMINI_API_KEY = keyName;

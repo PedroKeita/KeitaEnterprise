@@ -1,6 +1,6 @@
-// Rotas dentro de um edifício (etapa 3 do campus). Rodar com: node --test
-// Compara o roteamento de layout.ts com uma cópia fiel da versão da torre (antes do campus),
-// para garantir que a origem por edifício não mudou nenhum trajeto dentro de um prédio na origem.
+// Routes inside a building (campus stage 3). Run with: node --test
+// Compares layout.ts routing with a faithful copy of the tower version (before the campus),
+// to make sure the per-building origin changed no path inside a building at the origin.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Layout, vec } from './layout.ts';
@@ -9,7 +9,7 @@ const GAP = 3;
 const FH = 6;
 const V = vec;
 
-/** Layout montado à mão: só células e módulo, o bastante para as rotas. */
+/** Hand-built layout: only cells and module, enough for the routes. */
 function fakeOffice({ C = 8.6, salasPorAndar: roomsPerFloor }) {
   const o = new Layout();
   o.C = C;
@@ -30,7 +30,7 @@ function fakeOffice({ C = 8.6, salasPorAndar: roomsPerFloor }) {
   return o;
 }
 
-/** Cópia da rota da torre (office.js antes da etapa 3), usada como referência. */
+/** Copy of the tower route (office.js before stage 3), used as reference. */
 function towerRoute(o) {
   const P = o.C + GAP;
   const hLines = Array.from({ length: o.grid.rows - 1 }, (_, i) => (i + 1) * P - GAP / 2);
@@ -95,7 +95,7 @@ function towerRoute(o) {
   };
 }
 
-/** Pontos de teste: centro de cada sala, duas cadeiras e a frente do elevador de cada andar. */
+/** Test points: center of each room, two chairs and the front of each floor's elevator. */
 function points(o) {
   const entries = [];
   for (const c of o.cells.values()) entries.push(V(c.x + o.C / 2, c.y, c.z + o.C / 2), o.seatPos(c, 0), o.seatPos(c, 3));
@@ -104,13 +104,13 @@ function points(o) {
 }
 
 const CASES = [
-  { nome: 'torre de 10 andares, grade 3x3', C: 8.6, salasPorAndar: [3, 1, 2, 4, 5, 8, 1, 2, 3, 3] },
-  { nome: 'andar com 10 salas (grade com 4 linhas)', C: 8.6, salasPorAndar: [3, 10, 2] },
+  { nome: '10-floor tower, 3x3 grid', C: 8.6, salasPorAndar: [3, 1, 2, 4, 5, 8, 1, 2, 3, 3] },
+  { nome: 'floor with 10 rooms (4-row grid)', C: 8.6, salasPorAndar: [3, 10, 2] },
   { nome: 'salas maiores (C = 11,9)', C: 11.9, salasPorAndar: [8, 2, 5] },
 ];
 
 for (const testCase of CASES) {
-  test(`route igual à da torre: ${testCase.nome}`, () => {
+  test(`route equals the tower's: ${testCase.nome}`, () => {
     const o = fakeOffice(testCase);
     const older = towerRoute(o);
     const ps = points(o);
@@ -119,7 +119,7 @@ for (const testCase of CASES) {
       for (const to of ps) {
         const created = o.route(from.clone(), to.clone()).map((p) => p.toArray());
         const stale = older(from.clone(), to.clone()).map((p) => p.toArray());
-        assert.deepEqual(created, stale, `rota diferente de ${from.toArray()} para ${to.toArray()}`);
+        assert.deepEqual(created, stale, `different route from ${from.toArray()} to ${to.toArray()}`);
         compared++;
       }
     }

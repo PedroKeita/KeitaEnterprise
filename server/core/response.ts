@@ -1,5 +1,5 @@
-// Confere se a resposta de uma IA é trabalho de verdade ou uma falha disfarçada
-// (vazia, cortada pelo limite de passos, aviso de cota, desculpa). Puro: sem estado, fácil de testar.
+// Checks whether an AI answer is real work or a disguised failure
+// (empty, cut by the step limit, quota notice, apology). Pure: no state, easy to test.
 
 export interface Evaluation {
   ok: boolean;
@@ -8,21 +8,21 @@ export interface Evaluation {
 
 const MIN_CHARS = 25;
 
-// Só o começo da resposta importa: uma entrega longa pode citar um erro no meio sem ter falhado.
+// Only the start of the answer matters: a long deliverable may mention an error in the middle without having failed.
 const FAILURE_START: ReadonlyArray<[RegExp, string]> = [
-  [/^parei aqui porque atingi o limite de passos/i, 'parou no limite de passos'],
-  [/^(erro|error|falhou|failed)\b\s*:/i, 'a resposta é uma mensagem de erro'],
-  [/usage limit|rate limit|quota (exceeded|exhausted)|resets? in \d|limite de uso|sem cota/i, 'a IA respondeu com aviso de cota'],
-  [/^(desculpe|lamento|sinto muito)[,.!]?\s.{0,60}(não (consegui|posso|foi possível))/i, 'a IA disse que não conseguiu'],
-  [/^(i'?m sorry|sorry|unfortunately)[,.!]?\s.{0,60}(can'?t|cannot|unable|not able)/i, 'a IA disse que não conseguiu'],
+  [/^(I stopped here because I hit the step limit|parei aqui porque atingi o limite de passos)/i, 'stopped at the step limit'],
+  [/^(erro|error|falhou|failed)\b\s*:/i, 'the answer is an error message'],
+  [/usage limit|rate limit|quota (exceeded|exhausted)|resets? in \d|limite de uso|sem cota/i, 'the AI answered with a quota notice'],
+  [/^(desculpe|lamento|sinto muito)[,.!]?\s.{0,60}(não (consegui|posso|foi possível))/i, 'the AI said it could not do it'],
+  [/^(i'?m sorry|sorry|unfortunately)[,.!]?\s.{0,60}(can'?t|cannot|unable|not able)/i, 'the AI said it could not do it'],
 ];
 const START_SIZE = 200;
 
 export function evaluateResponse(textValue: unknown): Evaluation {
   const t = String(textValue ?? '').trim();
-  if (!t) return { ok: false, motivo: 'resposta vazia' };
+  if (!t) return { ok: false, motivo: 'empty answer' };
   const startAt = t.slice(0, START_SIZE);
   for (const [fallback, reason] of FAILURE_START) if (fallback.test(startAt)) return { ok: false, motivo: reason };
-  if (t.length < MIN_CHARS) return { ok: false, motivo: `resposta curta demais (${t.length} caracteres)` };
+  if (t.length < MIN_CHARS) return { ok: false, motivo: `answer too short (${t.length} characters)` };
   return { ok: true };
 }

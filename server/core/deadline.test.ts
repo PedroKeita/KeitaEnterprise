@@ -4,7 +4,7 @@ import { readDeadline, modeWithDeadline } from './validation.ts';
 
 const DAY = 86400000;
 
-test('data sem hora vale até o fim do dia local (não um dia antes por fuso)', () => {
+test('date without time lasts until the end of the local day (not a day early due to timezone)', () => {
   const d = new Date(readDeadline('2026-12-20'));
   assert.equal(d.getFullYear(), 2026);
   assert.equal(d.getMonth(), 11);
@@ -13,20 +13,20 @@ test('data sem hora vale até o fim do dia local (não um dia antes por fuso)', 
   assert.equal(d.getMinutes(), 59);
 });
 
-test('data com hora é respeitada; vazio ou lixo dá NaN', () => {
+test('date with time is respected; empty or garbage gives NaN', () => {
   assert.equal(new Date(readDeadline('2026-12-20T10:30')).getHours(), 10);
   assert.ok(Number.isNaN(readDeadline('')));
-  assert.ok(Number.isNaN(readDeadline('amanhã')));
+  assert.ok(Number.isNaN(readDeadline('tomorrow')));
   assert.ok(Number.isNaN(readDeadline(undefined)));
 });
 
-test('normal com prazo de 2 dias ou mais vira prazo (IA local)', () => {
+test('normal with a deadline of 2 days or more becomes prazo (local AI)', () => {
   const now = Date.now();
   assert.equal(modeWithDeadline('normal', now + 2 * DAY, now), 'prazo');
   assert.equal(modeWithDeadline('normal', now + 2 * DAY - 1, now), 'normal');
 });
 
-test('urgente e sem prazo não mudam', () => {
+test('urgente and no deadline do not change', () => {
   const nowTs = Date.now();
   assert.equal(modeWithDeadline('urgente', nowTs + 10 * DAY, nowTs), 'urgente');
   assert.equal(modeWithDeadline('normal', NaN, nowTs), 'normal');

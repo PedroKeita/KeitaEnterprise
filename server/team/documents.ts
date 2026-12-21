@@ -1,4 +1,4 @@
-// Entregas (data/entregas) e notas do Obsidian que os agentes leem e escrevem.
+// Deliverables (data/entregas) and Obsidian notes the agents read and write.
 import fs from 'node:fs';
 import path from 'node:path';
 import {
@@ -12,18 +12,18 @@ import { writeProjectFile, editFile, verifyProject, canWrite } from '../code/wri
 import type { Tool, Routine } from '../core/types.ts';
 
 
-// ---------- entregas ----------
+// ---------- deliverables ----------
 export function saveDeliverable(agent, displayName, bodyText) {
   const dept = findDept(agent.departmentId);
   const dir = path.join(DELIVERABLES_DIR, slug(dept?.name ?? 'geral'));
   fs.mkdirSync(dir, { recursive: true });
   const base = slug(path.basename(displayName).replace(/\.[a-z0-9]+$/i, '')), ext = path.extname(displayName) || '.md';
-  // QA: nunca sobrescreve uma entrega anterior com o mesmo nome (vira -2, -3…)
+  // QA: never overwrites an earlier deliverable with the same name (becomes -2, -3…)
   let file = base + ext;
   for (let n = 2; fs.existsSync(path.join(dir, file)); n++) file = `${base}-${n}${ext}`;
   fs.writeFileSync(path.join(dir, file), bodyText, 'utf8');
   const rel = `${path.basename(dir)}/${file}`;
-  emit({ type: 'toast', kind: 'ok', text: `📄 ${agent.name} salvou ${rel}` });
+  emit({ type: 'toast', kind: 'ok', text: `📄 ${agent.name} saved ${rel}` });
   return rel;
 }
 
@@ -43,7 +43,7 @@ export function listDeliverables() {
 
 export function readDeliverable(rel) {
   const full = path.resolve(DELIVERABLES_DIR, rel);
-  if (!full.startsWith(path.resolve(DELIVERABLES_DIR) + path.sep)) throw new Error('Caminho inválido');
+  if (!full.startsWith(path.resolve(DELIVERABLES_DIR) + path.sep)) throw new Error('Invalid path');
   return fs.readFileSync(full, 'utf8');
 }
 
@@ -65,12 +65,12 @@ export function walkNotes(dir, base = dir, out = []) {
 export function insideVault(rel) {
   const root = path.resolve(vault());
   const full = path.resolve(root, rel);
-  if (!vault() || !(full === root || full.startsWith(root + path.sep))) throw new Error('Caminho fora do cofre do Obsidian');
+  if (!vault() || !(full === root || full.startsWith(root + path.sep))) throw new Error('Path outside the Obsidian vault');
   return full;
 }
 
 export function searchDocs(query) {
-  if (!vault() || !fs.existsSync(vault())) return 'Cofre do Obsidian não encontrado. Configure o caminho em ⚙️.';
+  if (!vault() || !fs.existsSync(vault())) return 'Obsidian vault not found. Set the path in ⚙️.';
   const words = query.toLowerCase().split(/\s+/).filter((t) => t.length > 1);
   const res = [];
   for (const rel of walkNotes(vault())) {
@@ -89,14 +89,14 @@ export function searchDocs(query) {
     }
   }
   res.sort((a, b) => b.score - a.score);
-  if (!res.length) return 'Nenhuma nota encontrada.';
+  if (!res.length) return 'No notes found.';
   return res.slice(0, 8).map((r) => `- ${r.rel}\n  …${r.trecho}…`).join('\n');
 }
 
 export function readDoc(rel) {
   const full = insideVault(rel);
   const txt = fs.readFileSync(full, 'utf8');
-  return txt.length > 20000 ? txt.slice(0, 20000) + '\n\n[…nota cortada…]' : txt;
+  return txt.length > 20000 ? txt.slice(0, 20000) + '\n\n[…note truncated…]' : txt;
 }
 
 export function writeDoc(agent, rel, fileContent) {
@@ -105,6 +105,6 @@ export function writeDoc(agent, rel, fileContent) {
   fs.mkdirSync(path.dirname(full), { recursive: true });
   fs.writeFileSync(full, fileContent, 'utf8');
   const shown = path.relative(vault(), full);
-  emit({ type: 'toast', kind: 'ok', text: `🗂️ ${agent.name} escreveu no Obsidian: ${shown}` });
-  return `Nota salva em ${shown}`;
+  emit({ type: 'toast', kind: 'ok', text: `🗂️ ${agent.name} wrote to Obsidian: ${shown}` });
+  return `Note saved to ${shown}`;
 }

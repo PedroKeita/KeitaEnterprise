@@ -3,7 +3,7 @@
   "version": "1.3.0",
   "license": "UNLICENSED",
   "private": true,
-  "description": "Sua 'empresa' pessoal em 3D, com departamentos e funcionários que são agentes de IA.",
+  "description": "Your own personal 'company' in 3D, with departments and employees that are AI agents.",
   "type": "module",
   "scripts": {
     "dev": "node --env-file-if-exists=.env server/index.ts",

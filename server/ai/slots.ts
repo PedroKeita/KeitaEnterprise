@@ -1,5 +1,5 @@
-// Concorrência: no máximo N chamadas ao mesmo tempo para cada IA paga, para não queimar a cota de uma vez.
-// Quem passa do limite espera na fila, na ordem de chegada.
+// Concurrency: at most N simultaneous calls per paid AI, so the quota is not burned all at once.
+// Anyone over the limit waits in the queue, in order of arrival.
 
 export const DEFAULT_LIMITS: Readonly<Record<string, number>> = Object.freeze({ claude: 2, agy: 1, copilot: 1, gemini: 2 });
 
@@ -9,10 +9,10 @@ export class Slots {
   private limitOf: (providerId: string) => number;
   constructor(limitOf: (providerKey: string) => number) { this.limitOf = limitOf; }
 
-  /** Ocupa uma vaga (espera se não houver). Devolve a função que libera; chamar de novo não faz nada. */
+  /** Takes a slot (waits if none). Returns the release function; calling it again does nothing. */
   async acquire(providerKey: string): Promise<() => void> {
     const limit = this.limitOf(providerKey);
-    if (!(limit > 0)) return () => {}; // sem limite para este provedor
+    if (!(limit > 0)) return () => {}; // no limit for this provider
     if ((this.inUse.get(providerKey) ?? 0) >= limit) {
       await new Promise<void>((ready) => this.queues.set(providerKey, [...(this.queues.get(providerKey) ?? []), ready]));
     } else {
@@ -23,7 +23,7 @@ export class Slots {
       if (isFree) return;
       isFree = true;
       const queue = this.queues.get(providerKey) ?? [];
-      if (queue.length) { // passa a vaga direto para o próximo da fila
+      if (queue.length) { // hands the slot straight to the next in queue
         const [nextItem, ...rest] = queue;
         this.queues.set(providerKey, rest);
         nextItem();

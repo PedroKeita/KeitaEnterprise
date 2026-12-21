@@ -1,7 +1,7 @@
-// Checkpoint de tarefa: cada ferramenta usada fica registrada (resumida) na própria tarefa.
-// Se a tarefa for interrompida (servidor reiniciou, cota acabou) e alguém tentar de novo,
-// o agente recebe esse progresso e continua de onde parou em vez de refazer tudo.
-// Puro: devolve um checkpoint novo, sem mexer no anterior.
+// Task checkpoint: each tool used is recorded (summarized) on the task itself.
+// If the task is interrupted (server restarted, quota ran out) and someone retries it,
+// the agent gets this progress and picks up where it left off instead of redoing everything.
+// Pure: returns a new checkpoint without touching the previous one.
 
 export interface Step {
   em: number;
@@ -30,13 +30,13 @@ export function addStep(current: Checkpoint | undefined, toolName: string, args:
   return { passos: [...(current?.passos ?? []), stepItem].slice(-MAX_STEPS) };
 }
 
-/** Texto para o agente quando a tarefa recomeça depois de uma interrupção. */
+/** Text for the agent when the task restarts after an interruption. */
 export function progressSummary(c: Checkpoint | undefined): string {
   if (!c?.passos?.length) return '';
   const textLines = c.passos.map((p, i) => `${i + 1}. ${p.ferramenta} ${p.args}\n   → ${p.resultado.replace(/\s+/g, ' ')}`);
   return [
-    '## Progresso de uma tentativa anterior (interrompida)',
-    'Você já tinha feito estes passos. Os arquivos escritos e as subtarefas delegadas continuam valendo: não repita o que já foi feito, confira se precisar e continue de onde parou.',
+    '## Progress from a previous (interrupted) attempt',
+    'You had already done these steps. The files written and the delegated subtasks still stand: do not repeat what was already done, check if you need to, and continue where you left off.',
     '',
     ...textLines,
   ].join('\n');

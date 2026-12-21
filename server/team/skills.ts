@@ -1,6 +1,6 @@
-// Skills: procedimentos curtos (arquivos .md) que os agentes consultam para trabalhar melhor.
-// Ficam no cofre do Obsidian ("Escritório IA/Skills"), então o dono também pode ler e editar.
-// Se não houver cofre, usam a pasta data/skills.
+// Skills: short procedures (.md files) the agents consult to work better.
+// They live in the Obsidian vault ("Escritório IA/Skills"), so the owner can read and edit them too.
+// Without a vault, they use the data/skills folder.
 import fs from 'node:fs';
 import crypto from 'node:crypto';
 import path from 'node:path';
@@ -8,7 +8,7 @@ import { PACKAGED, APP_DIR } from '../core/paths.ts';
 import { fileURLToPath } from 'node:url';
 import { state, DATA_DIR, slug } from '../core/store.ts';
 
-// instalado, as skills iniciais vêm junto com a tela (resources/skills); em desenvolvimento, de server/skills
+// installed, the starter skills ship with the app (resources/skills); in development, from server/skills
 const SEED = PACKAGED ? path.join(APP_DIR, 'skills') : path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'skills');
 
 export function skillsDir() {
@@ -32,12 +32,12 @@ const PORTUGUESE_SEEDS = new Set([
 ]);
 export const contentHash = (text: string) => crypto.createHash('sha1').update(text.replace(/\r\n/g, '\n')).digest('hex');
 
-/** Copia as skills iniciais que ainda não existem (nunca sobrescreve o que o dono editou). */
+/** Copies the starter skills that do not exist yet (never overwrites what the owner edited). */
 export function seedSkills() {
   const dir = skillsDir();
   fs.mkdirSync(dir, { recursive: true });
   if (!fs.existsSync(SEED)) return;
-  // nomes antigos (em português) viram os novos, guardando o que o dono editou
+  // old (Portuguese) names become the new ones, keeping what the owner edited
   for (const [old, newValue] of Object.entries(OLD_NAMES)) {
     const fromPath = path.join(dir, `${old}.md`), toPath = path.join(dir, `${newValue}.md`);
     if (fs.existsSync(fromPath) && !fs.existsSync(toPath)) {
@@ -70,7 +70,7 @@ export function listSkills() {
 export function readSkill(nameText) {
   const targetPath = slug(String(nameText).replace(/\.md$/i, ''));
   const found = listSkills().find((s) => slug(s.file) === targetPath || slug(s.name) === targetPath);
-  if (!found) return `Skill "${nameText}" não existe. Skills disponíveis: ${listSkills().map((s) => s.name).join(', ') || 'nenhuma'}.`;
+  if (!found) return `Skill "${nameText}" does not exist. Available skills: ${listSkills().map((s) => s.name).join(', ') || 'none'}.`;
   return fs.readFileSync(path.join(skillsDir(), found.file + '.md'), 'utf8');
 }
 
@@ -81,9 +81,9 @@ export function writeSkill(nameText, bodyText) {
   return `Skill salva: ${fileName}.md`;
 }
 
-/** Linha para o prompt: o agente sabe que skills existem e consulta a que precisar. */
+/** Prompt line: the agent knows which skills exist and consults the one it needs. */
 export function skillsSummary() {
   const l = listSkills();
   if (!l.length) return '';
-  return `Skills disponíveis (procedimentos prontos; leia com ler_skill antes de fazer algo parecido):\n${l.map((s) => `- ${s.name}: ${s.description}`).join('\n')}`;
+  return `Available skills (ready-made procedures; read one with ler_skill before doing something similar):\n${l.map((s) => `- ${s.name}: ${s.description}`).join('\n')}`;
 }

@@ -1,15 +1,15 @@
-// Quem anda no 2D: executa os passos que o diretor planeja (andar, esperar, virar, falar).
-// Não desenha nada e não usa o DOM, então dá para testar no Node.
+// Who walks in 2D: runs the steps the director plans (walk, wait, turn, talk).
+// It draws nothing and doesn't use the DOM, so it can be tested in Node.
 import { vec, type Layout, type Vec3 } from '../app/layout.ts';
 import { planCoffee, type Step } from '../app/director.ts';
 
-export const WALK_SPEED = 2.4; // unidades do mundo por segundo (igual ao 3D)
+export const WALK_SPEED = 2.4; // world units per second (same as 3D)
 
 type Queued = { walk: Vec3[] } | { walkHome: true } | { wait: number } | { face: Vec3 } | { fn: () => void };
 
 export type Dir = 'up' | 'down' | 'left' | 'right';
 
-/** Direção dominante de um deslocamento no chão (x, z). */
+/** Dominant direction of a move on the ground (x, z). */
 export const dirOf = (dx: number, dz: number, prev: Dir): Dir =>
   Math.abs(dx) < 0.01 && Math.abs(dz) < 0.01 ? prev : Math.abs(dx) >= Math.abs(dz) ? (dx < 0 ? 'left' : 'right') : (dz < 0 ? 'up' : 'down');
 
@@ -19,10 +19,10 @@ export interface Walker {
   home: Vec3;
   color: string;
   queue: Queued[];
-  dir: Dir; // para onde olha (sprites de RPG: 4 direções)
+  dir: Dir; // where it faces (RPG sprites: 4 directions)
   moving: boolean;
   meeting: boolean;
-  idle: number; // segundos até pensar em tomar café
+  idle: number; // seconds until it thinks about getting coffee
   phase: number;
 }
 
@@ -30,7 +30,7 @@ export function makeWalker(id: string, home: Vec3, color: string, rand = Math.ra
   return { id, pos: home.clone(), home: home.clone(), color, queue: [], dir: 'down', moving: false, meeting: false, idle: 20 + rand() * 40, phase: rand() * 6 };
 }
 
-/** Passos do diretor viram fila; "say" vira uma chamada de fala. */
+/** The director's steps become a queue; "say" becomes a speech call. */
 export function toQueue(steps: Step[], speak: (who: 'self' | 'target', text: string, secs: number) => void): Queued[] {
   return steps.map((st: any) => {
     if (st.walk) return { walk: st.walk.map((p) => vec(p.x, p.y, p.z)) };
@@ -40,7 +40,7 @@ export function toQueue(steps: Step[], speak: (who: 'self' | 'target', text: str
   });
 }
 
-/** Avança um agente dt segundos. idle=true deixa ele ir à copa de vez em quando. */
+/** Advances an agent by dt seconds. idle=true lets it go to the kitchen now and then. */
 export function stepWalker(w: Walker, dt: number, layout: Layout, idle: boolean, rand = Math.random) {
   w.moving = false;
   let budget = dt;

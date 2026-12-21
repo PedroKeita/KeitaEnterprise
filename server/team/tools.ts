@@ -1,4 +1,4 @@
-// Ferramentas que os agentes podem pedir (formato tool use) e quais cada um recebe.
+// Tools the agents can call (tool-use format) and which ones each agent gets.
 import fs from 'node:fs';
 import path from 'node:path';
 import {
@@ -13,52 +13,52 @@ import type { Tool, Routine } from '../core/types.ts';
 import { actionablesOf, READERS } from './hierarchy.ts';
 import { chat } from './agents.ts';
 
-// ---------- ferramentas ----------
+// ---------- tools ----------
 export const TOOL_SAVE = {
   name: 'salvar_entrega',
-  description: 'Salva um documento (Markdown) na pasta de entregas do seu departamento, para o dono consultar depois.',
+  description: 'Saves a document (Markdown) in your department deliverables folder, for the owner to check later.',
   input_schema: {
     type: 'object',
     properties: {
-      nome_arquivo: { type: 'string', description: 'Nome curto do arquivo, ex.: plano-semana.md' },
-      conteudo: { type: 'string', description: 'Conteúdo completo em Markdown' },
+      nome_arquivo: { type: 'string', description: 'Short file name, e.g. week-plan.md' },
+      conteudo: { type: 'string', description: 'Full content in Markdown' },
     },
     required: ['nome_arquivo', 'conteudo'],
   },
 };
 export const TOOL_LIST = {
   name: 'listar_entregas',
-  description: 'Lista os documentos já salvos pelos departamentos (para reaproveitar trabalho anterior).',
-  input_schema: { type: 'object', properties: { filtro: { type: 'string', description: 'Parte do nome (opcional)' } } },
+  description: 'Lists the documents already saved by the departments (to reuse earlier work).',
+  input_schema: { type: 'object', properties: { filtro: { type: 'string', description: 'Part of the name (optional)' } } },
 };
 export const TOOL_READ = {
   name: 'ler_entrega',
-  description: 'Lê um documento salvo, pelo caminho retornado em listar_entregas.',
-  input_schema: { type: 'object', properties: { caminho: { type: 'string' }, de: { type: 'number', description: 'Primeira linha a mostrar (opcional; use em arquivos grandes)' }, ate: { type: 'number', description: 'Última linha a mostrar (opcional)' } }, required: ['caminho'] },
+  description: 'Reads a saved document, by the path returned by listar_entregas.',
+  input_schema: { type: 'object', properties: { caminho: { type: 'string' }, de: { type: 'number', description: 'First line to show (optional; use for large files)' }, ate: { type: 'number', description: 'Last line to show (optional)' } }, required: ['caminho'] },
 };
 export const TOOL_SEARCH_PROJECT = {
   name: 'buscar_projeto',
-  description: 'Procura um texto (função, variável, trecho) nos arquivos de código e devolve arquivo:linha. Use antes de editar, para achar onde mexer.',
-  input_schema: { type: 'object', properties: { texto: { type: 'string' }, caminho: { type: 'string', description: 'Pasta ou arquivo (opcional; padrão: o projeto todo)' } }, required: ['texto'] },
+  description: 'Searches the code files for a text (function, variable, snippet) and returns file:line. Use it before editing, to find where to change.',
+  input_schema: { type: 'object', properties: { texto: { type: 'string' }, caminho: { type: 'string', description: 'Folder or file (optional; default: the whole project)' } }, required: ['texto'] },
 };
 export const TOOL_WRITE = {
   name: 'escrever_arquivo',
-  description: 'Cria um arquivo novo ou substitui um inteiro (código, CSS, HTML, MD, JSON). O código é checado antes de salvar e a mudança vira um commit que o dono pode reverter. Para mudar só um trecho, prefira editar_arquivo.',
-  input_schema: { type: 'object', properties: { caminho: { type: 'string', description: 'Ex.: src/scene/campus.ts' }, conteudo: { type: 'string', description: 'Conteúdo COMPLETO do arquivo' }, motivo: { type: 'string', description: 'Uma frase: o que e por quê' } }, required: ['caminho', 'conteudo', 'motivo'] },
+  description: 'Creates a new file or replaces a whole one (code, CSS, HTML, MD, JSON). The code is checked before saving and the change becomes a commit the owner can revert. To change only a snippet, prefer editar_arquivo.',
+  input_schema: { type: 'object', properties: { caminho: { type: 'string', description: 'E.g. src/scene/campus.ts' }, conteudo: { type: 'string', description: 'The COMPLETE file content' }, motivo: { type: 'string', description: 'One sentence: what and why' } }, required: ['caminho', 'conteudo', 'motivo'] },
 };
 export const TOOL_EDIT = {
   name: 'editar_arquivo',
-  description: 'Troca um trecho exato de um arquivo existente por outro. O trecho_antigo deve aparecer UMA vez (copie de ler_projeto, sem os números das linhas). Checa o código antes de salvar e faz commit.',
-  input_schema: { type: 'object', properties: { caminho: { type: 'string' }, trecho_antigo: { type: 'string' }, trecho_novo: { type: 'string' }, motivo: { type: 'string', description: 'Uma frase: o que e por quê' } }, required: ['caminho', 'trecho_antigo', 'trecho_novo', 'motivo'] },
+  description: 'Replaces an exact snippet of an existing file with another. trecho_antigo must appear ONCE (copy it from ler_projeto, without the line numbers). Checks the code before saving and commits.',
+  input_schema: { type: 'object', properties: { caminho: { type: 'string' }, trecho_antigo: { type: 'string' }, trecho_novo: { type: 'string' }, motivo: { type: 'string', description: 'One sentence: what and why' } }, required: ['caminho', 'trecho_antigo', 'trecho_novo', 'motivo'] },
 };
 export const TOOL_VERIFY = {
   name: 'verificar_projeto',
-  description: 'Roda uma verificação fixa: "sintaxe" (confere os arquivos .ts/.js), "tipos" (TypeScript, tsc), "build" (monta a interface; faz as mudanças de src/ aparecerem) ou "testes" (node --test). Use depois de editar: a tarefa só conclui se tipos e testes passarem.',
-  input_schema: { type: 'object', properties: { tipo: { type: 'string', enum: ['sintaxe', 'tipos', 'build', 'testes'] }, caminho: { type: 'string', description: 'Só para sintaxe: um arquivo específico (opcional)' } }, required: ['tipo'] },
+  description: 'Runs a fixed check: "sintaxe" (checks the .ts/.js files), "tipos" (TypeScript, tsc), "build" (builds the interface; makes src/ changes show up) or "testes" (node --test). Use it after editing: the task only completes if types and tests pass.',
+  input_schema: { type: 'object', properties: { tipo: { type: 'string', enum: ['sintaxe', 'tipos', 'build', 'testes'] }, caminho: { type: 'string', description: 'Only for sintaxe: a specific file (optional)' } }, required: ['tipo'] },
 };
 export const TOOL_DELEGATE = {
   name: 'delegar_tarefas',
-  description: 'Envia um lote de subtarefas para pessoas da sua equipe (e, se você é chefe, para os chefes de outros departamentos). Elas trabalham ao mesmo tempo e você recebe todos os resultados juntos.',
+  description: 'Sends a batch of subtasks to people on your team (and, if you are a chief, to the chiefs of other departments). They work at the same time and you get all the results together.',
   input_schema: {
     type: 'object',
     properties: {
@@ -69,7 +69,7 @@ export const TOOL_DELEGATE = {
           properties: {
             agente_id: { type: 'string' },
             titulo: { type: 'string' },
-            descricao: { type: 'string', description: 'Objetivo, contexto necessário e formato exato da entrega' },
+            descricao: { type: 'string', description: 'Goal, needed context and exact delivery format' },
           },
           required: ['agente_id', 'titulo', 'descricao'],
         },
@@ -80,48 +80,48 @@ export const TOOL_DELEGATE = {
 };
 export const TOOL_CREATE = {
   name: 'criar_tarefa',
-  description: 'Cria uma tarefa para você ou para alguém da sua equipe. Ela roda em segundo plano e aparece no quadro de tarefas.',
+  description: 'Creates a task for you or for someone on your team. It runs in the background and shows up on the task board.',
   input_schema: {
     type: 'object',
     properties: { agente_id: { type: 'string' }, titulo: { type: 'string' }, descricao: { type: 'string' } },
     required: ['agente_id', 'titulo', 'descricao'],
   },
 };
-/** Para a tarefa e pergunta ao dono. Só nas tarefas pedidas direto (não nas subtarefas: essas respondem ao chefe). */
+/** Pauses the task and asks the owner. Only for directly requested tasks (not subtasks: those answer to the chief). */
 export const TOOL_ASK_OWNER = {
   name: 'pedir_decisao',
-  description: 'Sempre que precisar perguntar algo ao dono, use esta ferramenta em vez de escrever a pergunta na resposta. Use quando a tarefa depende de uma escolha ou informação que só o dono tem (ex.: onde publicar, qual opção seguir, gastar algo, apagar algo). A tarefa para sem gastar cota, a pergunta aparece para o dono em Decisões e você continua de onde parou quando ele responder. Dê de 2 a 4 opções concretas e marque a que você recomenda. Não use para dúvidas que você mesmo consegue resolver lendo os arquivos.',
+  description: 'Whenever you need to ask the owner something, use this tool instead of writing the question in your answer. Use it when the task depends on a choice or information only the owner has (e.g. where to publish, which option to follow, spending something, deleting something). The task pauses without using quota, the question shows up for the owner in Decisions and you continue where you left off when they answer. Give 2 to 4 concrete options and mark the one you recommend. Do not use it for doubts you can resolve yourself by reading the files.',
   input_schema: {
     type: 'object',
     properties: {
-      pergunta: { type: 'string', description: 'A pergunta, curta e direta' },
-      contexto: { type: 'string', description: 'O que você já fez e por que precisa da escolha (2 ou 3 frases)' },
+      pergunta: { type: 'string', description: 'The question, short and direct' },
+      contexto: { type: 'string', description: 'What you have already done and why you need the choice (2 or 3 sentences)' },
       opcoes: {
         type: 'array',
-        items: { type: 'object', properties: { titulo: { type: 'string' }, detalhe: { type: 'string', description: 'Consequência da escolha, em uma frase' } }, required: ['titulo'] },
+        items: { type: 'object', properties: { titulo: { type: 'string' }, detalhe: { type: 'string', description: 'Consequence of the choice, in one sentence' } }, required: ['titulo'] },
       },
-      recomendada: { type: 'integer', description: 'Índice (a partir de 0) da opção que você recomenda' },
+      recomendada: { type: 'integer', description: 'Index (starting at 0) of the option you recommend' },
     },
     required: ['pergunta', 'opcoes'],
   },
 };
 export const TOOL_SEARCH_DOCS = {
   name: 'buscar_docs',
-  description: 'Busca notas no cofre do Obsidian do dono por palavras-chave. Retorna caminhos e trechos.',
+  description: 'Searches notes in the owner Obsidian vault by keywords. Returns paths and snippets.',
   input_schema: { type: 'object', properties: { consulta: { type: 'string' } }, required: ['consulta'] },
 };
 export const TOOL_READ_DOC = {
   name: 'ler_doc',
-  description: 'Lê uma nota do Obsidian pelo caminho retornado em buscar_docs.',
+  description: 'Reads an Obsidian note by the path returned by buscar_docs.',
   input_schema: { type: 'object', properties: { caminho: { type: 'string' } }, required: ['caminho'] },
 };
 export const TOOL_CREATE_DOC = {
   name: 'criar_doc',
-  description: 'Cria ou atualiza uma nota Markdown no Obsidian, dentro da pasta "Escritório IA" do cofre.',
+  description: 'Creates or updates a Markdown note in Obsidian, inside the vault folder "Escritório IA".',
   input_schema: {
     type: 'object',
     properties: {
-      caminho: { type: 'string', description: 'Ex.: Faculdade/Calculo - resumo.md (fica dentro de "Escritório IA/")' },
+      caminho: { type: 'string', description: 'E.g. College/Calculus - summary.md (goes inside "Escritório IA/")' },
       conteudo: { type: 'string' },
     },
     required: ['caminho', 'conteudo'],
@@ -130,26 +130,26 @@ export const TOOL_CREATE_DOC = {
 
 export const TOOL_READ_SKILL = {
   name: 'ler_skill',
-  description: 'Lê uma skill (procedimento passo a passo) pelo nome, como aparece na lista de skills disponíveis.',
+  description: 'Reads a skill (step-by-step procedure) by name, as it appears in the list of available skills.',
   input_schema: { type: 'object', properties: { nome: { type: 'string' } }, required: ['nome'] },
 };
 export const TOOL_CREATE_SKILL = {
   name: 'criar_skill',
-  description: 'Cria ou atualiza uma skill. Conteúdo em Markdown, começando com o bloco "---\nname: ...\ndescription: ...\n---" e depois passos curtos e numerados.',
+  description: 'Creates or updates a skill. Markdown content, starting with the block "---\nname: ...\ndescription: ...\n---" and then short numbered steps.',
   input_schema: {
     type: 'object',
-    properties: { nome: { type: 'string', description: 'Nome curto, ex.: revisar-codigo' }, conteudo: { type: 'string' } },
+    properties: { nome: { type: 'string', description: 'Short name, e.g. review-code' }, conteudo: { type: 'string' } },
     required: ['nome', 'conteudo'],
   },
 };
 export const TOOL_LIST_PROJECT = {
   name: 'listar_projeto',
-  description: 'Lista arquivos e pastas de um projeto liberado (o próprio Keita Enterprise ou projetos do dono). Sem caminho, mostra as raízes liberadas.',
-  input_schema: { type: 'object', properties: { caminho: { type: 'string', description: 'Pasta, ex.: src ou server (relativo à raiz do Keita Enterprise) ou caminho completo' } } },
+  description: 'Lists files and folders of an allowed project (Keita Enterprise itself or the owner projects). Without a path, shows the allowed roots.',
+  input_schema: { type: 'object', properties: { caminho: { type: 'string', description: 'Folder, e.g. src or server (relative to the Keita Enterprise root) or a full path' } } },
 };
 export const TOOL_READ_PROJECT = {
   name: 'ler_projeto',
-  description: 'Lê um arquivo de código ou texto de um projeto liberado (somente leitura; segredos como .env ficam bloqueados).',
+  description: 'Reads a code or text file from an allowed project (read-only; secrets like .env are blocked).',
   input_schema: { type: 'object', properties: { caminho: { type: 'string' } }, required: ['caminho'] },
 };
 

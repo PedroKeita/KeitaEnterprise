@@ -10,7 +10,7 @@ const box = (mat: THREE.Material, x: number) => {
 };
 const meshList = (o: THREE.Object3D) => { let n = 0; o.traverse((x: any) => { if (x.isMesh) n++; }); return n; };
 
-test('junta caixas do mesmo material dentro de cada grupo', () => {
+test('merges boxes of the same material inside each group', () => {
   const worldGroup = new THREE.Group();
   const roomObj = new THREE.Group();
   const white = new THREE.MeshBasicMaterial(), blue = new THREE.MeshBasicMaterial();
@@ -18,10 +18,10 @@ test('junta caixas do mesmo material dentro de cada grupo', () => {
   worldGroup.add(roomObj);
   const removed = mergeStatics(worldGroup);
   assert.equal(removed, 2);
-  assert.equal(meshList(roomObj), 2); // uma malha branca unida + a azul
+  assert.equal(meshList(roomObj), 2); // one merged white mesh + the blue one
 });
 
-test('mantém a posição das peças ao juntar', () => {
+test('keeps the pieces in place when merging', () => {
   const worldRoot = new THREE.Group();
   const roomEntry = new THREE.Group();
   roomEntry.position.set(10, 0, 0);
@@ -35,7 +35,7 @@ test('mantém a posição das peças ao juntar', () => {
   assert.equal(merged.geometry.boundingBox.max.x, 5.5);
 });
 
-test('não mistura grupos diferentes nem mexe em luminária pendente', () => {
+test('does not mix different groups or touch pendant lamps', () => {
   const worldRoot = new THREE.Group();
   const a = new THREE.Group(), b = new THREE.Group(), pending = new THREE.Group();
   const mat = new THREE.MeshBasicMaterial();

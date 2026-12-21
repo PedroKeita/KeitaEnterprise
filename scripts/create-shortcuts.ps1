@@ -1,14 +1,14 @@
-# Cria os atalhos "Escritório IA" na Área de Trabalho e no Menu Iniciar, apontando para o aplicativo.
+# Creates "Escritorio IA" shortcuts on the Desktop and in the Start Menu, pointing to the app.
 $dir = Split-Path -Parent $PSScriptRoot
 $exe = Join-Path $dir 'node_modules\electron\dist\electron.exe'
 $ico = Join-Path $dir 'electron\icon.ico'
-if (-not (Test-Path $exe)) { Write-Host 'Electron nao instalado (rode npm install).'; exit 1 }
+if (-not (Test-Path $exe)) { Write-Host 'Electron is not installed (run npm install).'; exit 1 }
 $sh = New-Object -ComObject WScript.Shell
-$destinos = @(
+$targets = @(
   [Environment]::GetFolderPath('Desktop'),
   (Join-Path ([Environment]::GetFolderPath('Programs')) '')
 )
-foreach ($d in $destinos) {
+foreach ($d in $targets) {
   $lnk = $sh.CreateShortcut((Join-Path $d 'Escritorio IA.lnk'))
   $lnk.TargetPath = $exe
   $lnk.Arguments = '"' + $dir + '"'
@@ -17,4 +17,4 @@ foreach ($d in $destinos) {
   $lnk.Description = 'Escritorio IA'
   $lnk.Save()
 }
-Write-Host 'Atalhos criados na Area de Trabalho e no Menu Iniciar.'
+Write-Host 'Shortcuts created on the Desktop and in the Start Menu.'
