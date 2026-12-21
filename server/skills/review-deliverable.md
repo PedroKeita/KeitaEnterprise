@@ -1,14 +1,14 @@
 ---
 name: review-deliverable
-description: Checklist para revisar o trabalho de outro agente antes de aceitar.
+description: Checklist for reviewing another agent's work before accepting it.
 ---
-# Revisar uma entrega
+# Review a deliverable
 
-Confira, nesta ordem:
-1. **Respondeu ao que foi pedido?** Compare com o pedido original.
-2. **Está no formato pedido?** (tabela, lista, tamanho, idioma)
-3. **Fatos e números têm fonte?** Marque o que não tem.
-4. **Tem algo inventado ou vago?** ("provavelmente", "em geral").
-5. **Está pronto para usar?** Sem texto de enrolação nem promessas.
+Check, in this order:
+1. **Does it answer what was asked?** Compare it with the original request.
+2. **Is it in the requested format?** (table, list, length, language)
+3. **Do facts and numbers have a source?** Flag what does not.
+4. **Is anything made up or vague?** ("probably", "in general").
+5. **Is it ready to use?** No filler text and no promises.
 
-Se algo falhar, peça UMA correção ao mesmo agente, dizendo exatamente o que mudar. Se estiver bom, entregue sem reescrever.
+If something fails, ask the same agent for ONE fix, saying exactly what to change. If it is good, deliver it without rewriting it.

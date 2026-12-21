@@ -5,6 +5,8 @@ import { renderQueue, applyCompanyName } from './shell.ts';
 import { closeSidebar, renderSidebar } from '../screens/agent.ts';
 import { syncMeeting, meetingBar } from '../screens/meeting.ts';
 import { renderBoard, updateOpenTask } from '../screens/tasks.ts';
+import { renderDecisionCount } from '../screens/decisions.ts';
+import { renderBell } from './notifications.ts';
 
 // O servidor manda o estado inteiro a cada mudança (às vezes várias por segundo durante uma tarefa):
 // redesenha no máximo uma vez por quadro.
@@ -21,6 +23,8 @@ export function render() {
   renderQueue();
   const active = ctx.state.tasks.filter((t) => ['pendente', 'em_andamento', 'aguardando'].includes(t.status)).length;
   $('#task-count').textContent = active || '';
+  renderDecisionCount();
+  renderBell();
   if (ctx.selectedAgent) {
     if (!agent(ctx.selectedAgent)) closeSidebar();
     else renderSidebar(true);

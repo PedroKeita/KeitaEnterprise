@@ -13,6 +13,7 @@ import { updateMeters, offline } from './app/shell.ts';
 import { renderSidebar } from './screens/agent.ts';
 import { meetingEvent } from './screens/meeting.ts';
 import { startOnboarding } from './screens/settings.ts';
+import { notifyDecision } from './app/notifications.ts';
 
 // ---------- eventos ao vivo ----------
 export function connect() {
@@ -25,6 +26,7 @@ export function connect() {
     if (ev.type === 'visit') scene.visit(ev.from, ev.to, ev.text);
     if (ev.type === 'toast') toast(ev.text, ev.kind);
     if (ev.type === 'reuniao') meetingEvent(ev);
+    if (ev.type === 'decisao') notifyDecision(ev);
   };
   es.onerror = () => { offline(true); es.close(); setTimeout(connect, 2000); };
 }

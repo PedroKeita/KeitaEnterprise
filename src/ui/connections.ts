@@ -54,7 +54,7 @@ function subscriptionsCard(listArr) {
     <p class="sub">O login é feito pelo próprio programa de cada assinatura, num terminal aqui dentro. Nenhuma chave é usada.</p>
     ${listArr.map((a) => `<div class="con-linha con-ass">
       <b>${escape(a.nome)}</b>${statusInfo(a.disponivel, `instalado${a.versao ? ` · ${escape(a.versao)}` : ''}`, 'não detectado')}
-      <span class="espaco"></span>
+      <span class="spacer"></span>
       <button type="button" data-con="login" data-prov="${a.id}">Fazer login</button>
       ${a.id === 'claude' ? '' : `<button type="button" class="ghost" data-con="testar" data-prov="${a.id}">Testar</button>`}
     </div>`).join('')}

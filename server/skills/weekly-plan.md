@@ -1,13 +1,13 @@
 ---
 name: weekly-plan
-description: Monta o plano da semana distribuindo faculdade, trabalho, estudos e projetos em blocos de tempo.
+description: Builds the week's plan, spreading college, work, studies and projects across time blocks.
 ---
-# Plano semanal
+# Weekly plan
 
-1. Colete: aulas e provas (faculdade), horário de trabalho, metas de estudo (idiomas, programação) e projetos pessoais.
-2. Coloque primeiro o que tem horário fixo (aulas, trabalho, entregas).
-3. Reserve blocos para estudo: curtos e frequentes (30 a 60 min) valem mais que um bloco longo.
-4. Reserve 1 bloco para projetos pessoais e 1 folga para imprevistos.
-5. Confira prazos da semana seguinte e adiante o que for preciso.
+1. Collect: classes and exams (college), work hours, study goals (languages, programming) and personal projects.
+2. Place what has a fixed time first (classes, work, deliveries).
+3. Set aside blocks for study: short and frequent (30 to 60 min) beats one long block.
+4. Set aside 1 block for personal projects and 1 free slot for the unexpected.
+5. Check next week's deadlines and get ahead where needed.
 
-Formato da entrega: tabela segunda a domingo com colunas Manhã, Tarde, Noite, e uma lista "Prazos desta semana".
+Delivery format: a Monday to Sunday table with Morning, Afternoon and Evening columns, and a "Deadlines this week" list.

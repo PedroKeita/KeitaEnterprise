@@ -27,7 +27,7 @@ export function teamModal() {
     const d = dept(a.departmentId), t = currentTask(a);
     const doneItems = ctx.state.tasks.filter((x) => x.agentId === a.id && x.status === 'concluida').length;
     const search = `${a.name} ${a.role} ${d?.name ?? ''} ${whereIs(a)} ${ctx.models.brains[a.id] ?? ''}`.toLowerCase();
-    return `<tr data-busca="${escape(search)}">
+    return `<tr data-search="${escape(search)}">
       <td><button type="button" class="link" data-abrir="${a.id}"><b>${escape(a.name)}</b></button><div class="sub">${RANKS[a.rank] ?? ''} · ${escape(a.role)}</div></td>
       <td><span class="sw" style="background:${d?.color}"></span> ${escape(d?.name ?? '—')}<div class="sub">${escape(whereIs(a))}</div></td>
       <td><span class="chip">${escape(a.status)}</span><div class="sub">${t ? `${escape(t.title)}` : `${doneItems} concluída(s)`}</div></td>
@@ -39,13 +39,13 @@ export function teamModal() {
     wide: true,
     body: `<input name="q" placeholder="Buscar por nome, cargo, departamento, prédio ou IA… (Ctrl+K abre esta tela)" autocomplete="off">
       <div class="equipe"><table><thead><tr><th>Funcionário</th><th>Onde</th><th>Agora</th><th>IA</th></tr></thead><tbody>${textLines()}</tbody></table></div>`,
-    foot: '<button type="button" data-novo="dept">Novo departamento</button><button type="button" data-novo="agente" class="primary">Contratar funcionário</button>',
+    foot: '<button type="button" data-new="department">Novo departamento</button><button type="button" data-new="agent" class="primary">Contratar funcionário</button>',
     onOpen: (form, close) => {
-      form.querySelectorAll<HTMLElement>('[data-novo]').forEach((b) => b.addEventListener('click', () => { close(); if (b.dataset.novo === 'dept') deptModal(); else agentModal(); }));
+      form.querySelectorAll<HTMLElement>('[data-new]').forEach((b) => b.addEventListener('click', () => { close(); if (b.dataset.new === 'department') deptModal(); else agentModal(); }));
       const q = $('input[name=q]', form);
       q.addEventListener('input', () => {
         const v = q.value.toLowerCase().trim();
-        form.querySelectorAll<HTMLElement>('tbody tr').forEach((tr) => (tr.style.display = !v || tr.dataset.busca.includes(v) ? '' : 'none'));
+        form.querySelectorAll<HTMLElement>('tbody tr').forEach((tr) => (tr.style.display = !v || tr.dataset.search.includes(v) ? '' : 'none'));
       });
       q.addEventListener('keydown', (e) => {
         if (e.key !== 'Enter') return;

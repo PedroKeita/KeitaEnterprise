@@ -147,6 +147,42 @@ function showWindow() {
   win.focus();
 }
 
+/** Modification time of the newest .ts file in server/ (development). */
+function newestServerFile(dir = path.join(ROOT, 'server')) {
+  let newest = 0;
+  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+    const p = path.join(dir, e.name);
+    if (e.isDirectory()) newest = Math.max(newest, newestServerFile(p));
+    else if (e.name.endsWith('.ts') && !e.name.endsWith('.test.ts')) newest = Math.max(newest, fs.statSync(p).mtimeMs);
+  }
+  return newest;
+}
+
+/** When the running server started (null when it is too old to report it). */
+function serverStartedAt() {
+  return new Promise((ok) => {
+    const req = http.get(`http://127.0.0.1:${PORT}/api/versao`, { headers: { 'X-Keita': '1' } }, (res) => {
+      let body = '';
+      res.on('data', (c) => (body += c));
+      res.on('end', () => { try { ok(Number(JSON.parse(body).iniciadoEm) || null); } catch { ok(null); } });
+    });
+    req.on('error', () => ok(null));
+    req.setTimeout(1500, () => { req.destroy(); ok(null); });
+  });
+}
+
+/** Development: the server outlives the app window; if the code changed after it started, restart it. */
+async function restartIfStale() {
+  if (PACKAGED) return false;
+  const startedAt = await serverStartedAt();
+  let newest = 0;
+  try { newest = newestServerFile(); } catch (e) { console.error('[server] could not read server/:', e.message); return false; }
+  if (startedAt && newest <= startedAt) return false;
+  console.log(`[server] code is newer than the running server (${startedAt ? new Date(startedAt).toISOString() : 'old version'}): restarting`);
+  restartServer();
+  return true;
+}
+
 function restartServer() {
   const req = http.request(`http://127.0.0.1:${PORT}/api/admin/reiniciar`, { method: 'POST' }, (res) => res.resume());
   req.on('error', () => {});
@@ -179,6 +215,7 @@ if (!app.requestSingleInstanceLock()) {
     createWindow(hidden);
     createTray();
     if (!(await isServerUp())) startServer();
+    else if (await restartIfStale()) await new Promise((r) => setTimeout(r, 2500)); // restartServer reloads the window once the new one is up
     if (await waitForServer()) win.loadURL(URL);
     if (PACKAGED) checkUpdates();
     else win.webContents.executeJavaScript(`document.getElementById('m').textContent=${JSON.stringify(`Não consegui ligar o servidor. Veja o arquivo ${path.join(LOG_DIR, 'servidor.log')}`)}`);

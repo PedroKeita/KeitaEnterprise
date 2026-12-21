@@ -22,9 +22,9 @@ export const scene = new SceneHost((mode) => createScene(mode, $('#scene')), {
 /** Mostra o modo atual nos botões do topo e esconde o que só serve ao 3D (andares, dica, mira). */
 export function showMode() {
   const mode = webglFailed && scene.mode === '3d' ? 'painel' : scene.mode;
-  document.querySelectorAll<HTMLElement>('[data-modo]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.modo === mode)));
-  document.body.classList.toggle('modo-painel', mode === 'painel');
-  document.body.classList.toggle('modo-2d', mode === '2d');
+  document.querySelectorAll<HTMLElement>('[data-view]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.view === mode)));
+  document.body.classList.toggle('view-panel', mode === 'painel');
+  document.body.classList.toggle('view-2d', mode === '2d');
 }
 export function setMode(mode) {
   if (scene.fp.on) scene.exitFirstPerson();
@@ -34,9 +34,9 @@ export function setMode(mode) {
   showMode();
   renderFloors(scene.floors);
 }
-document.querySelector('.modos').addEventListener('click', (e) => {
-  const b = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-modo]');
-  if (b && !b.disabled) setMode(b.dataset.modo);
+document.querySelector('.view-modes').addEventListener('click', (e) => {
+  const b = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-view]');
+  if (b && !b.disabled) setMode(b.dataset.view);
 });
 showMode();
 if (webglFailed) setTimeout(() => toast('Este computador não abriu o 3D. Mostrando o Painel.', 'erro'), 500);

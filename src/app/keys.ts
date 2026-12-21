@@ -17,7 +17,7 @@ export function shortcutsModal() {
 
 /** Áreas da tela para o F6: topo, menu, cena/painel e o painel lateral aberto. */
 export function cycleRegion(back: boolean) {
-  const regions = ['.topbar', '.rail', '.cena-ferramentas', '#scene', '#sidebar', '#meeting', '#board', '.base']
+  const regions = ['.topbar', '.rail', '.scene-tools', '#scene', '#sidebar', '#meeting', '#board', '.base']
     .map((s) => document.querySelector<HTMLElement>(s))
     .filter((el) => el && !el.classList.contains('hidden') && el.offsetParent !== null);
   if (!regions.length) return;
@@ -28,13 +28,16 @@ export function cycleRegion(back: boolean) {
   target.focus();
 }
 
+/** Atalho 'view-3d' / 'view-2d' / 'view-panel' para o modo da cena ('3d', '2d', 'painel'). */
+const viewOf = (id: string) => ({ 'view-panel': 'painel' })[id] ?? id.slice(5);
+
 export function runShortcut(id: string) {
-  if (id === 'ajuda-atalhos') return shortcutsModal();
-  if (id === 'regiao' || id === 'regiao-volta') return cycleRegion(id === 'regiao-volta');
-  if (id.startsWith('modo-')) {
-    const b = document.querySelector<HTMLButtonElement>(`[data-modo="${id.slice(5)}"]`);
+  if (id === 'show-shortcuts') return shortcutsModal();
+  if (id === 'next-region' || id === 'prev-region') return cycleRegion(id === 'prev-region');
+  if (id.startsWith('view-')) {
+    const b = document.querySelector<HTMLButtonElement>(`[data-view="${viewOf(id)}"]`);
     if (!b || b.disabled) return;
-    return setMode(b.dataset.modo);
+    return setMode(b.dataset.view);
   }
   runAction(id);
 }
@@ -42,9 +45,9 @@ export function runShortcut(id: string) {
 addEventListener('keydown', (e) => {
   if (e.defaultPrevented || e.repeat) return;
   const s = matchShortcut(e, isTyping(document.activeElement), ctx.prefs.singleKeys);
-  if (!s || s.id === 'equipe') return; // Ctrl+K já tem o seu
+  if (!s || s.id === 'team') return; // Ctrl+K já tem o seu
   const modalOpen = !!document.querySelector('#modal-root')?.children.length;
-  if (modalOpen && s.id !== 'ajuda-atalhos') return;
+  if (modalOpen && s.id !== 'show-shortcuts') return;
   e.preventDefault();
   runShortcut(s.id);
 });
@@ -52,7 +55,7 @@ addEventListener('keydown', (e) => {
 /** Diz aos leitores de tela qual atalho cada botão tem. */
 for (const s of SHORTCUTS) {
   if (s.info || !s.aria) continue;
-  const sel = s.id.startsWith('modo-') ? `[data-modo="${s.id.slice(5)}"]` : `[data-action="${s.id}"]`;
+  const sel = s.id.startsWith('view-') ? `[data-view="${viewOf(s.id)}"]` : `[data-action="${s.id}"]`;
   document.querySelectorAll<HTMLElement>(sel).forEach((el) => {
     const prev = el.getAttribute('aria-keyshortcuts');
     el.setAttribute('aria-keyshortcuts', prev ? `${prev} ${s.aria}` : s.aria);

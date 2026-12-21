@@ -1,19 +1,19 @@
 ---
 name: break-down-task
-description: Transforma uma tarefa grande em passos pequenos e executáveis, cada um com resultado verificável.
+description: Turns a large task into small, doable steps, each with a result you can check.
 ---
-# Quebrar uma tarefa em passos
+# Break a task into steps
 
-Use quando um pedido for grande, vago ou levar mais de 1 hora.
+Use this when a request is large, vague or would take more than 1 hour.
 
-1. Escreva o **resultado final** em uma frase ("pronto quando...").
-2. Liste os passos em ordem. Cada passo deve:
-   - começar com um verbo (Ler, Escrever, Enviar, Revisar);
-   - levar no máximo 30 a 45 minutos;
-   - ter um resultado que dá para conferir.
-3. Marque o que depende de outra pessoa ou de outro passo.
-4. Marque o primeiro passo como "próxima ação".
-5. Se algum passo ainda estiver grande, quebre de novo.
+1. Write the **end result** in one sentence ("done when...").
+2. List the steps in order. Each step must:
+   - start with a verb (Read, Write, Send, Review);
+   - take at most 30 to 45 minutes;
+   - have a result that can be checked.
+3. Mark what depends on another person or on another step.
+4. Mark the first step as the "next action".
+5. If a step is still large, break it down again.
 
-Formato da entrega:
-- [ ] Passo (tempo estimado) - depende de: nada
+Delivery format:
+- [ ] Step (estimated time) - depends on: nothing

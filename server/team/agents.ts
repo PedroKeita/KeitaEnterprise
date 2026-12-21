@@ -22,7 +22,8 @@ import { readDifficulty, classificationPrompt } from '../core/difficulty.ts';
 import { evaluateResponse } from '../core/response.ts';
 import type { NewTask } from '../core/types.ts';
 import { MAX_DEPTH, bump, rankOf, subordinates, actionablesOf, READERS, systemPrompt } from './hierarchy.ts';
-import { toolsFor } from './tools.ts';
+import { toolsFor, TOOL_ASK_OWNER } from './tools.ts';
+import { decisionFromTool, decisionFromAnswer, ownerAnswer, decisionsSummary, type Decision } from '../core/decision.ts';
 import { saveDeliverable, listDeliverables, readDeliverable, searchDocs, readDoc, writeDoc } from './documents.ts';
 // ---------- tarefas ----------
 export const MODES = ['urgente', 'normal', 'prazo'];
@@ -46,6 +47,37 @@ export function createTask({ agentId, title, description, parentId = null, creat
 export function log(task, text, extra: { tipo?: string; ia?: string; ms?: number } = {}) {
   task.log.push({ at: Date.now(), text, ...extra });
   task.updatedAt = Date.now();
+}
+
+/** A tarefa parou para o dono decidir (não é erro: ela retoma com a resposta). */
+export class NeedsOwner extends Error {
+  decision: Decision;
+  constructor(decision: Decision) { super('Precisa de uma decisão do dono'); this.decision = decision; }
+}
+
+/** Para a tarefa e guarda a pergunta para a tela Decisões. */
+function pauseForOwner(task, agent, decision: Decision) {
+  task.status = 'precisa_dono';
+  task.decisao = decision;
+  log(task, `${agent.name} parou para perguntar: ${decision.pergunta}`, { tipo: 'espera' });
+  emit({ type: 'decisao', taskId: task.id, agentId: agent.id, pergunta: decision.pergunta, titulo: task.title });
+  emit({ type: 'speech', agentId: agent.id, text: 'Preciso de uma decisão sua ✋' });
+}
+
+/** O dono respondeu: guarda a resposta, volta a tarefa para a fila e roda de novo (continua de onde parou). */
+export function answerDecision(taskId: string, choice: unknown, freeText: unknown) {
+  const task = state.tasks.find((t) => t.id === taskId);
+  if (!task) throw new Error('Tarefa não encontrada');
+  if (task.status !== 'precisa_dono' || !task.decisao) throw new Error('Esta tarefa não está esperando uma decisão');
+  const d = task.decisao as Decision;
+  const { resposta, error } = ownerAnswer(d, choice, freeText);
+  if (error) throw new Error(error);
+  (task.decisoes ??= []).push({ pergunta: d.pergunta, resposta, rascunho: d.rascunho, em: Date.now() });
+  delete task.decisao;
+  task.status = 'pendente';
+  log(task, `Você decidiu: ${resposta}`);
+  changed();
+  return runTask(task.id);
 }
 
 // tarefas com prazo usam a IA local, que roda uma de cada vez no PC: entram numa fila
@@ -157,13 +189,24 @@ export async function runTaskNow(taskId, depth = 0) {
     if (task.model) log(task, `IA escolhida para esta tarefa: ${task.model}`);
     if (task.modo && task.modo !== 'normal') log(task, task.modo === 'urgente' ? 'Modo urgente: Claude, resposta rápida' : `Modo com prazo${task.prazo ? ` (até ${new Date(task.prazo).toLocaleDateString('pt-BR')})` : ''}: IA local, sem custo`);
     const simulated = (await resolveModel(agent)).mock;
-    task.result = simulated ? await mockTask(task, agent, depth) : await deliveryVerified(task, agent, depth);
+    const outcome = simulated ? await mockTask(task, agent, depth) : await deliveryVerified(task, agent, depth);
+    // tarefa pedida direto que terminou perguntando algo ao dono: não está concluída, vira decisão
+    const asked = !simulated && depth === 0 ? decisionFromAnswer(String(outcome ?? ''), agent.id, Date.now(), task.files.length > 0) : null;
+    // TEMPORARY (phase 2 diagnosis): remove once the fallback rule is confirmed to fire
+    if (depth === 0) console.log(`[decisao] ${task.id} ${agent.name}: simulated=${simulated} found=${asked ? `"${asked.pergunta}" (${asked.opcoes.length} options)` : 'nothing'}`);
+    if (asked) throw new NeedsOwner(asked);
+    task.result = outcome;
     task.status = 'concluida';
     delete task.checkpoint; // concluída: o progresso parcial não serve mais
     log(task, 'Tarefa concluída');
     emit({ type: 'toast', kind: 'ok', text: `✅ ${agent.name} concluiu "${task.title}"` });
     emit({ type: 'speech', agentId: agent.id, text: 'Pronto! ✅' });
   } catch (e) {
+    if (e instanceof NeedsOwner) {
+      console.log(`[decisao] ${task.id} ${agent.name}: paused (origem=${e.decision.origem}) "${e.decision.pergunta}"`); // TEMPORARY
+      pauseForOwner(task, agent, e.decision);
+      return `A tarefa parou esperando uma decisão do dono: ${e.decision.pergunta}`;
+    }
     task.status = 'erro';
     task.result = `Erro: ${e.message}`;
     log(task, `Erro: ${e.message}`);
@@ -171,6 +214,7 @@ export async function runTaskNow(taskId, depth = 0) {
   } finally {
     task.updatedAt = Date.now();
     bump(agent.id, 'tasks', -1);
+    changed();
   }
   return task.result;
 }
@@ -254,10 +298,22 @@ export async function realTask(task, agent, depth) {
   const who = task.createdBy === 'dono' ? state.settings.ownerName : findAgent(task.createdBy)?.name ?? 'alguém';
   const progress = progressSummary(task.checkpoint);
   if (progress) log(task, `Retomando: ${task.checkpoint.passos.length} passo(s) de uma tentativa anterior`);
-  const messages = [{ role: 'user', content: `Nova tarefa (de ${who}):\n\n# ${task.title}\n\n${task.description || ''}${progress ? `\n\n${progress}` : ''}` }];
+  const decisions = decisionsSummary(task.decisoes);
+  const messages = [{ role: 'user', content: `Nova tarefa (de ${who}):\n\n# ${task.title}\n\n${task.description || ''}${progress ? `\n\n${progress}` : ''}${decisions ? `\n\n${decisions}` : ''}` }];
+  // só a tarefa pedida direto pode parar para perguntar ao dono; subtarefas respondem ao chefe
+  const canAsk = depth === 0 && !task.parentId;
+  let asked: Decision | null = null;
   const t0 = Date.now();
   const minMs = Math.max(0, Number(agent.pensarMin) || 0) * 1000;
   const onTool = async (name, input) => {
+    if (asked) return 'Pare agora: a pergunta já foi enviada ao dono. Responda só "Aguardando o dono."';
+    if (name === 'pedir_decisao' && canAsk) {
+      const { decision, error } = decisionFromTool(input, agent.id);
+      if (error) return `Erro: ${error}`;
+      asked = decision;
+      log(task, 'Usou pedir_decisao', { tipo: 'ferramenta' });
+      return 'Pergunta enviada ao dono. Pare agora e responda só "Aguardando o dono."; a tarefa continua quando ele responder.';
+    }
     const r = name === 'delegar_tarefas'
       ? await delegateBatch(task, agent, depth, input.tarefas)
       : (await commonTool(agent, name, input, task)) ?? 'Ferramenta desconhecida';
@@ -274,9 +330,10 @@ export async function realTask(task, agent, depth) {
     effort: modeName.effort, // esforço alto só na revisão final
     web: agent.departmentId === 'dep_pesquisa' && !modeName.semWeb, maxTurns: canWrite(agent) ? 40 : undefined,
     messages,
-    tools: toolsFor(agent, 'task'),
+    tools: canAsk ? [...toolsFor(agent, 'task'), TOOL_ASK_OWNER] : toolsFor(agent, 'task'),
     onTool,
   });
+  if (asked) throw new NeedsOwner(asked);
   return minMs && modeName.refletir ? reflect({ agent: modeName.ag, task, pedido: messages[0].content, resultado: resultValue, t0, minMs }) : resultValue;
 }
 

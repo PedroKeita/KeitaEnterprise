@@ -1,14 +1,14 @@
 ---
 name: research-with-sources
-description: Como pesquisar na web e entregar um resumo confiável, com datas e fontes.
+description: How to search the web and deliver a reliable summary, with dates and sources.
 ---
-# Pesquisar com fontes
+# Research with sources
 
-1. Transforme o tema em 2 a 4 perguntas específicas.
-2. Use `pesquisar_web` uma vez por pergunta (perguntas curtas e diretas).
-3. Prefira fonte oficial (site do fabricante, documentação, artigo original) a blog ou repost.
-4. Anote para cada fato: data e fonte. Descarte o que for mais antigo que o necessário.
-5. Separe **fato confirmado** de **boato ou previsão**.
-6. Diga o que isso muda na prática para o dono (faculdade, trabalho, estudos, projetos).
+1. Turn the topic into 2 to 4 specific questions.
+2. Use `pesquisar_web` once per question (short, direct questions).
+3. Prefer official sources (the maker's site, documentation, the original article) over blogs or reposts.
+4. For each fact, note the date and the source. Drop anything older than needed.
+5. Separate **confirmed fact** from **rumor or forecast**.
+6. Say what this changes in practice for the owner (college, work, studies, projects).
 
-Formato da entrega: título, 3 a 7 tópicos com data, "O que isso muda para você", e lista de fontes.
+Delivery format: title, 3 to 7 dated bullet points, "What this changes for you", and a list of sources.

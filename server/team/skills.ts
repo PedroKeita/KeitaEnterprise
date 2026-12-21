@@ -2,6 +2,7 @@
 // Ficam no cofre do Obsidian ("Escritório IA/Skills"), então o dono também pode ler e editar.
 // Se não houver cofre, usam a pasta data/skills.
 import fs from 'node:fs';
+import crypto from 'node:crypto';
 import path from 'node:path';
 import { PACKAGED, APP_DIR } from '../core/paths.ts';
 import { fileURLToPath } from 'node:url';
@@ -21,6 +22,16 @@ const OLD_NAMES = Object.freeze({
   'resumir-conteudo': 'summarize-content', 'revisar-entrega': 'review-deliverable',
 });
 
+// SHA-1 of the starter skills as they shipped in Portuguese. A copy that still matches was never edited by
+// the owner, so seedSkills replaces it with the English version; edited copies are left alone.
+const PORTUGUESE_SEEDS = new Set([
+  '8383640ce1a2379a7c239338270766488667a4db', '35463634391581905cc47b960d6a904e3bae30f1',
+  '960546d13d487a1de8d53860990f90398f1d4780', '21deee51434d29b6928d4fb190553a3de556ff37',
+  '26ac2405a6eecaaf8576dbfd79821abcb3e69451', '63efcb45013c444b9201c294c3b8ca4026ec2b58',
+  '305004c79e1b661a398c242fbc51b610ffa4787e', '55797d8d3fc3f6c523f33563444fcaa417fd035d',
+]);
+export const contentHash = (text: string) => crypto.createHash('sha1').update(text.replace(/\r\n/g, '\n')).digest('hex');
+
 /** Copia as skills iniciais que ainda não existem (nunca sobrescreve o que o dono editou). */
 export function seedSkills() {
   const dir = skillsDir();
@@ -35,7 +46,10 @@ export function seedSkills() {
     }
   }
   for (const f of fs.readdirSync(SEED)) {
-    if (f.endsWith('.md') && !fs.existsSync(path.join(dir, f))) fs.copyFileSync(path.join(SEED, f), path.join(dir, f));
+    if (!f.endsWith('.md')) continue;
+    const target = path.join(dir, f);
+    const untouchedPortuguese = fs.existsSync(target) && PORTUGUESE_SEEDS.has(contentHash(fs.readFileSync(target, 'utf8')));
+    if (!fs.existsSync(target) || untouchedPortuguese) fs.copyFileSync(path.join(SEED, f), target);
   }
 }
 

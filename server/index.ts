@@ -8,7 +8,7 @@ import { spawn } from 'node:child_process';
 import { applyTemplate } from './team/templates.ts';
 import { appVersion, diagnostics } from './core/diagnostics.ts';
 import { defaultStructure, state, changed, bus, publicState, id, findAgent, findDept, findRoom, RANKS } from './core/store.ts';
-import { chat, createTask, runTask, listDeliverables, readDeliverable, beginMeeting, closeMeeting, speakInMeeting, refreshRadar, radarInfo, runRoutine, routinesInfo, startRoutines } from './team/agents.ts';
+import { chat, createTask, runTask, answerDecision, listDeliverables, readDeliverable, beginMeeting, closeMeeting, speakInMeeting, refreshRadar, radarInfo, runRoutine, routinesInfo, startRoutines } from './team/agents.ts';
 import { agentChanges, revertChange, codeWriters } from './code/writer.ts';
 import { validModel, seconds, isValidName, isValidColor, isValidText, localGuard, readDeadline, modeWithDeadline } from './core/validation.ts';
 import { providers, refreshProviders, modelOptions, resolveModel, transcribe, testBrain, brainStatus, quotas, usageSamples } from './ai/providers.ts';
@@ -109,7 +109,9 @@ api.post('/onboarding', wrap((req, res) => {
 }));
 
 // Ajuda: versão e diagnóstico (sem chaves)
-api.get('/versao', (req, res) => res.json({ versao: appVersion() }));
+// iniciadoEm: in development, Electron compares it with the files in server/ to tell whether this process runs stale code
+const STARTED_AT = Date.now();
+api.get('/versao', (req, res) => res.json({ versao: appVersion(), iniciadoEm: STARTED_AT }));
 api.get('/diagnostico', (req, res) => res.type('text/plain').send(diagnostics(
   brainStatus().map((b) => ({ ia: b.nome, estado: b.estado, ultimoErro: b.ultimoErro })),
   { ollama: providers.ollama?.online ?? false, gemini: providers.gemini?.configured ?? false, funcionarios: state.agents.length, tarefas: state.tasks.length },
@@ -211,7 +213,7 @@ api.delete('/rooms/:id', wrap((req, res) => {
 // Funcionários (agentes)
 /** Tarefas ainda não começadas de funcionários removidos viram erro (em vez de quebrar quando chegar a vez). */
 function cancelTasksOf(ids) {
-  for (const t of state.tasks) if (ids.includes(t.agentId) && ['pendente', 'aguardando'].includes(t.status)) {
+  for (const t of state.tasks) if (ids.includes(t.agentId) && ['pendente', 'aguardando', 'precisa_dono'].includes(t.status)) {
     t.status = 'erro';
     t.result = 'Erro: o funcionário desta tarefa foi removido';
     t.log.push({ at: Date.now(), text: 'Funcionário removido: tarefa cancelada' });
@@ -308,11 +310,19 @@ api.post('/tasks', wrap((req, res) => {
   inBackground(runTask(t.id)); // roda em segundo plano
   res.json(t);
 }));
+// O dono responde a pergunta de uma tarefa parada: { opcao: índice da opção, texto: resposta livre }
+api.post('/tasks/:id/decisao', wrap((req, res) => {
+  const result = answerDecision(req.params.id, req.body?.opcao, req.body?.texto);
+  inBackground(result);
+  res.json({ ok: true });
+}));
+
 api.post('/tasks/:id/retry', wrap((req, res) => {
   const t = state.tasks.find((x) => x.id === req.params.id);
   if (!t) throw new Error('Tarefa não encontrada');
   // QA: não roda a mesma tarefa duas vezes ao mesmo tempo
   if (['em_andamento', 'aguardando', 'pendente'].includes(t.status)) return res.status(409).json({ error: 'Essa tarefa ainda está na fila ou rodando' });
+  if (t.status === 'precisa_dono') return res.status(409).json({ error: 'Essa tarefa está esperando a sua decisão: responda em Decisões' });
   // ao tentar de novo dá para trocar a pessoa e a IA
   if (req.body?.agentId && req.body.agentId !== t.agentId) {
     if (!findAgent(req.body.agentId)) throw new Error('Funcionário não encontrado');

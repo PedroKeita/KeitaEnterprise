@@ -87,6 +87,24 @@ export const TOOL_CREATE = {
     required: ['agente_id', 'titulo', 'descricao'],
   },
 };
+/** Para a tarefa e pergunta ao dono. Só nas tarefas pedidas direto (não nas subtarefas: essas respondem ao chefe). */
+export const TOOL_ASK_OWNER = {
+  name: 'pedir_decisao',
+  description: 'Sempre que precisar perguntar algo ao dono, use esta ferramenta em vez de escrever a pergunta na resposta. Use quando a tarefa depende de uma escolha ou informação que só o dono tem (ex.: onde publicar, qual opção seguir, gastar algo, apagar algo). A tarefa para sem gastar cota, a pergunta aparece para o dono em Decisões e você continua de onde parou quando ele responder. Dê de 2 a 4 opções concretas e marque a que você recomenda. Não use para dúvidas que você mesmo consegue resolver lendo os arquivos.',
+  input_schema: {
+    type: 'object',
+    properties: {
+      pergunta: { type: 'string', description: 'A pergunta, curta e direta' },
+      contexto: { type: 'string', description: 'O que você já fez e por que precisa da escolha (2 ou 3 frases)' },
+      opcoes: {
+        type: 'array',
+        items: { type: 'object', properties: { titulo: { type: 'string' }, detalhe: { type: 'string', description: 'Consequência da escolha, em uma frase' } }, required: ['titulo'] },
+      },
+      recomendada: { type: 'integer', description: 'Índice (a partir de 0) da opção que você recomenda' },
+    },
+    required: ['pergunta', 'opcoes'],
+  },
+};
 export const TOOL_SEARCH_DOCS = {
   name: 'buscar_docs',
   description: 'Busca notas no cofre do Obsidian do dono por palavras-chave. Retorna caminhos e trechos.',

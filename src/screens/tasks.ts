@@ -1,5 +1,6 @@
 import { $, STATUS, api, ago, toast, md, escape } from '../ui/util.ts';
 import { modal } from '../ui/modal.ts';
+import { decisionsModal } from './decisions.ts';
 import { timelineHtml } from '../ui/timeline.ts';
 import { ctx, agent } from '../app/ctx.ts';
 import { modelSelect, modeLabel } from '../app/data.ts';
@@ -29,6 +30,7 @@ export function toggleBoard() {
 export const MAX_CARDS_PER_COLUMN = 40;
 export function renderBoard() {
   const cols = [
+    ['Precisa de você', ['precisa_dono']],
     ['Pendentes', ['pendente']],
     ['Em andamento', ['em_andamento']],
     ['Aguardando colega', ['aguardando']],
@@ -99,6 +101,7 @@ export const statusText = (t) => ({
   aguardando: 'Esperando um colega terminar a parte dele.',
   erro: 'Falhou: veja o motivo na linha do tempo e use "Tentar de novo".',
   interrompida: 'Interrompida (o app foi fechado no meio). Use "Tentar de novo".',
+  precisa_dono: 'Parada esperando a sua decisão.',
 }[t.status] ?? 'Sem resultado.');
 export async function taskModal(id, updating = false) {
   let t;
@@ -114,6 +117,9 @@ export async function taskModal(id, updating = false) {
       ${t.parentId ? `<p class="sub">Parte de outra tarefa. <a href="#" data-goto="${t.parentId}">Ver tarefa principal</a></p>` : ''}
       ${t.subtasks.length ? `<h3 style="font-size:14px">Colaborações</h3>${t.subtasks.map(taskCard).join('')}` : ''}
       ${t.files?.length ? `<h3 style="font-size:14px">Entregas</h3>${t.files.map((f) => `<button type="button" data-file="${escape(f)}">${escape(f)}</button> `).join('')}` : ''}
+      ${t.status === 'precisa_dono' && t.decisao ? `<div class="decision-callout"><div class="text-label">Precisa de você</div>
+        <p><b>${escape(t.decisao.pergunta)}</b></p><button type="button" class="decision-confirm" data-answer="${escape(t.id)}">Responder</button></div>` : ''}
+      ${t.decisoes?.length ? `<h3 style="font-size:14px">Suas decisões</h3>${t.decisoes.map((d) => `<p class="sub"><b>${escape(d.pergunta)}</b><br>${escape(d.resposta)}</p>`).join('')}` : ''}
       <h3 style="font-size:14px">Resultado</h3>
       <div class="md">${t.result ? md(t.result) : `<span class="sub">${statusText(t)}</span>`}</div>
       ${['erro', 'interrompida'].includes(t.status) ? `<h3 style="font-size:14px">Tentar de novo com</h3>
@@ -136,6 +142,8 @@ export async function taskModal(id, updating = false) {
     onOpen: (form) => (form.dataset.tarefa = id) && form.addEventListener('click', (e) => {
       const sub = (e.target as any).closest('[data-task]')?.dataset.task || (e.target as any).closest('[data-goto]')?.dataset.goto;
       if (sub) { e.preventDefault(); taskModal(sub); }
+      const answer = (e.target as any).closest('[data-answer]')?.dataset.answer;
+      if (answer) { e.preventDefault(); decisionsModal(answer); return; }
       const file = (e.target as any).closest('[data-file]')?.dataset.file;
       if (file) deliverablesModal(file);
     }),

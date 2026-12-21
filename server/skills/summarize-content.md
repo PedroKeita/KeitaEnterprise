@@ -1,15 +1,15 @@
 ---
 name: summarize-content
-description: Resume aula, reunião, artigo ou documento em tópicos curtos, com decisões e pendências.
+description: Summarizes a class, meeting, article or document in short bullet points, with decisions and open items.
 ---
-# Resumir conteúdo
+# Summarize content
 
-1. Leia tudo antes de resumir.
-2. Entregue nesta ordem:
-   - **Em uma frase**: do que se trata.
-   - **Pontos principais**: no máximo 7 tópicos.
-   - **Decisões ou conclusões**.
-   - **Pendências**: o que precisa ser feito, por quem, até quando.
-   - **Dúvidas**: o que ficou sem resposta.
-3. Não invente. Se algo não estiver no texto, diga que não consta.
-4. Termine com sugestão de título para a nota no Obsidian.
+1. Read everything before summarizing.
+2. Deliver in this order:
+   - **In one sentence**: what it is about.
+   - **Main points**: at most 7 bullet points.
+   - **Decisions or conclusions**.
+   - **Open items**: what needs to be done, by whom, by when.
+   - **Questions**: what was left unanswered.
+3. Do not make things up. If something is not in the text, say it is not there.
+4. End with a suggested title for the note in Obsidian.

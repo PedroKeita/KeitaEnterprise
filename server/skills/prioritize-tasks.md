@@ -1,16 +1,16 @@
 ---
 name: prioritize-tasks
-description: Ordena tarefas por urgência e importância (Eisenhower) e diz o que fazer hoje.
+description: Sorts tasks by urgency and importance (Eisenhower) and says what to do today.
 ---
-# Priorizar tarefas
+# Prioritize tasks
 
-1. Para cada tarefa, responda: tem prazo nos próximos 3 dias? (urgente) Muda algo importante para o dono? (importante)
-2. Classifique:
-   - **Fazer hoje**: urgente e importante.
-   - **Agendar**: importante, sem urgência. Dê uma data.
-   - **Delegar ou simplificar**: urgente, pouco importante.
-   - **Descartar ou adiar**: nem urgente nem importante.
-3. Dentro de "Fazer hoje", ordene pelo prazo mais próximo.
-4. Limite "Fazer hoje" a 3 a 5 itens. Se passar, mova os últimos para "Agendar".
+1. For each task, answer: is it due in the next 3 days? (urgent) Does it change something important for the owner? (important)
+2. Sort them:
+   - **Do today**: urgent and important.
+   - **Schedule**: important, not urgent. Give it a date.
+   - **Delegate or simplify**: urgent, not very important.
+   - **Drop or postpone**: neither urgent nor important.
+3. Inside "Do today", order by the closest deadline.
+4. Keep "Do today" to 3 to 5 items. If there are more, move the last ones to "Schedule".
 
-Formato da entrega: as quatro listas com título, e uma linha final "Comece por: ...".
+Delivery format: the four lists with titles, and a final line "Start with: ...".
