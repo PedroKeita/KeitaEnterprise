@@ -1,4 +1,4 @@
-// Servidor do Keita Enterprise: API dos agentes + interface 3D, tudo em http://localhost:5173
+// Keita Enterprise server: the agents' API + the 3D interface, all at http://localhost:5173
 import { PACKAGED, DIST_DIR } from './core/paths.ts';
 import { seedSkills } from './team/skills.ts';
 import express from 'express';
@@ -7,9 +7,10 @@ import fs from 'node:fs';
 import { spawn } from 'node:child_process';
 import { applyTemplate } from './team/templates.ts';
 import { appVersion, diagnostics } from './core/diagnostics.ts';
-import { defaultStructure, state, changed, bus, publicState, id, findAgent, findDept, findRoom, RANKS } from './core/store.ts';
-import { chat, createTask, runTask, answerDecision, listDeliverables, readDeliverable, beginMeeting, closeMeeting, speakInMeeting, refreshRadar, radarInfo, runRoutine, routinesInfo, startRoutines } from './team/agents.ts';
+import { defaultStructure, state, changed, bus, publicState, id, findAgent, findDept, findRoom, RANKS, DELIVERABLES_DIR } from './core/store.ts';
+import { chat, createTask, runTask, answerDecision, pauseTask, resumeTask, approveTask, requestAdjustment, taskBrain, listDeliverables, readDeliverable, beginMeeting, closeMeeting, speakInMeeting, refreshRadar, radarInfo, runRoutine, routinesInfo, startRoutines } from './team/agents.ts';
 import { agentChanges, revertChange, codeWriters } from './code/writer.ts';
+import { costKind, typicalMinutes } from './core/review.ts';
 import { validModel, seconds, isValidName, isValidColor, isValidText, localGuard, readDeadline, modeWithDeadline } from './core/validation.ts';
 import { providers, refreshProviders, modelOptions, resolveModel, transcribe, testBrain, brainStatus, quotas, usageSamples } from './ai/providers.ts';
 
@@ -23,10 +24,10 @@ import { startClaudeUsage } from './ai/claudeUsage.ts';
 import { connectionsState, saveApiKey, removeApiKey, saveGeminiKey, removeGeminiKey, downloadModel, openTerminal, writeTerminal, resizeTerminal, closeTerminal, listenTerminal } from './core/connections.ts';
 
 const api = express.Router();
-// QA: só a tela do próprio app pode chamar a API (bloqueia sites externos e DNS rebinding)
+// QA: only the app's own screen can call the API (blocks external sites and DNS rebinding)
 api.use(localGuard(PORT));
-// segundo plano: erro de tarefa nunca derruba o servidor
-const inBackground = (p) => Promise.resolve(p).catch((e) => console.error('[tarefa]', e?.message ?? e));
+// background: a task error never brings the server down
+const inBackground = (p) => Promise.resolve(p).catch((e) => console.error('[task]', e?.message ?? e));
 const wrap = (fn) => async (req, res) => {
   try { await fn(req, res); } catch (e) { res.status(400).json({ error: e.message }); }
 };
@@ -34,7 +35,7 @@ const wrap = (fn) => async (req, res) => {
 
 api.get('/state', (req, res) => res.json(publicState()));
 
-// Cérebros disponíveis (modelos locais do Ollama e do Gemini)
+// Available brains (local Ollama models and Gemini)
 api.get('/codigo/mudancas', async (req, res) => res.json({ escritores: codeWriters(), mudancas: await agentChanges(30) }));
 api.post('/codigo/reverter', async (req, res) => {
   try { res.json({ ok: true, resultado: await revertChange(String(req.body?.hash ?? '')) }); } catch (e) { res.status(400).json({ ok: false, erro: e.message }); }
@@ -42,7 +43,7 @@ api.post('/codigo/reverter', async (req, res) => {
 api.post('/cerebro/testar', async (req, res) => {
   try { res.json(await testBrain(validModel(req.body?.spec))); } catch (e) { res.status(400).json({ ok: false, erro: e.message }); }
 });
-// Conexões: chave do Gemini, Ollama e terminal de login das assinaturas
+// Connections: Gemini key, Ollama and the subscriptions' login terminal
 api.get('/conexoes', async (req, res) => { await refreshProviders(); res.json(connectionsState()); });
 api.put('/conexoes/gemini', wrap(async (req, res) => { const r = await saveGeminiKey(req.body?.chave); await refreshProviders(); res.json(r); }));
 api.put('/conexoes/api/:id', wrap(async (req, res) => res.json(await saveApiKey(req.params.id, req.body?.chave))));
@@ -77,7 +78,7 @@ api.get('/models', async (req, res) => {
   res.json({ providers, options: modelOptions(), brains, cerebros: brainStatus() });
 });
 
-// Eventos ao vivo (Server-Sent Events)
+// Live events (Server-Sent Events)
 api.get('/events', (req, res) => {
   res.set({ 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' });
   res.flushHeaders();
@@ -88,13 +89,13 @@ api.get('/events', (req, res) => {
   req.on('close', () => { bus.off('event', send); clearInterval(ping); });
 });
 
-// Primeiro uso: nome, como te chamar, modelo de equipe (só enquanto o assistente não foi concluído)
+// First run: name, what to call you, team template (only while the wizard is not finished)
 api.post('/onboarding', wrap((req, res) => {
-  if (state.settings.onboarded) throw new Error('O primeiro uso já foi concluído.');
+  if (state.settings.onboarded) throw new Error('The first run is already finished.');
   const { companyName, ownerName, template, skip, companyColor } = req.body ?? {};
   if (!skip) {
     if (companyColor) state.settings.companyColor = isValidColor(companyColor);
-    if (companyName !== undefined) state.settings.companyName = isValidName(companyName, 'Nome da empresa', 40);
+    if (companyName !== undefined) state.settings.companyName = isValidName(companyName, 'the company', 40);
     if (ownerName !== undefined) state.settings.ownerName = String(ownerName).trim().slice(0, 40) || 'Chefe';
     if (template && template !== 'completa') {
       const next = applyTemplate(defaultStructure(), String(template));
@@ -108,7 +109,7 @@ api.post('/onboarding', wrap((req, res) => {
   res.json({ ok: true });
 }));
 
-// Ajuda: versão e diagnóstico (sem chaves)
+// Help: version and diagnostics (no keys)
 // iniciadoEm: in development, Electron compares it with the files in server/ to tell whether this process runs stale code
 const STARTED_AT = Date.now();
 api.get('/versao', (req, res) => res.json({ versao: appVersion(), iniciadoEm: STARTED_AT }));
@@ -117,12 +118,12 @@ api.get('/diagnostico', (req, res) => res.type('text/plain').send(diagnostics(
   { ollama: providers.ollama?.online ?? false, gemini: providers.gemini?.configured ?? false, funcionarios: state.agents.length, tarefas: state.tasks.length },
 )));
 
-// Configurações
+// Settings
 api.patch('/settings', wrap((req, res) => {
   const { ownerName, context, defaultModel, obsidianVault, companyName, codeEditing, companyColor } = req.body ?? {};
   if (companyColor) state.settings.companyColor = isValidColor(companyColor);
   if (codeEditing !== undefined) state.settings.codeEditing = codeEditing === true || codeEditing === 'on';
-  if (companyName !== undefined) state.settings.companyName = isValidName(companyName, 'Nome da empresa', 40);
+  if (companyName !== undefined) state.settings.companyName = isValidName(companyName, 'the company', 40);
   if (obsidianVault !== undefined) state.settings.obsidianVault = String(obsidianVault).trim();
   if (defaultModel !== undefined) state.settings.defaultModel = validModel(defaultModel);
   if (ownerName !== undefined) state.settings.ownerName = String(ownerName).trim() || 'Chefe';
@@ -131,22 +132,22 @@ api.patch('/settings', wrap((req, res) => {
   res.json(state.settings);
 }));
 
-// Validação dos campos de departamento e sala (erros viram 400 pelo wrap)
-// Grupo = edifício do campus. Vazio = sem grupo (vai para a Expansão). O Central só aceita a Diretoria (andares fixos).
+// Validation of department and room fields (errors become 400 through wrap)
+// Group = campus building. Empty = no group (goes to Expansion). Central only takes the Board (fixed floors).
 const isValidGroup = (v, depId) => {
   if (v == null || v === '') return null;
   const g = String(v);
-  if (!(state.grupos ?? []).some((x) => x.id === g)) throw new Error('Grupo desconhecido');
-  if (g === 'central' && depId !== 'dep_diretoria') throw new Error('O edifício Central já está cheio: escolha outro grupo ou "Sem grupo"');
+  if (!(state.grupos ?? []).some((x) => x.id === g)) throw new Error('Unknown group');
+  if (g === 'central' && depId !== 'dep_diretoria') throw new Error('The Central building is already full: pick another group or "No group"');
   return g;
 };
 
-// Departamentos
+// Departments
 api.post('/departments', wrap((req, res) => {
   const { name, description = '', color, grupo: group } = req.body ?? {};
   const dep = {
     id: id('dep'),
-    name: isValidName(name, 'ao departamento'),
+    name: isValidName(name, 'the department'),
     description: isValidText(description),
     color: color === undefined || color === null ? COLORS[state.departments.length % COLORS.length] : isValidColor(color),
     grupo: null,
@@ -158,11 +159,11 @@ api.post('/departments', wrap((req, res) => {
 }));
 api.patch('/departments/:id', wrap((req, res) => {
   const dep = findDept(req.params.id);
-  if (!dep) throw new Error('Departamento não encontrado');
+  if (!dep) throw new Error('Department not found');
   const b = req.body ?? {};
-  // valida tudo antes de mudar qualquer campo
+  // validate everything before changing any field
   const newValue: Record<string, any> = {};
-  if (b.name !== undefined) newValue.name = isValidName(b.name, 'ao departamento');
+  if (b.name !== undefined) newValue.name = isValidName(b.name, 'the department');
   if (b.color !== undefined) newValue.color = isValidColor(b.color);
   if (b.description !== undefined) newValue.description = isValidText(b.description);
   if (b.grupo !== undefined) newValue.grupo = isValidGroup(b.grupo, dep.id);
@@ -181,11 +182,11 @@ api.delete('/departments/:id', wrap((req, res) => {
   res.json({ ok: true });
 }));
 
-// Salas (subdivisões de um departamento)
+// Rooms (subdivisions of a department)
 api.post('/rooms', wrap((req, res) => {
   const { name, description = '', departmentId } = req.body ?? {};
-  const displayName = isValidName(name, 'à sala');
-  if (!findDept(departmentId)) throw new Error('Escolha um departamento');
+  const displayName = isValidName(name, 'the room');
+  if (!findDept(departmentId)) throw new Error('Pick a department');
   const room = { id: id('sala'), departmentId, name: displayName, description: isValidText(description) };
   state.rooms.push(room);
   changed();
@@ -193,11 +194,11 @@ api.post('/rooms', wrap((req, res) => {
 }));
 api.patch('/rooms/:id', wrap((req, res) => {
   const room = findRoom(req.params.id);
-  if (!room) throw new Error('Sala não encontrada');
+  if (!room) throw new Error('Room not found');
   const b = req.body ?? {};
-  // valida antes de mudar qualquer campo
+  // validate before changing any field
   const updated: Record<string, any> = {};
-  if (b.name !== undefined) updated.name = isValidName(b.name, 'à sala');
+  if (b.name !== undefined) updated.name = isValidName(b.name, 'the room');
   if (b.description !== undefined) updated.description = isValidText(b.description);
   Object.assign(room, updated);
   changed();
@@ -210,22 +211,22 @@ api.delete('/rooms/:id', wrap((req, res) => {
   res.json({ ok: true });
 }));
 
-// Funcionários (agentes)
-/** Tarefas ainda não começadas de funcionários removidos viram erro (em vez de quebrar quando chegar a vez). */
+// Employees (agents)
+/** Not-yet-started tasks of removed employees become errors (instead of breaking when their turn comes). */
 function cancelTasksOf(ids) {
   for (const t of state.tasks) if (ids.includes(t.agentId) && ['pendente', 'aguardando', 'precisa_dono'].includes(t.status)) {
     t.status = 'erro';
-    t.result = 'Erro: o funcionário desta tarefa foi removido';
-    t.log.push({ at: Date.now(), text: 'Funcionário removido: tarefa cancelada' });
+    t.result = 'Error: this task\'s employee was removed';
+    t.log.push({ at: Date.now(), text: 'Employee removed: task canceled' });
   }
 }
 const deptRoom = (roomId, depId) => (roomId && findRoom(roomId)?.departmentId === depId ? roomId : null);
 api.post('/agents', wrap((req, res) => {
   const b = req.body ?? {};
   const { departmentId, rank = 'agente' } = b;
-  if (!findDept(departmentId)) throw new Error('Escolha um departamento');
-  if (!RANKS[rank]) throw new Error('Nível inválido');
-  const ag = { id: id('ag'), name: isValidName(b.name, 'ao funcionário'), role: isValidName(b.role, 'ao cargo', 120), departmentId, rank,
+  if (!findDept(departmentId)) throw new Error('Pick a department');
+  if (!RANKS[rank]) throw new Error('Invalid level');
+  const ag = { id: id('ag'), name: isValidName(b.name, 'the employee'), role: isValidName(b.role, 'the role', 120), departmentId, rank,
     roomId: deptRoom(b.roomId, departmentId), personality: isValidText(b.personality, 4000), model: validModel(b.model), pensarMin: seconds(b.pensarMin), status: 'livre' };
   state.agents.push(ag);
   changed();
@@ -233,14 +234,14 @@ api.post('/agents', wrap((req, res) => {
 }));
 api.patch('/agents/:id', wrap((req, res) => {
   const ag = findAgent(req.params.id);
-  if (!ag) throw new Error('Funcionário não encontrado');
+  if (!ag) throw new Error('Employee not found');
   const b = req.body ?? {};
-  // QA: valida tudo antes de mudar qualquer campo
+  // QA: validate everything before changing any field
   const updated: Record<string, any> = {};
-  if (b.name !== undefined) updated.name = isValidName(b.name, 'ao funcionário');
-  if (b.role !== undefined) updated.role = isValidName(b.role, 'ao cargo', 120);
-  if (b.departmentId !== undefined) { if (!findDept(b.departmentId)) throw new Error('Departamento não encontrado'); updated.departmentId = b.departmentId; }
-  if (b.rank !== undefined) { if (!RANKS[b.rank]) throw new Error('Nível inválido'); updated.rank = b.rank; }
+  if (b.name !== undefined) updated.name = isValidName(b.name, 'the employee');
+  if (b.role !== undefined) updated.role = isValidName(b.role, 'the role', 120);
+  if (b.departmentId !== undefined) { if (!findDept(b.departmentId)) throw new Error('Department not found'); updated.departmentId = b.departmentId; }
+  if (b.rank !== undefined) { if (!RANKS[b.rank]) throw new Error('Invalid level'); updated.rank = b.rank; }
   if (b.personality !== undefined) updated.personality = isValidText(b.personality, 4000);
   if (b.model !== undefined) updated.model = validModel(b.model);
   if (b.pensarMin !== undefined) updated.pensarMin = seconds(b.pensarMin);
@@ -257,76 +258,102 @@ api.delete('/agents/:id', wrap((req, res) => {
   res.json({ ok: true });
 }));
 
-// Reunião geral com o CEO
+// All-hands meeting with the CEO
 api.post('/reuniao/iniciar', (req, res) => { beginMeeting(); res.json({ ok: true }); });
 api.post('/reuniao/encerrar', (req, res) => { closeMeeting(); res.json({ ok: true }); });
 api.post('/reuniao/falar', wrap(async (req, res) => {
   const b = req.body ?? {};
   const textValue = String(b.texto ?? '').trim();
-  if (!textValue) return res.status(400).json({ error: 'Mensagem vazia' });
+  if (!textValue) return res.status(400).json({ error: 'Empty message' });
   res.json(speakInMeeting(textValue, { falado: !!b.falado, modo: b.modo }));
 }));
 
-// Conversa
+// Chat
 api.get('/agents/:id/chat', (req, res) => res.json(state.chats[req.params.id] ?? []));
 api.post('/agents/:id/chat', wrap(async (req, res) => {
   const textArg = String(req.body?.message ?? '').trim();
-  if (!textArg) throw new Error('Escreva uma mensagem');
+  if (!textArg) throw new Error('Write a message');
   const reply = await chat(req.params.id, textArg, { falado: !!req.body?.falado });
   res.json({ reply });
 }));
-// Microfone: recebe o áudio (WAV) e devolve o texto transcrito pelo Gemini
+// Microphone: receives the audio (WAV) and returns the text transcribed by Gemini
 api.post('/transcrever', express.raw({ type: ['audio/*', 'application/octet-stream'], limit: '25mb' }), wrap(async (req, res) => {
   res.json({ texto: await transcribe(req.body, req.get('content-type') || 'audio/wav') });
 }));
 api.delete('/agents/:id/chat', (req, res) => { delete state.chats[req.params.id]; changed(); res.json({ ok: true }); });
 
-// Reinicia o servidor (usado depois de atualizar os arquivos). Só no Windows, pelo mesmo lançador da inicialização.
+// Restarts the server (used after updating the files). Windows only, through the same launcher as startup.
 api.post('/admin/reiniciar', (req, res) => {
-  // instalado: o app (Electron) sobe o servidor de novo sozinho quando ele sai
+  // installed: the app (Electron) brings the server back up on its own when it exits
   if (PACKAGED) { res.json({ ok: true }); setTimeout(() => process.exit(0), 300); return; }
   const vbs = path.resolve('scripts', 'start-hidden.vbs');
-  if (process.platform !== 'win32' || !fs.existsSync(vbs)) return res.status(400).json({ error: 'Reinício automático só funciona no Windows' });
+  if (process.platform !== 'win32' || !fs.existsSync(vbs)) return res.status(400).json({ error: 'Automatic restart only works on Windows' });
   res.json({ ok: true });
-  // ping espera ~3 s (timeout não funciona sem janela); argumentos literais para o cmd entender as aspas
+  // ping waits ~3 s (timeout doesn't work without a window); literal arguments so cmd understands the quotes
   const child = spawn('cmd.exe', ['/d', '/s', '/c', `"ping -n 4 127.0.0.1 >nul & wscript.exe "${vbs}" /semnavegador & echo reinicio %date% %time% >> "${path.resolve('logs', 'reinicio.log')}""`],
     { detached: true, stdio: 'ignore', windowsHide: true, windowsVerbatimArguments: true });
   child.unref();
   setTimeout(() => process.exit(0), 500);
 });
 
-// Tarefas
+// Tasks
+// Estimate before starting: which AI will do it, the kind of cost (quota, free or API) and the typical duration.
+// It doesn't make up a money amount: a subscription shows the quota used now; the local AI is free.
+api.get('/tasks/estimativa', wrap(async (req, res) => {
+  const agentId = String(req.query.agentId ?? '');
+  const a = findAgent(agentId) ?? state.agents.find((x) => x.rank === 'diretora');
+  if (!a) throw new Error('Employee not found');
+  const plan = taskBrain(a, { modo: String(req.query.modo ?? 'normal'), model: validModel(String(req.query.model ?? '')) });
+  const brain = await resolveModel(plan.ag);
+  const provider = brain.mock ? 'mock' : brain.provider;
+  const quota = quotas().find((q) => q.id === provider);
+  const window = quota?.janelas?.[0];
+  res.json({
+    agentId: a.id, ia: brain.label, provider, custo: costKind(provider),
+    cota: window ? { nome: quota.nome, janela: window.nome, pct: window.pct ?? null } : null,
+    minutos: typicalMinutes(state.tasks, a.id),
+  });
+}));
+
 api.get('/tasks/:id', wrap((req, res) => {
   const t = state.tasks.find((x) => x.id === req.params.id);
-  if (!t) throw new Error('Tarefa não encontrada');
+  if (!t) throw new Error('Task not found');
   res.json({ ...t, subtasks: state.tasks.filter((x) => x.parentId === t.id) });
 }));
 api.post('/tasks', wrap((req, res) => {
   const { agentId, title, description = '', modo: taskMode = 'normal', prazo: deadline = '', model = '' } = req.body ?? {};
-  if (typeof title !== 'string' || !title.trim()) throw new Error('Dê um título à tarefa');
+  if (typeof title !== 'string' || !title.trim()) throw new Error('Give the task a title');
   const when = readDeadline(deadline);
   const finalMode = modeWithDeadline(taskMode, when);
   const t = createTask({ agentId, title: title.trim().slice(0, 200), description: isValidText(description, 20000), modo: finalMode, prazo: Number.isFinite(when) ? when : null, model: validModel(model) });
-  inBackground(runTask(t.id)); // roda em segundo plano
+  inBackground(runTask(t.id)); // runs in the background
   res.json(t);
 }));
-// O dono responde a pergunta de uma tarefa parada: { opcao: índice da opção, texto: resposta livre }
+// The owner answers a stopped task's question: { opcao: option index, texto: free answer }
 api.post('/tasks/:id/decisao', wrap((req, res) => {
   const result = answerDecision(req.params.id, req.body?.opcao, req.body?.texto);
   inBackground(result);
   res.json({ ok: true });
 }));
 
+// Pause and continue: running, it stops after the current step; queued, it stops right away. Continue resumes from the saved progress.
+api.post('/tasks/:id/pausar', wrap((req, res) => { pauseTask(req.params.id); res.json({ ok: true }); }));
+api.post('/tasks/:id/continuar', wrap((req, res) => { inBackground(resumeTask(req.params.id)); res.json({ ok: true }); }));
+// Deliverable review: approve or ask for a change (goes back to the same agent with the request)
+api.post('/tasks/:id/aprovar', wrap((req, res) => { approveTask(req.params.id); res.json({ ok: true }); }));
+api.post('/tasks/:id/ajuste', wrap((req, res) => { inBackground(requestAdjustment(req.params.id, req.body?.texto)); res.json({ ok: true }); }));
+
 api.post('/tasks/:id/retry', wrap((req, res) => {
   const t = state.tasks.find((x) => x.id === req.params.id);
-  if (!t) throw new Error('Tarefa não encontrada');
-  // QA: não roda a mesma tarefa duas vezes ao mesmo tempo
-  if (['em_andamento', 'aguardando', 'pendente'].includes(t.status)) return res.status(409).json({ error: 'Essa tarefa ainda está na fila ou rodando' });
-  if (t.status === 'precisa_dono') return res.status(409).json({ error: 'Essa tarefa está esperando a sua decisão: responda em Decisões' });
-  // ao tentar de novo dá para trocar a pessoa e a IA
+  if (!t) throw new Error('Task not found');
+  // QA: never run the same task twice at the same time
+  if (['em_andamento', 'aguardando', 'pendente'].includes(t.status)) return res.status(409).json({ error: 'This task is still queued or running' });
+  if (t.status === 'precisa_dono') return res.status(409).json({ error: 'This task is waiting for your decision: answer it in Decisions' });
+  delete t.revisao;
+  // when retrying you can switch the person and the AI
   if (req.body?.agentId && req.body.agentId !== t.agentId) {
-    if (!findAgent(req.body.agentId)) throw new Error('Funcionário não encontrado');
-    t.log.push({ at: Date.now(), text: `Passada de ${findAgent(t.agentId)?.name ?? '?'} para ${findAgent(req.body.agentId).name}` });
+    if (!findAgent(req.body.agentId)) throw new Error('Employee not found');
+    t.log.push({ at: Date.now(), text: `Handed over from ${findAgent(t.agentId)?.name ?? '?'} to ${findAgent(req.body.agentId).name}` });
     t.agentId = req.body.agentId;
   }
   if (req.body?.model !== undefined) t.model = validModel(req.body.model);
@@ -347,21 +374,29 @@ api.post('/tasks/clear-done', (req, res) => {
   res.json({ ok: true, removidas: before - state.tasks.length });
 });
 
-// Entregas (documentos que os agentes salvaram)
+// Deliverables (documents the agents saved)
 api.get('/entregas', (req, res) => res.json(listDeliverables()));
+// Opens the deliverable's folder in the file manager, with the file selected
+api.post('/entregas/abrir', wrap((req, res) => {
+  readDeliverable(String(req.body?.path ?? '')); // validates the path (only inside the deliverables folder)
+  const full = path.resolve(DELIVERABLES_DIR, String(req.body.path));
+  const [cmd, args] = process.platform === 'win32' ? ['explorer.exe', [`/select,${full}`]] : process.platform === 'darwin' ? ['open', ['-R', full]] : ['xdg-open', [path.dirname(full)]];
+  spawn(cmd, args, { detached: true, stdio: 'ignore' }).on('error', () => {}).unref();
+  res.json({ ok: true });
+}));
 api.get('/entregas/arquivo', wrap((req, res) => res.type('text/plain').send(readDeliverable(String(req.query.path)))));
 
-// Radar de IA e tecnologia (departamento de Pesquisa)
+// AI and tech radar (Research department)
 api.get('/radar', (req, res) => res.json(radarInfo()));
 api.get('/rotinas', (req, res) => res.json(routinesInfo()));
 api.post('/rotinas/:chave', wrap((req, res) => res.json(runRoutine(req.params.chave, String(req.body?.foco ?? '').slice(0, 200)))));
 api.post('/radar/atualizar', wrap((req, res) => res.json(refreshRadar(String(req.body?.foco ?? '').slice(0, 200)))));
 
-// rota que não existe: JSON claro (antes caía na página e a tela quebrava com erro estranho)
-api.use((req, res) => res.status(404).json({ error: 'Essa função não existe neste servidor; reinicie o app para carregar a versão nova' }));
+// a route that doesn't exist: clear JSON (it used to fall through to the page and the screen broke with an odd error)
+api.use((req, res) => res.status(404).json({ error: 'This function does not exist on this server; restart the app to load the new version' }));
 app.use('/api', api);
 
-// Interface 3D
+// 3D interface
 if (PROD && fs.existsSync(DIST_DIR)) {
   app.use(express.static(DIST_DIR));
   app.get('/{*splat}', (req, res) => res.sendFile(path.join(DIST_DIR, 'index.html')));
@@ -372,13 +407,13 @@ if (PROD && fs.existsSync(DIST_DIR)) {
 }
 
 app.listen(PORT, '127.0.0.1', () => {
-  console.log(`\n🏢 Keita Enterprise rodando em http://localhost:${PORT}`);
-  // modo seguro (testes): nada de IA rodando sozinha em segundo plano
+  console.log(`\n🏢 Keita Enterprise running at http://localhost:${PORT}`);
+  // safe mode (tests): no AI running on its own in the background
   try { seedSkills(); } catch (e) { console.error('Skills:', e.message); }
   if (!process.env.KEITA_SAFE_MODE) startRoutines();
-  startClaudeUsage(); // barra do Claude igual ao /usage (lê a cada 3 min)
+  startClaudeUsage(); // Claude bar like /usage (reads every 3 min)
   refreshProviders().then((p) => {
-    console.log(p.ollama.online ? `💻 Ollama: ${p.ollama.models.map((m) => m.id).join(', ') || 'nenhum modelo baixado'}` : '💻 Ollama: não encontrado');
-    console.log(p.gemini.configured ? '✨ Gemini: configurado' : '✨ Gemini: sem GEMINI_API_KEY no .env');
+    console.log(p.ollama.online ? `💻 Ollama: ${p.ollama.models.map((m) => m.id).join(', ') || 'no models downloaded'}` : '💻 Ollama: not found');
+    console.log(p.gemini.configured ? '✨ Gemini: configured' : '✨ Gemini: no GEMINI_API_KEY in .env');
   });
 });

@@ -10,7 +10,7 @@ import { render } from '../app/render.ts';
 import { deptModal } from './team.ts';
 import { shortcutsModal } from '../app/keys.ts';
 
-// Primeiro uso: ao abrir Conexões no meio do assistente, ele volta no passo seguinte quando Conexões fecha.
+// First run: when Connections is opened mid-wizard, the wizard resumes at the next step once Connections closes.
 export function startOnboarding(step = 1) {
   onboardingModal(ctx.state.settings, () => {
     connectionsModal().catch((e) => toast(e.message, 'erro'));
@@ -27,45 +27,45 @@ export function startOnboarding(step = 1) {
 export async function helpModal() {
   const { versao } = await api('/versao');
   modal({
-    title: 'Ajuda',
-    body: `<p><b>${escape(ctx.state.settings.companyName || 'Keita Enterprise')}</b> · Keita Enterprise versão <b>${escape(versao)}</b></p>
-      <ul><li>Clique em um funcionário no 3D para conversar com ele.</li>
-      <li><b>Nova tarefa</b> manda trabalho para a equipe; acompanhe no quadro.</li>
-      <li>Em <b>Conexões</b> você liga as IAs (Gemini grátis, Ollama ou assinaturas).</li>
-      <li>Em <b>Configurações</b> ficam o nome, a acessibilidade e o modo PC fraco.</li></ul>
-      <p class="sub">Encontrou um problema? Copie o diagnóstico e mande junto com a descrição do que aconteceu. Ele leva a versão, o estado das IAs e o fim do log, <b>nunca</b> as suas chaves.</p>`,
-    foot: '<button type="button" data-atalhos>Atalhos do teclado</button><button type="button" data-diag>Copiar diagnóstico</button><button class="primary">Fechar</button>',
+    title: 'Help',
+    body: `<p><b>${escape(ctx.state.settings.companyName || 'Keita Enterprise')}</b> · Keita Enterprise version <b>${escape(versao)}</b></p>
+      <ul><li>Click an employee in 3D to chat with them.</li>
+      <li><b>New task</b> sends work to the team; follow it on the board.</li>
+      <li>In <b>Connections</b> you connect the AIs (free Gemini, Ollama or subscriptions).</li>
+      <li><b>Settings</b> holds the name, accessibility and low-end PC mode.</li></ul>
+      <p class="sub">Found a problem? Copy the diagnostics and send them with a description of what happened. They include the version, the AIs' state and the end of the log, <b>never</b> your keys.</p>`,
+    foot: '<button type="button" data-atalhos>Keyboard shortcuts</button><button type="button" data-diag>Copy diagnostics</button><button class="primary">Close</button>',
     onOpen: (form) => { $('[data-atalhos]', form).addEventListener('click', () => setTimeout(shortcutsModal)); $('[data-diag]', form).addEventListener('click', async () => {
       try {
         const r = await fetch('/api/diagnostico', { headers: { 'X-Keita': '1' } });
         await navigator.clipboard.writeText(await r.text());
-        toast('Diagnóstico copiado. Cole na sua mensagem de ajuda.');
-      } catch (err) { toast(`Não consegui copiar: ${err.message}`, 'erro'); }
+        toast('Diagnostics copied. Paste them into your help message.');
+      } catch (err) { toast(`Could not copy: ${err.message}`, 'erro'); }
     }); },
   });
 }
 
 export function settingsModal() {
   modal({
-    title: 'Configurações da empresa',
+    title: 'Company settings',
     body: `
-      <label class="f">Nome da empresa</label><input name="companyName" maxlength="40" value="${escape(ctx.state.settings.companyName ?? '')}">
-      <label class="f">Cor da empresa</label><input type="color" name="companyColor" value="${escape(ctx.state.settings.companyColor || '#133531')}">
-      <label class="f">Como os agentes devem te chamar?</label><input name="ownerName" value="${escape(ctx.state.settings.ownerName)}">
-      <label class="f">Contexto sobre você (todos os agentes leem isso)</label>
+      <label class="f">Company name</label><input name="companyName" maxlength="40" value="${escape(ctx.state.settings.companyName ?? '')}">
+      <label class="f">Company color</label><input type="color" name="companyColor" value="${escape(ctx.state.settings.companyColor || '#133531')}">
+      <label class="f">What should the agents call you?</label><input name="ownerName" value="${escape(ctx.state.settings.ownerName)}">
+      <label class="f">Context about you (every agent reads this)</label>
       <textarea name="context" style="min-height:120px">${escape(ctx.state.settings.context)}</textarea>
-      <fieldset><legend class="f">Acessibilidade e desempenho (só neste computador)</legend>${prefsFields(ctx.prefs)}</fieldset>
-      <label class="check"><input type="checkbox" name="codeEditing" ${ctx.state.settings.codeEditing ? 'checked' : ''}> Permitir que agentes editem código</label>
-      <p class="sub aviso">Atenção: com isso ligado, agentes de Projetos e Arquitetura podem criar e alterar arquivos nas pastas de projeto liberadas. Cada mudança vira um commit e dá para desfazer, mas revise o que eles fizerem.</p>
-      <label class="f">Cofre do Obsidian (pasta)</label><input name="obsidianVault" value="${escape(ctx.state.settings.obsidianVault)}" placeholder="C:\\Users\\voce\\Documents\\obsidian">
-      <label class="f">Cérebro padrão dos funcionários em "Automático"</label>
+      <fieldset><legend class="f">Accessibility and performance (this computer only)</legend>${prefsFields(ctx.prefs)}</fieldset>
+      <label class="check"><input type="checkbox" name="codeEditing" ${ctx.state.settings.codeEditing ? 'checked' : ''}> Allow agents to edit code</label>
+      <p class="sub aviso">Warning: with this on, Projects and Architecture agents can create and change files in the allowed project folders. Each change becomes a commit and can be undone, but review what they do.</p>
+      <label class="f">Obsidian vault (folder)</label><input name="obsidianVault" value="${escape(ctx.state.settings.obsidianVault)}" placeholder="C:\\Users\\you\\Documents\\obsidian">
+      <label class="f">Default brain for employees set to "Automatic"</label>
       ${modelSelect(ctx.state.settings.defaultModel ?? '').replace('name="model"', 'name="defaultModel"')}
-      <label class="f">Departamentos</label>
+      <label class="f">Departments</label>
       ${ctx.state.departments.map((d) => `<div class="deptrow"><span class="sw" style="background:${d.color}"></span><b>${escape(d.name)}</b>
-        <span class="sub">${ctx.state.rooms.filter((r) => r.departmentId === d.id).length} salas · ${ctx.state.agents.filter((a) => a.departmentId === d.id).length} func.</span>
-        <button type="button" data-dep="${d.id}">Editar</button></div>`).join('')}
-      <p class="sub">IA local (Ollama): ${ctx.models.providers.ollama.online ? 'ligada' : 'desligada'} · Gemini: ${ctx.models.providers.gemini.configured ? 'configurado' : 'sem chave (GEMINI_API_KEY no .env)'} · Claude Pro: ${ctx.models.providers.claude?.available ? 'instalado' : 'não conectado (veja Conexões)'} · Copilot: ${ctx.models.providers.copilot?.available ? 'instalado' : 'não instalado'} · Gemini (agy): ${ctx.models.providers.agy?.available ? 'instalado' : 'não instalado'}</p>`,
-    foot: '<button class="primary">Salvar</button>',
+        <span class="sub">${ctx.state.rooms.filter((r) => r.departmentId === d.id).length} rooms · ${ctx.state.agents.filter((a) => a.departmentId === d.id).length} staff</span>
+        <button type="button" data-dep="${d.id}">Edit</button></div>`).join('')}
+      <p class="sub">Local AI (Ollama): ${ctx.models.providers.ollama.online ? 'on' : 'off'} · Gemini: ${ctx.models.providers.gemini.configured ? 'configured' : 'no key (GEMINI_API_KEY in .env)'} · Claude Pro: ${ctx.models.providers.claude?.available ? 'installed' : 'not connected (see Connections)'} · Copilot: ${ctx.models.providers.copilot?.available ? 'installed' : 'not installed'} · Gemini (agy): ${ctx.models.providers.agy?.available ? 'installed' : 'not installed'}</p>`,
+    foot: '<button class="primary">Save</button>',
     onSubmit: async (f) => {
       ctx.prefs = prefsFromForm(f, ctx.prefs);
       savePrefs(ctx.prefs);

@@ -6,11 +6,11 @@ import { loadModels, modelSelect } from '../app/data.ts';
 import { render } from '../app/render.ts';
 import { openAgent, closeSidebar } from './agent.ts';
 
-// ---------- rastreabilidade: onde está cada funcionário ----------
+// ---------- traceability: where each employee is ----------
 export function whereIs(a) {
   const f = scene.floors?.find((x) => x.deptId === a.departmentId);
   if (!f) return dept(a.departmentId)?.name ?? '—';
-  return `${f.bname} · ${f.level === 0 ? 'Térreo' : `${f.level}º andar`}`;
+  return `${f.bname} · ${f.level === 0 ? 'Ground floor' : `Floor ${f.level}`}`;
 }
 export function currentTask(a) {
   return ctx.state.tasks.filter((t) => t.agentId === a.id && ['em_andamento', 'aguardando', 'pendente'].includes(t.status)).sort((x, y) => y.updatedAt - x.updatedAt)[0];
@@ -18,10 +18,10 @@ export function currentTask(a) {
 export async function switchBrain(agentId, spec) {
   await api(`/agents/${agentId}`, { method: 'PATCH', body: { model: spec } });
   await loadModels();
-  toast(`${agent(agentId)?.name}: agora com ${ctx.models.brains[agentId] ?? 'automático'}`);
+  toast(`${agent(agentId)?.name}: now using ${ctx.models.brains[agentId] ?? 'automatic'}`);
 }
 
-/** Equipe (Ctrl+K): busca rápida por nome, cargo, departamento ou prédio; troca de IA na hora. */
+/** Team (Ctrl+K): quick search by name, role, department or building; switch AI on the spot. */
 export function teamModal() {
   const textLines = () => ctx.state.agents.map((a) => {
     const d = dept(a.departmentId), t = currentTask(a);
@@ -30,16 +30,16 @@ export function teamModal() {
     return `<tr data-search="${escape(search)}">
       <td><button type="button" class="link" data-abrir="${a.id}"><b>${escape(a.name)}</b></button><div class="sub">${RANKS[a.rank] ?? ''} · ${escape(a.role)}</div></td>
       <td><span class="sw" style="background:${d?.color}"></span> ${escape(d?.name ?? '—')}<div class="sub">${escape(whereIs(a))}</div></td>
-      <td><span class="chip">${escape(a.status)}</span><div class="sub">${t ? `${escape(t.title)}` : `${doneItems} concluída(s)`}</div></td>
-      <td>${modelSelect(a.model ?? '', `cerebro:${a.id}`)}<div class="sub">agora: ${escape(ctx.models.brains[a.id] ?? '…')}</div></td>
+      <td><span class="chip">${escape(a.status)}</span><div class="sub">${t ? `${escape(t.title)}` : `${doneItems} done`}</div></td>
+      <td>${modelSelect(a.model ?? '', `cerebro:${a.id}`)}<div class="sub">now: ${escape(ctx.models.brains[a.id] ?? '…')}</div></td>
     </tr>`;
   }).join('');
   modal({
-    title: 'Equipe',
+    title: 'Team',
     wide: true,
-    body: `<input name="q" placeholder="Buscar por nome, cargo, departamento, prédio ou IA… (Ctrl+K abre esta tela)" autocomplete="off">
-      <div class="equipe"><table><thead><tr><th>Funcionário</th><th>Onde</th><th>Agora</th><th>IA</th></tr></thead><tbody>${textLines()}</tbody></table></div>`,
-    foot: '<button type="button" data-new="department">Novo departamento</button><button type="button" data-new="agent" class="primary">Contratar funcionário</button>',
+    body: `<input name="q" placeholder="Search by name, role, department, building or AI… (Ctrl+K opens this screen)" autocomplete="off">
+      <div class="equipe"><table><thead><tr><th>Employee</th><th>Where</th><th>Now</th><th>AI</th></tr></thead><tbody>${textLines()}</tbody></table></div>`,
+    foot: '<button type="button" data-new="department">New department</button><button type="button" data-new="agent" class="primary">Hire employee</button>',
     onOpen: (form, close) => {
       form.querySelectorAll<HTMLElement>('[data-new]').forEach((b) => b.addEventListener('click', () => { close(); if (b.dataset.new === 'department') deptModal(); else agentModal(); }));
       const q = $('input[name=q]', form);
@@ -60,7 +60,7 @@ export function teamModal() {
       form.addEventListener('change', async (e) => {
         const n = (e.target as any).name ?? '';
         if (!n.startsWith('cerebro:')) return;
-        try { await switchBrain(n.slice(8), (e.target as any).value); (e.target as any).closest('td').querySelector('.sub').textContent = `agora: ${ctx.models.brains[n.slice(8)] ?? '…'}`; } catch (err) { toast(err.message, 'erro'); }
+        try { await switchBrain(n.slice(8), (e.target as any).value); (e.target as any).closest('td').querySelector('.sub').textContent = `now: ${ctx.models.brains[n.slice(8)] ?? '…'}`; } catch (err) { toast(err.message, 'erro'); }
       });
     },
   });
@@ -70,40 +70,40 @@ addEventListener('keydown', (e) => {
 });
 
 export const colorPicker = (current) => `<div class="colors">${COLORS.map((c) =>
-  `<label><input type="radio" name="color" value="${c}" aria-label="Cor ${c}" ${c === current ? 'checked' : ''}><span style="background:${c}"></span></label>`).join('')}</div>`;
+  `<label><input type="radio" name="color" value="${c}" aria-label="Color ${c}" ${c === current ? 'checked' : ''}><span style="background:${c}"></span></label>`).join('')}</div>`;
 
-// Grupo = edifício do campus. O Central tem andares fixos: só a Diretoria fica nele.
+// Group = campus building. The Central one has fixed floors: only the Board is in it.
 export function groupOptions(d) {
   const currentOne = d?.grupo ?? '';
   const groupList = (ctx.state.grupos ?? []).filter((g) => g.id !== 'central' || d?.id === 'dep_diretoria');
-  return `<option value="">Sem grupo (edifício de expansão)</option>` + groupList
+  return `<option value="">No group (expansion building)</option>` + groupList
     .map((g) => `<option value="${escape(g.id)}" ${g.id === currentOne ? 'selected' : ''}>${escape(g.nome)}</option>`).join('');
 }
 
 export function deptModal(d?) {
   const color = d?.color ?? COLORS[ctx.state.departments.length % COLORS.length];
   modal({
-    title: d ? `Departamento: ${escape(d.name)}` : 'Novo departamento',
+    title: d ? `Department: ${escape(d.name)}` : 'New department',
     body: `
-      <label class="f">Nome</label><input name="name" value="${escape(d?.name)}" required maxlength="60" placeholder="Ex.: Finanças pessoais">
-      <label class="f">Do que esse departamento cuida?</label>
-      <textarea name="description" placeholder="Os agentes usam isso para entender a missão do departamento">${escape(d?.description)}</textarea>
-      <label class="f">Cor</label>${colorPicker(color)}
-      <label class="f">Edifício (grupo)</label><select name="grupo">${groupOptions(d)}</select>
-      <div class="sub">Cada edifício tem até 3 andares; se o do grupo estiver cheio, abre um edifício novo.</div>
-      ${d ? `<label class="f">Salas</label>
+      <label class="f">Name</label><input name="name" value="${escape(d?.name)}" required maxlength="60" placeholder="E.g.: Personal finance">
+      <label class="f">What does this department take care of?</label>
+      <textarea name="description" placeholder="The agents use this to understand the department's mission">${escape(d?.description)}</textarea>
+      <label class="f">Color</label>${colorPicker(color)}
+      <label class="f">Building (group)</label><select name="grupo">${groupOptions(d)}</select>
+      <div class="sub">Each building has up to 3 floors; if the group's building is full, a new one opens.</div>
+      ${d ? `<label class="f">Rooms</label>
         ${ctx.state.rooms.filter((r) => r.departmentId === d.id).map((r) => `<div class="deptrow"><b>${escape(r.name)}</b>
-          <span class="sub">${ctx.state.agents.filter((a) => a.roomId === r.id).map((a) => escape(a.name)).join(', ') || 'vazia'}</span>
-          <button type="button" data-room="${r.id}">Editar</button></div>`).join('') || '<div class="sub">Nenhuma sala ainda.</div>'}
-        <label class="f">Equipe</label><div class="sub">${ctx.state.agents.filter((a) => a.departmentId === d.id).map((a) => `${RANKS[a.rank]?.split(' ')[0] ?? ''} ${escape(a.name)}`).join(', ') || 'Ninguém ainda'}</div>` : ''}`,
-    foot: `${d ? '<button type="submit" value="delete" class="danger" formnovalidate style="margin-right:auto">Excluir</button><button type="submit" value="room" formnovalidate>＋ Sala</button><button type="submit" value="hire">＋ Contratar aqui</button>' : ''}<button class="primary" value="save">Salvar</button>`,
+          <span class="sub">${ctx.state.agents.filter((a) => a.roomId === r.id).map((a) => escape(a.name)).join(', ') || 'empty'}</span>
+          <button type="button" data-room="${r.id}">Edit</button></div>`).join('') || '<div class="sub">No rooms yet.</div>'}
+        <label class="f">Team</label><div class="sub">${ctx.state.agents.filter((a) => a.departmentId === d.id).map((a) => `${RANKS[a.rank]?.split(' ')[0] ?? ''} ${escape(a.name)}`).join(', ') || 'Nobody yet'}</div>` : ''}`,
+    foot: `${d ? '<button type="submit" value="delete" class="danger" formnovalidate style="margin-right:auto">Delete</button><button type="submit" value="room" formnovalidate>＋ Room</button><button type="submit" value="hire">＋ Hire here</button>' : ''}<button class="primary" value="save">Save</button>`,
     onOpen: (form) => form.addEventListener('click', (e) => {
       const r = (e.target as any).closest('[data-room]')?.dataset.room;
       if (r) roomModal(room(r));
     }),
     onSubmit: async (f, action) => {
       if (action === 'delete') {
-        if (!confirm(`Excluir "${d.name}" e todos os funcionários dele?`)) throw new Error('Cancelado');
+        if (!confirm(`Delete "${d.name}" and all its employees?`)) throw new Error('Canceled');
         return api(`/departments/${d.id}`, { method: 'DELETE' });
       }
       if (action === 'room') return setTimeout(() => roomModal(null, d.id), 50);
@@ -117,16 +117,16 @@ export function deptModal(d?) {
 export function roomModal(r, presetDept?) {
   const dep = r?.departmentId ?? presetDept ?? ctx.state.departments[0]?.id;
   modal({
-    title: r ? `Sala: ${escape(r.name)}` : `Nova sala em ${escape(dept(dep)?.name)}`,
+    title: r ? `Room: ${escape(r.name)}` : `New room in ${escape(dept(dep)?.name)}`,
     body: `
-      <label class="f">Nome</label><input name="name" value="${escape(r?.name)}" required placeholder="Ex.: Cálculo II, Projeto X">
-      <label class="f">Foco da sala</label>
-      <textarea name="description" placeholder="O que essa sala faz? Os agentes usam isso para entender o trabalho.">${escape(r?.description)}</textarea>
-      ${r ? `<label class="f">Quem trabalha aqui</label><div class="sub">${ctx.state.agents.filter((a) => a.roomId === r.id).map((a) => escape(a.name)).join(', ') || 'Ninguém ainda'}</div>` : ''}`,
-    foot: `${r ? '<button type="submit" value="delete" class="danger" formnovalidate style="margin-right:auto">Excluir sala</button>' : ''}<button type="submit" value="hire">＋ Contratar para a sala</button><button class="primary" value="save">Salvar</button>`,
+      <label class="f">Name</label><input name="name" value="${escape(r?.name)}" required placeholder="E.g.: Calculus II, Project X">
+      <label class="f">Room focus</label>
+      <textarea name="description" placeholder="What does this room do? The agents use this to understand the work.">${escape(r?.description)}</textarea>
+      ${r ? `<label class="f">Who works here</label><div class="sub">${ctx.state.agents.filter((a) => a.roomId === r.id).map((a) => escape(a.name)).join(', ') || 'Nobody yet'}</div>` : ''}`,
+    foot: `${r ? '<button type="submit" value="delete" class="danger" formnovalidate style="margin-right:auto">Delete room</button>' : ''}<button type="submit" value="hire">＋ Hire for this room</button><button class="primary" value="save">Save</button>`,
     onSubmit: async (f, action) => {
       if (action === 'delete') {
-        if (!confirm(`Excluir a sala "${r.name}"? Quem trabalha nela volta para a Chefia.`)) throw new Error('Cancelado');
+        if (!confirm(`Delete the room "${r.name}"? Whoever works in it goes back to Management.`)) throw new Error('Canceled');
         return api(`/rooms/${r.id}`, { method: 'DELETE' });
       }
       const body = { name: f.get('name'), description: f.get('description'), departmentId: dep };
@@ -137,7 +137,7 @@ export function roomModal(r, presetDept?) {
 }
 
 export function roomOptions(depId, current) {
-  return `<option value="">Chefia (sem sala)</option>` + ctx.state.rooms.filter((r) => r.departmentId === depId)
+  return `<option value="">Management (no room)</option>` + ctx.state.rooms.filter((r) => r.departmentId === depId)
     .map((r) => `<option value="${r.id}" ${r.id === current ? 'selected' : ''}>${escape(r.name)}</option>`).join('');
 }
 
@@ -145,29 +145,29 @@ export function agentModal(a?, presetDept?, presetRoom?) {
   if (!ctx.state.departments.length) return deptModal();
   const dep = a?.departmentId ?? presetDept ?? ctx.state.departments[0].id;
   modal({
-    title: a ? `Editar ${escape(a.name)}` : 'Contratar funcionário (agente de IA)',
+    title: a ? `Edit ${escape(a.name)}` : 'Hire employee (AI agent)',
     body: `
-      <label class="f">Nome</label><input name="name" value="${escape(a?.name)}" required placeholder="Ex.: Nina">
-      <label class="f">Cargo</label><input name="role" value="${escape(a?.role)}" required placeholder="Ex.: Planejadora financeira">
-      <label class="f">Departamento</label>
+      <label class="f">Name</label><input name="name" value="${escape(a?.name)}" required placeholder="E.g.: Nina">
+      <label class="f">Role</label><input name="role" value="${escape(a?.role)}" required placeholder="E.g.: Financial planner">
+      <label class="f">Department</label>
       <select name="departmentId">${ctx.state.departments.map((d) => `<option value="${d.id}" ${d.id === dep ? 'selected' : ''}>${escape(d.name)}</option>`).join('')}</select>
       <div class="two">
-        <div><label class="f">Nível</label>
+        <div><label class="f">Level</label>
           <select name="rank">${Object.entries(RANKS).map(([k, v]) => `<option value="${k}" ${k === (a?.rank ?? (presetRoom ? 'agente' : 'agente')) ? 'selected' : ''}>${v}</option>`).join('')}</select></div>
-        <div><label class="f">Sala</label><select name="roomId">${roomOptions(dep, a?.roomId ?? presetRoom)}</select></div>
+        <div><label class="f">Room</label><select name="roomId">${roomOptions(dep, a?.roomId ?? presetRoom)}</select></div>
       </div>
-      <label class="f">Personalidade e jeito de trabalhar</label>
-      <textarea name="personality" placeholder="Ex.: Calma, detalhista, sempre propõe 3 opções e recomenda uma.">${escape(a?.personality)}</textarea>
-      <label class="f">Cérebro (qual IA esse funcionário usa)</label>${modelSelect(a?.model ?? '')}
-      <label class="f">Tempo mínimo para pensar nas tarefas (segundos)</label>
+      <label class="f">Personality and way of working</label>
+      <textarea name="personality" placeholder="E.g.: Calm, detail-oriented, always proposes 3 options and recommends one.">${escape(a?.personality)}</textarea>
+      <label class="f">Brain (which AI this employee uses)</label>${modelSelect(a?.model ?? '')}
+      <label class="f">Minimum time to think about tasks (seconds)</label>
       <input type="number" name="pensarMin" min="0" max="600" step="10" value="${Number(a?.pensarMin) || 0}">
-      <div class="sub" style="margin-top:4px;font-size:12px">0 = responde assim que terminar. Com tempo, o funcionário revisa o próprio rascunho (até 2 vezes) e só entrega depois do mínimo. Gasta mais da cota do cérebro dele.</div>
-      <div class="sub" style="margin-top:4px;font-size:12px">Automático: Diretora e chefes usam o Claude Pro, braços direitos usam o Gemini e agentes usam a IA local (com plano B se algum estiver fora).</div>`,
+      <div class="sub" style="margin-top:4px;font-size:12px">0 = answers as soon as it finishes. With time, the employee reviews its own draft (up to 2 times) and only delivers after the minimum. Uses more of its brain's quota.</div>
+      <div class="sub" style="margin-top:4px;font-size:12px">Automatic: the Director and heads use Claude Pro, right hands use Gemini and agents use the local AI (with a plan B if one is down).</div>`,
     onOpen: (form) => form.departmentId.addEventListener('change', () => { form.roomId.innerHTML = roomOptions(form.departmentId.value, null); }),
-    foot: `${a ? '<button type="submit" value="delete" class="danger" formnovalidate style="margin-right:auto">Demitir</button>' : ''}<button class="primary" value="save">${a ? 'Salvar' : 'Contratar'}</button>`,
+    foot: `${a ? '<button type="submit" value="delete" class="danger" formnovalidate style="margin-right:auto">Fire</button>' : ''}<button class="primary" value="save">${a ? 'Save' : 'Hire'}</button>`,
     onSubmit: async (f, action) => {
       if (action === 'delete') {
-        if (!confirm(`Demitir ${a.name}?`)) throw new Error('Cancelado');
+        if (!confirm(`Fire ${a.name}?`)) throw new Error('Canceled');
         await api(`/agents/${a.id}`, { method: 'DELETE' });
         return closeSidebar();
       }
@@ -175,7 +175,7 @@ export function agentModal(a?, presetDept?, presetRoom?) {
       if (a) { await api(`/agents/${a.id}`, { method: 'PATCH', body }); await loadModels(); render(); }
       else {
         const newValue = await api('/agents', { method: 'POST', body });
-        toast(`${newValue.name} foi contratado(a)!`);
+        toast(`${newValue.name} was hired!`);
         setTimeout(() => openAgent(newValue.id), 600);
       }
     },

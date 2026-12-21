@@ -1,6 +1,6 @@
 import { loadPrefs } from '../ui/prefs.ts';
 
-/** Estado público que o servidor manda (GET /api/state e eventos SSE). */
+/** Public state the server sends (GET /api/state and SSE events). */
 export interface AppState {
   departments: any[];
   rooms: any[];
@@ -10,7 +10,7 @@ export interface AppState {
   grupos?: any[];
   reuniao?: any;
 }
-/** Cérebros disponíveis (GET /api/models). */
+/** Available brains (GET /api/models). */
 export interface Models {
   providers: Record<string, any>;
   options: any[];
@@ -18,7 +18,7 @@ export interface Models {
   cerebros?: any[];
 }
 
-/** Estado compartilhado da interface: o que o servidor mandou e o que o usuário escolheu. */
+/** Shared UI state: what the server sent and what the user chose. */
 export const ctx = {
   state: { departments: [], rooms: [], agents: [], tasks: [], settings: {} } as AppState,
   models: { providers: { ollama: {}, gemini: {} }, options: [], brains: {} } as Models,

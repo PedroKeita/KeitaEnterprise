@@ -1,4 +1,4 @@
-// Dono da cena atual: recalcula o layout e as cadeiras pelo diretor, repassa à cena e troca de cena sem perder nada.
+// Owner of the current scene: recomputes the layout and the chairs through the director, hands them to the scene and switches scenes without losing anything.
 import { Layout, layoutSignature, roomDepth } from './layout.ts';
 import { assignSeats } from './director.ts';
 import type { SceneMode, SceneView, SceneEvents, AgentPlan } from './views.ts';
@@ -30,7 +30,7 @@ export class SceneHost {
     return v;
   }
 
-  /** Estado novo do servidor: remonta só se o layout mudou; sempre atualiza o estado dos agentes. */
+  /** New state from the server: rebuilds only if the layout changed; always updates the agents' state. */
   setState(state) {
     this.state = state;
     const sig = layoutSignature(state);
@@ -45,7 +45,7 @@ export class SceneHost {
     this.view.update(state);
   }
 
-  /** Troca de cena: a nova recebe layout, cadeiras, estado, preferências e seleção; só então a antiga sai. */
+  /** Scene switch: the new one gets layout, chairs, state, preferences and selection; only then does the old one leave. */
   switchTo(mode: SceneMode) {
     if (mode === this.mode) return;
     const old = this.view;
@@ -66,7 +66,7 @@ export class SceneHost {
     next.resize();
   }
 
-  // ---------- repasses para a cena atual ----------
+  // ---------- pass-throughs to the current scene ----------
   select(id: string | null) { this.selected = id; this.view.select(id); }
   focus(id: string) { this.view.focus(id); }
   setThinking(id: string, on: boolean) { this.view.setThinking(id, on); }
@@ -84,7 +84,7 @@ export class SceneHost {
   get buildings() { return this.view.buildings ?? []; }
   get currentFloor() { return this.view.currentFloor ?? null; }
   get currentBuilding() { return this.view.currentBuilding ?? null; }
-  /** Primeira pessoa (só no 3D): nas outras cenas fica sempre desligada. */
+  /** First person (3D only): always off in the other scenes. */
   get fp() { return this.view.fp ?? { on: false, controls: { isLocked: false } }; }
   enterFirstPerson(key?: string) { this.view.enterFirstPerson?.(key); }
   exitFirstPerson() { this.view.exitFirstPerson?.(); }

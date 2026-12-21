@@ -7,9 +7,11 @@ import { syncMeeting, meetingBar } from '../screens/meeting.ts';
 import { renderBoard, updateOpenTask } from '../screens/tasks.ts';
 import { renderDecisionCount } from '../screens/decisions.ts';
 import { renderBell } from './notifications.ts';
+import { renderHome } from '../screens/home.ts';
+import { refreshTaskPanel } from '../screens/taskPanel.ts';
 
-// O servidor manda o estado inteiro a cada mudança (às vezes várias por segundo durante uma tarefa):
-// redesenha no máximo uma vez por quadro.
+// The server sends the whole state on every change (sometimes several per second during a task):
+// redraw at most once per frame.
 export let renderScheduled = false;
 export function scheduleRender() {
   if (renderScheduled) return;
@@ -25,6 +27,8 @@ export function render() {
   $('#task-count').textContent = active || '';
   renderDecisionCount();
   renderBell();
+  renderHome();
+  refreshTaskPanel();
   if (ctx.selectedAgent) {
     if (!agent(ctx.selectedAgent)) closeSidebar();
     else renderSidebar(true);

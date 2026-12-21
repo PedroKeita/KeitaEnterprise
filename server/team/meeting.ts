@@ -1,4 +1,4 @@
-// Reunião geral com o CEO: quem responde, fila de falas e ata.
+// All-hands meeting with the CEO: who answers, the speaking queue and the minutes.
 import fs from 'node:fs';
 import path from 'node:path';
 import {
@@ -13,18 +13,18 @@ import type { Tool, Routine } from '../core/types.ts';
 import { rankOf, systemPrompt } from './hierarchy.ts';
 import { chat, sleep } from './agents.ts';
 
-// ---------- reunião geral com o CEO ----------
+// ---------- all-hands meeting with the CEO ----------
 export const CEO = () => `${state.settings.ownerName || 'CEO'} (CEO)`;
 export const meeting = () => (state.reuniao ??= { ativa: false, mensagens: [] });
-export const nameOf = (m) => (m.from === 'ceo' ? CEO() : findAgent(m.from)?.name ?? 'Alguém');
+export const nameOf = (m) => (m.from === 'ceo' ? CEO() : findAgent(m.from)?.name ?? 'Someone');
 
-/** Resumo do que foi dito na última reunião geral: entra no prompt de todos para lembrarem. */
+/** Summary of what was said in the last all-hands meeting: goes into everyone prompt so they remember. */
 export function meetingMinutes() {
   const r = state.reuniao;
   if (!r?.mensagens?.length) return '';
   const textLines = r.mensagens.slice(-16).map((m) => `${nameOf(m)}: ${m.text.slice(0, 300)}`);
-  const when = new Date(r.inicio ?? r.mensagens[0].at).toLocaleString('pt-BR');
-  return `\n${r.ativa ? 'Reunião geral com o CEO acontecendo agora' : `Última reunião geral com o CEO (${when})`}. Leve em conta o que foi combinado:\n${textLines.join('\n')}\n`;
+  const when = new Date(r.inicio ?? r.mensagens[0].at).toLocaleString('en-US');
+  return `\n${r.ativa ? 'All-hands meeting with the CEO happening now' : `Last all-hands meeting with the CEO (${when})`}. Take into account what was agreed:\n${textLines.join('\n')}\n`;
 }
 
 export function beginMeeting() {
@@ -43,7 +43,7 @@ export function closeMeeting() {
 
 export const stripAccents = (t) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 
-/** Quem responde: quem foi chamado pelo nome; senão diretoria e chefes (ou todos / ninguém). */
+/** Who answers: whoever was called by name; otherwise the director and chiefs (or everyone / nobody). */
 export function whoAnswers(textValue, taskMode) {
   const t = stripAccents(textValue);
   const sequence = { diretora: 0, chefe: 1, braco: 2, agente: 3 };
@@ -57,10 +57,10 @@ export function whoAnswers(textValue, taskMode) {
 
 export let meetingQueue = Promise.resolve();
 
-/** O CEO fala na reunião; os escolhidos respondem um de cada vez (cada um ouve o que os outros disseram). */
+/** The CEO speaks in the meeting; the chosen ones answer one at a time (each hears what the others said). */
 export function speakInMeeting(textArg, { falado: spoken = false, modo: modeName = 'lideres' } = {}) {
   const r = meeting();
-  if (!r.ativa) throw new Error('Nenhuma reunião acontecendo. Clique em 📣 Reunião geral.');
+  if (!r.ativa) throw new Error('No meeting in progress. Click 📣 All-hands meeting.');
   const msg = { from: 'ceo', text: textArg, at: Date.now(), falado: spoken };
   r.mensagens.push(msg);
   changed();
@@ -74,7 +74,7 @@ export function speakInMeeting(textArg, { falado: spoken = false, modo: modeName
       try {
         text = await meetingAnswer(agent);
       } catch (e) {
-        text = `(não consegui responder: ${e.message})`;
+        text = `(I could not answer: ${e.message})`;
       }
       text = String(text || '').trim();
       if (!text) continue;
@@ -91,23 +91,23 @@ export function speakInMeeting(textArg, { falado: spoken = false, modo: modeName
 export async function meetingAnswer(agent) {
   if ((await resolveModel(agent)).mock) {
     await sleep(600);
-    return `Entendido! Aqui é ${agent.name}, ${agent.role}. (Estou sem cérebro de IA conectado.)`;
+    return `Got it! ${agent.name} here, ${agent.role}. (I have no AI brain connected.)`;
   }
   const r = meeting();
   const conversation = r.mensagens.slice(-20).map((m) => `${nameOf(m)}: ${m.text}`).join('\n');
   const present = state.agents.map((a) => `${a.name} (${a.role})`).join(', ');
-  const request = `Você está numa REUNIÃO GERAL presencial, em pé na sala de reunião, com o CEO ${CEO()} e todos os funcionários: ${present}.
+  const request = `You are in an in-person ALL-HANDS MEETING, standing in the meeting room, with the CEO ${CEO()} and all the employees: ${present}.
 
-Conversa até agora:
+Conversation so far:
 ${conversation}
 
-Agora é a sua vez de falar, como ${agent.name}. Responda ao que o CEO disse do ponto de vista da sua função, sem repetir o que os colegas já falaram. Fale curto (1 a 3 frases), natural, como numa conversa em voz alta: sem listas, sem markdown, sem emojis, sem começar com o seu nome.`;
+Now it is your turn to speak, as ${agent.name}. Respond to what the CEO said from the point of view of your role, without repeating what your colleagues already said. Keep it short (1 to 3 sentences), natural, like a conversation out loud: no lists, no markdown, no emojis, do not start with your name.`;
   return llmLoop({
     agent,
     system: systemPrompt(agent, 'chat'),
     effort: 'low',
     messages: [{ role: 'user', content: request }],
     tools: [],
-    onTool: async () => 'Na reunião não dá para usar ferramentas.',
+    onTool: async () => 'Tools cannot be used in the meeting.',
   });
 }

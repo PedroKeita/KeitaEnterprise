@@ -5,7 +5,7 @@ import { scene } from '../app/scene.ts';
 import { sendMessage } from './agent.ts';
 import { speakInMeeting } from './meeting.ts';
 
-// ---------- microfone ----------
+// ---------- microphone ----------
 export const mic = { on: false, busy: false, rec: null };
 export function micUI(status = '') {
   document.querySelectorAll<HTMLElement>('[data-act="mic"]').forEach((b) => { b.setAttribute('aria-pressed', String(mic.on)); b.classList.toggle('rec', mic.on); b.classList.toggle('busy', mic.busy); });
@@ -20,10 +20,10 @@ export async function startMic() {
     await mic.rec.start({ onSilence: () => stopMic() });
   } catch (err) {
     mic.rec = null;
-    return toast(`Não consegui usar o microfone: ${err.message}`, 'erro');
+    return toast(`Could not use the microphone: ${err.message}`, 'erro');
   }
   mic.on = true;
-  micUI('Ouvindo… fale e faça uma pausa para enviar');
+  micUI('Listening… speak and pause to send');
 }
 export async function stopMic(discard = false) {
   if (!mic.on) return;
@@ -33,14 +33,14 @@ export async function stopMic(discard = false) {
   mic.rec = null;
   if (discard || !audio || !id) return micUI('');
   mic.busy = true;
-  micUI('Transcrevendo…');
+  micUI('Transcribing…');
   try {
     const r = await fetch('/api/transcrever', { method: 'POST', headers: { 'Content-Type': 'audio/wav', 'X-Keita': '1' }, body: audio });
     const j = await r.json();
     if (!r.ok) throw new Error(j.error || r.statusText);
     const textValue = (j.texto || '').trim();
     mic.busy = false;
-    micUI(textValue ? '' : 'Não entendi nada, tente de novo.');
+    micUI(textValue ? '' : 'I didn\'t catch anything, try again.');
     if (textValue && id === 'reuniao' && ctx.meetingOpen) speakInMeeting(textValue, true);
     else if (textValue && ctx.selectedAgent === id) sendMessage(id, textValue, true);
   } catch (err) {

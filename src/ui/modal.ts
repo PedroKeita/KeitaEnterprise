@@ -1,4 +1,4 @@
-// Janela modal genérica (formulário com foco preso, Esc fecha).
+// Generic modal window (form with trapped focus, Esc closes).
 import { $, toast } from './util.ts';
 
 export interface ModalOptions {
@@ -20,7 +20,7 @@ export function modal({ title, body, foot = '', wide = false, onSubmit, onOpen }
   </form></div>`;
   const back = $('.modal-back', root), form = $('form', root);
   const close = () => { root.innerHTML = ''; if (before?.isConnected) (before as HTMLElement).focus?.(); };
-  // Tab fica dentro do modal
+  // Tab stays inside the modal
   form.addEventListener('keydown', (e) => {
     if (e.key !== 'Tab') return;
     const focusables = [...form.querySelectorAll('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])')].filter((el) => !el.disabled && el.offsetParent);
@@ -32,13 +32,13 @@ export function modal({ title, body, foot = '', wide = false, onSubmit, onOpen }
   $('[data-close]', root).addEventListener('click', close);
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
-    // trava os botões enquanto envia (evita tarefa ou contratação em dobro)
+    // lock the buttons while submitting (avoids duplicate tasks or hires)
     const buttons = [...form.querySelectorAll('button[type=submit], .modal-foot button:not([type=button])')];
     const who = e.submitter, textValue = who?.textContent;
     buttons.forEach((b) => (b.disabled = true));
     if (who) who.textContent = 'Enviando…';
     try { await onSubmit?.(new FormData(form), who?.value); close(); } catch (err) {
-      if (err.message !== 'Exclusão cancelada') toast(err.message, 'erro');
+      if (err.message !== 'Deletion canceled') toast(err.message, 'erro');
       buttons.forEach((b) => (b.disabled = false));
       if (who) who.textContent = textValue;
     }

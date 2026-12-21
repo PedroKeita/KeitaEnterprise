@@ -1,4 +1,4 @@
-// Editor do seu personagem no 2D: nome, pele, cabelo e roupa, com prévia animada girando nas 4 direções.
+// Editor for your 2D character: name, skin, hair and clothes, with an animated preview turning in 4 directions.
 import { modal } from './modal.ts';
 import { escape } from './util.ts';
 import { cleanAvatar, type Avatar, type Prefs } from './prefs.ts';
@@ -14,22 +14,22 @@ export function avatarModal(prefs: Prefs, onSave: (a: Avatar) => void) {
   const a = prefs.avatar;
   let timer = 0;
   modal({
-    title: 'Meu personagem',
+    title: 'My character',
     wide: true,
     body: `<div class="avatar-grid">
-      <canvas class="avatar-prev" width="32" height="32" role="img" aria-label="Prévia do seu personagem"></canvas>
+      <canvas class="avatar-prev" width="32" height="32" role="img" aria-label="Preview of your character"></canvas>
       <div>
-        <label class="f" for="av-name">Nome que aparece em cima dele</label>
-        <input id="av-name" name="name" maxlength="24" value="${escape(a.name)}" placeholder="Você">
-        ${swatches('skin', 'Pele', SKINS, a.skin)}
-        <label class="f" for="av-hair">Cabelo</label>
+        <label class="f" for="av-name">Name shown above it</label>
+        <input id="av-name" name="name" maxlength="24" value="${escape(a.name)}" placeholder="You">
+        ${swatches('skin', 'Skin', SKINS, a.skin)}
+        <label class="f" for="av-hair">Hair</label>
         <select id="av-hair" name="hair">${HAIR_STYLES.map((h) => `<option value="${h}" ${h === a.hair ? 'selected' : ''}>${HAIR_LABEL[h]}</option>`).join('')}</select>
-        ${swatches('hairColor', 'Cor do cabelo', HAIR_COLORS, a.hairColor)}
-        <label class="f" for="av-shirt">Camisa</label> <input id="av-shirt" type="color" name="shirt" value="${a.shirt}">
-        <label class="f" for="av-pants">Calça</label> <input id="av-pants" type="color" name="pants" value="${a.pants}">
+        ${swatches('hairColor', 'Hair color', HAIR_COLORS, a.hairColor)}
+        <label class="f" for="av-shirt">Shirt</label> <input id="av-shirt" type="color" name="shirt" value="${a.shirt}">
+        <label class="f" for="av-pants">Pants</label> <input id="av-pants" type="color" name="pants" value="${a.pants}">
       </div></div>
-      <p class="sub">No 2D, use <b>Jogar</b> na barra de baixo para andar com ele (WASD ou setas). O tamanho 16×16 ou 32×32 fica em Configurações.</p>`,
-    foot: '<button type="button" data-close-av>Cancelar</button><button class="primary">Salvar</button>',
+      <p class="sub">In 2D, use <b>Play</b> on the bottom bar to walk around with it (WASD or arrows). The 16×16 or 32×32 size is in Settings.</p>`,
+    foot: '<button type="button" data-close-av>Cancel</button><button class="primary">Save</button>',
     onOpen: (form, close) => {
       const cv = form.querySelector<HTMLCanvasElement>('.avatar-prev');
       const g = cv.getContext('2d');

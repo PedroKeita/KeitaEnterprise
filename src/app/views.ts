@@ -1,10 +1,10 @@
-// Contrato de toda cena (3D, 2D, Painel): o que o app pede e o que a cena avisa.
+// Contract for every scene (3D, 2D, Panel): what the app asks for and what the scene reports.
 import type { Layout } from './layout.ts';
 import type { Seat } from './director.ts';
 
 export type SceneMode = '3d' | '2d' | 'painel';
 
-/** O que a cena precisa saber de cada agente: os dados dele e a cadeira que o diretor escolheu. */
+/** What the scene needs to know about each agent: its data and the chair the director picked. */
 export interface AgentPlan { agent: any; seat: Seat }
 
 export interface SceneEvents {
@@ -18,11 +18,11 @@ export interface SceneEvents {
 }
 
 export interface SceneView extends SceneEvents {
-  /** Monta o cenário (sempre seguido de direct). */
+  /** Builds the set (always followed by direct). */
   load(layout: Layout, state: any): void;
-  /** Cadeiras e agentes vindos do diretor. */
+  /** Chairs and agents from the director. */
   direct(plans: AgentPlan[]): void;
-  /** Estado de cada agente (trabalhando, pensando...). */
+  /** Each agent's state (working, thinking...). */
   update(state: any): void;
   dispose(): void;
   resize(): void;
@@ -43,7 +43,7 @@ export interface SceneView extends SceneEvents {
   readonly buildings?: any[];
   readonly currentFloor?: any;
   readonly currentBuilding?: any;
-  // só no 3D
+  // 3D only
   fp?: { on: boolean; controls?: { isLocked: boolean } };
   enterFirstPerson?(key?: string): void;
   exitFirstPerson?(): void;

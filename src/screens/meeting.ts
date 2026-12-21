@@ -5,12 +5,12 @@ import { scene } from '../app/scene.ts';
 import { closeSidebar } from './agent.ts';
 import { startMic, stopMic, mic } from './mic.ts';
 
-// ---------- reunião geral ----------
+// ---------- all-hands meeting ----------
 export let meetingInProgress = false, thinkingId = null, voiceQueue = Promise.resolve();
 export const RANK_ORDER = { diretora: 0, chefe: 1, braco: 2, agente: 3 };
 export const meetingMode = () => { try { return localStorage.getItem('reuniaoModo') || 'lideres'; } catch { return 'lideres'; } };
 
-/** O 3D acompanha o estado do servidor: reunião ativa = todo mundo na sala. */
+/** The 3D follows the server state: active meeting = everyone in the room. */
 export function syncMeeting() {
   const isActive = !!ctx.state.reuniao?.ativa;
   if (isActive && !meetingInProgress) {
@@ -29,8 +29,8 @@ export function syncMeeting() {
 
 export async function openMeeting() {
   if (!ctx.state.reuniao?.ativa) {
-    try { await api('/reuniao/iniciar', { method: 'POST' }); } catch (err) { return toast(`Não consegui começar a reunião: ${err.message}`, 'erro'); }
-    toast('Todo mundo foi chamado para a sala de reunião');
+    try { await api('/reuniao/iniciar', { method: 'POST' }); } catch (err) { return toast(`Could not start the meeting: ${err.message}`, 'erro'); }
+    toast('Everyone was called to the meeting room');
   }
   closeSidebar();
   $('#board').classList.add('hidden');
@@ -83,9 +83,9 @@ export function renderMeeting(soft = false) {
   const msgs = r.mensagens.map((m) => {
     if (m.from === 'ceo') return `<div class="msg user">${m.falado ? '' : ''}${escape(m.text)}</div>`;
     const a = agent(m.from), d = a && dept(a.departmentId);
-    return `<div class="msg assistant"><div class="quem" style="color:${d?.color ?? '#475569'}">${escape(a?.name ?? 'Alguém')} <span>${escape(a?.role ?? '')}</span></div>${escape(m.text)}</div>`;
-  }).join('') + (thinkingId ? `<div class="msg assistant typing">${escape(agent(thinkingId)?.name ?? '')} está pensando…</div>` : '');
-  const empty = `<div class="sub" style="padding:6px 2px">Você é o CEO, ${escape(owner)}. Fale com a empresa toda: dê avisos, peça opiniões ou chame alguém pelo nome. Quem responde depende da opção lá embaixo.</div>`;
+    return `<div class="msg assistant"><div class="quem" style="color:${d?.color ?? '#475569'}">${escape(a?.name ?? 'Someone')} <span>${escape(a?.role ?? '')}</span></div>${escape(m.text)}</div>`;
+  }).join('') + (thinkingId ? `<div class="msg assistant typing">${escape(agent(thinkingId)?.name ?? '')} is thinking…</div>` : '');
+  const empty = `<div class="sub" style="padding:6px 2px">You are the CEO, ${escape(owner)}. Talk to the whole company: make announcements, ask for opinions or call someone by name. Who answers depends on the option below.</div>`;
   if (soft && el.dataset.built) {
     const box = $('.msgs', el);
     const endAt = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
@@ -98,31 +98,31 @@ export function renderMeeting(soft = false) {
   const taskMode = meetingMode();
   el.innerHTML = `
     <div class="panel-head">
-      <div class="row"><h2>Reunião geral</h2><button class="ghost" data-mt="fechar" title="Esconder o painel (a reunião continua)">✕</button></div>
-      <div class="sub"><span class="presentes">${ctx.state.agents.length} presentes</span> · você fala como CEO</div>
+      <div class="row"><h2>All-hands meeting</h2><button class="ghost" data-mt="fechar" title="Hide the panel (the meeting goes on)">✕</button></div>
+      <div class="sub"><span class="presentes">${ctx.state.agents.length} present</span> · you speak as CEO</div>
       <div class="row" style="margin-top:8px;gap:6px">
-        <button data-mt="ver">Ver a sala</button>
-        <button data-mt="palco">Subir no palco (1ª pessoa)</button>
+        <button data-mt="ver">See the room</button>
+        <button data-mt="palco">Go on stage (first person)</button>
       </div>
     </div>
     <div class="panel-body"><div class="msgs">${msgs || empty}</div></div>
     <div class="panel-foot">
       <form class="chat-form">
-        <textarea placeholder="Fale com a empresa… (Enter envia · Ctrl+M microfone)"></textarea>
-        <button type="button" class="mic${mic.on ? ' rec' : ''}" data-act="mic" title="Falar pelo microfone (Ctrl+M)" aria-label="Microfone (Ctrl+M)" aria-pressed="${mic.on}">Mic</button>
-        <button class="primary">Falar</button>
+        <textarea placeholder="Talk to the company… (Enter sends · Ctrl+M microphone)"></textarea>
+        <button type="button" class="mic${mic.on ? ' rec' : ''}" data-act="mic" title="Speak through the microphone (Ctrl+M)" aria-label="Microphone (Ctrl+M)" aria-pressed="${mic.on}">Mic</button>
+        <button class="primary">Speak</button>
       </form>
       <div class="chat-tools">
-        <select data-mt="modo" title="Quem responde">
-          <option value="lideres"${taskMode === 'lideres' ? ' selected' : ''}>Respondem: diretoria e chefes</option>
-          <option value="todos"${taskMode === 'todos' ? ' selected' : ''}>Respondem: todos</option>
-          <option value="ninguem"${taskMode === 'ninguem' ? ' selected' : ''}>Só comunicar (ninguém responde)</option>
+        <select data-mt="modo" title="Who answers">
+          <option value="lideres"${taskMode === 'lideres' ? ' selected' : ''}>Answering: board and heads</option>
+          <option value="todos"${taskMode === 'todos' ? ' selected' : ''}>Answering: everyone</option>
+          <option value="ninguem"${taskMode === 'ninguem' ? ' selected' : ''}>Announce only (nobody answers)</option>
         </select>
-        <button type="button" class="ghost sub" data-act="voz" aria-label="Ler respostas em voz alta" aria-pressed="${voiceState.ligada}">${voiceState.ligada ? 'Voz on' : 'Voz off'}</button>
+        <button type="button" class="ghost sub" data-act="voz" aria-label="Read answers aloud" aria-pressed="${voiceState.ligada}">${voiceState.ligada ? 'Voice on' : 'Voice off'}</button>
         <span class="mic-status sub"></span>
-        <button type="button" class="danger" data-mt="encerrar">Encerrar</button>
+        <button type="button" class="danger" data-mt="encerrar">End</button>
       </div>
-      <div class="sub" style="font-size:11px;margin-top:4px">Dica: diga o nome de alguém (ex.: "Marina, o que acha?") para só essa pessoa responder.</div>
+      <div class="sub" style="font-size:11px;margin-top:4px">Tip: say someone's name (e.g. "Marina, what do you think?") so only that person answers.</div>
     </div>`;
   const box = $('.msgs', el);
   box.scrollTop = box.scrollHeight;
@@ -145,19 +145,19 @@ $('#meeting').addEventListener('click', async (e) => {
   const mt = (e.target as any).closest('[data-mt]')?.dataset.mt;
   const act = (e.target as any).closest('[data-act]')?.dataset.act;
   if (act === 'mic') return mic.on ? stopMic() : startMic();
-  if (act === 'voz') { voiceState.ligada = !voiceState.ligada; (e.target as any).closest('[data-act]').textContent = voiceState.ligada ? 'Voz on' : 'Voz off'; return; }
+  if (act === 'voz') { voiceState.ligada = !voiceState.ligada; (e.target as any).closest('[data-act]').textContent = voiceState.ligada ? 'Voice on' : 'Voice off'; return; }
   if (mt === 'fechar') closeMeetingPanel();
   if (mt === 'ver') scene.goToMeeting(false);
   if (mt === 'palco') scene.goToMeeting(true);
   if (mt === 'encerrar') {
-    if (!confirm('Encerrar a reunião? Todo mundo volta para a sua mesa (o que foi dito fica guardado como ata).')) return;
-    try { await api('/reuniao/encerrar', { method: 'POST' }); } catch (err) { return toast(`Não consegui encerrar: ${err.message}`, 'erro'); }
+    if (!confirm('End the meeting? Everyone goes back to their desk (what was said is kept as minutes).')) return;
+    try { await api('/reuniao/encerrar', { method: 'POST' }); } catch (err) { return toast(`Could not end it: ${err.message}`, 'erro'); }
     closeMeetingPanel();
-    toast('Reunião encerrada. Todos voltando ao trabalho.');
+    toast('Meeting ended. Everyone is going back to work.');
   }
 });
 
-// reunião rodando com o painel fechado: barra para voltar ou encerrar
+// meeting running with the panel closed: a bar to go back or end it
 export function meetingBar() {
   const shouldShow = !!ctx.state?.reuniao?.ativa && !ctx.meetingOpen;
   let el = $('#reuniao-barra');
@@ -165,12 +165,12 @@ export function meetingBar() {
   if (!el) {
     el = document.createElement('div');
     el.id = 'reuniao-barra';
-    el.innerHTML = 'Reunião em andamento <button type="button" data-rb="voltar">Voltar</button> <button type="button" data-rb="encerrar" class="danger">Encerrar</button>';
+    el.innerHTML = 'Meeting in progress <button type="button" data-rb="voltar">Back</button> <button type="button" data-rb="encerrar" class="danger">End</button>';
     el.addEventListener('click', async (e) => {
       const b = (e.target as any).closest('[data-rb]')?.dataset.rb;
       if (b === 'voltar') openMeeting();
-      if (b === 'encerrar' && confirm('Encerrar a reunião? Todo mundo volta para a sua mesa.')) {
-        try { await api('/reuniao/encerrar', { method: 'POST' }); toast('Reunião encerrada.'); } catch (err) { toast(err.message, 'erro'); }
+      if (b === 'encerrar' && confirm('End the meeting? Everyone goes back to their desk.')) {
+        try { await api('/reuniao/encerrar', { method: 'POST' }); toast('Meeting ended.'); } catch (err) { toast(err.message, 'erro'); }
       }
     });
     document.body.append(el);

@@ -1,57 +1,57 @@
-// Assistente de primeiro uso: nome → conectar uma IA → modelo de equipe → primeira tarefa sugerida.
+// First-run wizard: name → connect an AI → team template → suggested first task.
 import { $, api, toast } from './util.ts';
 import { modal } from './modal.ts';
 import { escape } from '../scene/office.ts';
 
 const TEMPLATES = [
-  ['estudos', 'Estudos', 'Faculdade, idiomas, programação, notas e pesquisa.'],
-  ['software', 'Time de software', 'Projetos, UX, QA, arquitetura, documentação e pesquisa.'],
-  ['conteudo', 'Conteúdo', 'Projetos, documentação e pesquisa: para escrever, planejar e estudar temas.'],
-  ['completa', 'Completa', 'Todos os departamentos de uma vez.'],
+  ['estudos', 'Studies', 'College, languages, programming, notes and research.'],
+  ['software', 'Software team', 'Projects, UX, QA, architecture, documentation and research.'],
+  ['conteudo', 'Content', 'Projects, documentation and research: for writing, planning and studying topics.'],
+  ['completa', 'Complete', 'Every department at once.'],
 ];
 
 export function onboardingModal(settings, openConnections: () => void, onDone: () => void, startStep = 1) {
   const steps = 3;
   modal({
-    title: 'Boas-vindas! Vamos montar sua empresa',
+    title: 'Welcome! Let\'s set up your company',
     wide: true,
     body: `
-      <p class="sub" id="ob-step" aria-live="polite">Passo 1 de ${steps}</p>
+      <p class="sub" id="ob-step" aria-live="polite">Step 1 of ${steps}</p>
       <section data-step="1">
-        <label class="f" for="ob-company">Nome da empresa</label>
+        <label class="f" for="ob-company">Company name</label>
         <input id="ob-company" name="companyName" maxlength="40" required value="${escape(settings.companyName ?? '')}">
-        <label class="f" for="ob-color">Cor da empresa (botões e destaques)</label>
+        <label class="f" for="ob-color">Company color (buttons and highlights)</label>
         <input id="ob-color" type="color" name="companyColor" value="${escape(settings.companyColor || '#133531')}">
-        <label class="f" for="ob-owner">Como os agentes devem te chamar?</label>
-        <input id="ob-owner" name="ownerName" maxlength="40" value="${escape(settings.ownerName === 'Chefe' ? '' : settings.ownerName ?? '')}" placeholder="Seu nome">
+        <label class="f" for="ob-owner">What should the agents call you?</label>
+        <input id="ob-owner" name="ownerName" maxlength="40" value="${escape(['Chefe', 'Boss'].includes(settings.ownerName) ? '' : settings.ownerName ?? '')}" placeholder="Your name">
       </section>
       <section data-step="2" hidden>
-        <p>Os agentes precisam de uma IA para pensar. Sem pagar nada, você pode usar:</p>
-        <ul><li><b>Gemini (Google)</b>: crie uma chave grátis e cole na tela de Conexões.</li>
-        <li><b>Ollama</b>: IA que roda no seu PC, sem internet (precisa de um PC mais forte).</li>
-        <li>Ou use uma assinatura que você já tem (Claude, Copilot).</li></ul>
-        <button type="button" data-conn>Abrir Conexões</button>
-        <p class="sub">Dá para fazer isso depois pelo menu Conexões.</p>
+        <p>The agents need an AI to think. Without paying anything, you can use:</p>
+        <ul><li><b>Gemini (Google)</b>: create a free key and paste it in the Connections screen.</li>
+        <li><b>Ollama</b>: an AI that runs on your PC, offline (needs a stronger PC).</li>
+        <li>Or use a subscription you already have (Claude, Copilot).</li></ul>
+        <button type="button" data-conn>Open Connections</button>
+        <p class="sub">You can do this later from the Connections menu.</p>
       </section>
       <section data-step="3" hidden>
-        <fieldset class="ob-templates"><legend class="f">Que tipo de equipe você quer começar?</legend>
+        <fieldset class="ob-templates"><legend class="f">What kind of team do you want to start with?</legend>
         ${TEMPLATES.map(([id, name, desc], i) => `<label class="ob-card"><input type="radio" name="template" value="${id}" ${i === 3 ? 'checked' : ''}>
           <b>${name}</b><span class="sub">${desc}</span></label>`).join('')}</fieldset>
-        <p class="sub">Depois de concluir, experimente pedir uma primeira tarefa, por exemplo: <i>"Monte um plano de estudos para esta semana"</i>.</p>
+        <p class="sub">When you finish, try asking for a first task, for example: <i>"Make a study plan for this week"</i>.</p>
       </section>`,
-    foot: `<button type="button" class="ghost" data-skip>Pular</button><span style="flex:1"></span>
-      <button type="button" data-back hidden>Voltar</button><button type="button" class="primary" data-next>Continuar</button>
-      <button class="primary" data-finish hidden>Concluir</button>`,
+    foot: `<button type="button" class="ghost" data-skip>Skip</button><span style="flex:1"></span>
+      <button type="button" data-back hidden>Back</button><button type="button" class="primary" data-next>Continue</button>
+      <button class="primary" data-finish hidden>Finish</button>`,
     onSubmit: async (f) => {
       await api('/onboarding', { method: 'POST', body: Object.fromEntries(f) });
-      toast('Empresa pronta! Clique em um funcionário para conversar ou crie uma tarefa.');
+      toast('Company ready! Click an employee to chat or create a task.');
       onDone();
     },
     onOpen: (form, close) => {
       let step = startStep;
       const show = () => {
         form.querySelectorAll<HTMLElement>('[data-step]').forEach((s) => (s.hidden = Number(s.dataset.step) !== step));
-        $('#ob-step', form).textContent = `Passo ${step} de ${steps}`;
+        $('#ob-step', form).textContent = `Step ${step} of ${steps}`;
         $('[data-back]', form).hidden = step === 1;
         $('[data-next]', form).hidden = step === steps;
         $('[data-finish]', form).hidden = step !== steps;
@@ -66,7 +66,7 @@ export function onboardingModal(settings, openConnections: () => void, onDone: (
         } else if (t.matches('[data-back]')) { step--; show(); }
         else if (t.matches('[data-conn]')) openConnections();
         else if (t.matches('[data-skip]')) {
-          if (!confirm('Pular a configuração inicial? Você pode ajustar tudo depois nas configurações.')) return;
+          if (!confirm('Skip the initial setup? You can adjust everything later in Settings.')) return;
           try { await api('/onboarding', { method: 'POST', body: { skip: true } }); close(); onDone(); } catch (err) { toast(err.message, 'erro'); }
         }
       });

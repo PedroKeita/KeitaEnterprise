@@ -3,7 +3,7 @@ import './screens/tasks.ts';
 import './screens/team.ts';
 import './screens/mic.ts';
 import './screens/deliverables.ts';
-// Interface: liga o escritório ao servidor dos agentes. Cada tela fica em src/screens; a moldura (topo, menu, barras) em src/app/shell.ts.
+// UI: connects the office to the agents' server. Each screen lives in src/screens; the frame (top, menu, bars) in src/app/shell.ts.
 import { $, api, toast } from './ui/util.ts';
 import { ctx } from './app/ctx.ts';
 import { scene } from './app/scene.ts';
@@ -14,8 +14,9 @@ import { renderSidebar } from './screens/agent.ts';
 import { meetingEvent } from './screens/meeting.ts';
 import { startOnboarding } from './screens/settings.ts';
 import { notifyDecision } from './app/notifications.ts';
+import { runAction } from './app/shell.ts';
 
-// ---------- eventos ao vivo ----------
+// ---------- live events ----------
 export function connect() {
   const es = new EventSource('/api/events');
   es.onmessage = (m) => {
@@ -36,6 +37,8 @@ export async function init() {
   await loadModels();
   render();
   connect();
+  // the app opens on Home ("since you left"); the office sits beside it
+  if (ctx.state.settings?.onboarded) runAction('home');
   updateMeters();
   if (!ctx.state.settings.onboarded) startOnboarding();
   setInterval(() => loadModels().then(() => ctx.selectedAgent && renderSidebar(true)), 30000);
@@ -43,4 +46,4 @@ export async function init() {
 }
 
 
-init().catch((e) => offline(true, `Não consegui falar com o servidor (${e.message}).`, true));
+init().catch((e) => offline(true, `Could not reach the server (${e.message}).`, true));

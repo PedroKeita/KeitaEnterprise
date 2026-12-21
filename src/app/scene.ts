@@ -15,11 +15,11 @@ export const scene = new SceneHost((mode) => createScene(mode, $('#scene')), {
   onSelectRoom: (id) => roomModal(room(id)),
   onLayout: (floors) => renderFloors(floors),
   onSelectMeeting: () => openMeeting(),
-  onQuality: (tier, fps) => toast(tier === 1 ? `3D estava lento (${fps} FPS): reduzi a nitidez` : `3D ainda lento (${fps} FPS): desliguei as sombras`),
+  onQuality: (tier, fps) => toast(tier === 1 ? `3D was slow (${fps} FPS): lowered the sharpness` : `3D still slow (${fps} FPS): turned off shadows`),
   onFloorChange: (current, fp, locked, building) => floorChanged(current, fp, locked, building),
 }, ctx.prefs.sceneMode);
 (window as any).__scene = scene;
-/** Mostra o modo atual nos botões do topo e esconde o que só serve ao 3D (andares, dica, mira). */
+/** Shows the current mode on the top buttons and hides what only matters in 3D (floors, hint, crosshair). */
 export function showMode() {
   const mode = webglFailed && scene.mode === '3d' ? 'painel' : scene.mode;
   document.querySelectorAll<HTMLElement>('[data-view]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.view === mode)));
@@ -39,28 +39,28 @@ document.querySelector('.view-modes').addEventListener('click', (e) => {
   if (b && !b.disabled) setMode(b.dataset.view);
 });
 showMode();
-if (webglFailed) setTimeout(() => toast('Este computador não abriu o 3D. Mostrando o Painel.', 'erro'), 500);
-Object.defineProperty(window, '__office', { get: () => scene.view }); // auditRoutes() no console
+if (webglFailed) setTimeout(() => toast('This computer could not open the 3D view. Showing the Panel.', 'erro'), 500);
+Object.defineProperty(window, '__office', { get: () => scene.view }); // auditRoutes() in the console
 export const usePrefs = () => { applyPrefs(ctx.prefs); scene.setLowPower(ctx.prefs.lowPower); scene.setReduceMotion(ctx.prefs.reduceMotion); (scene.view as any).setLook?.(ctx.prefs); };
 usePrefs();
-export let buildingPanel; // prédio aberto no painel (para redesenhar só quando muda)
+export let buildingPanel; // building open in the panel (to redraw only when it changes)
 export function floorChanged(current, fp, locked, building = null) {
   if (building !== buildingPanel) return renderFloors(scene.floors ?? []);
   document.querySelectorAll<HTMLElement>('#floors [data-floor]').forEach((b) => b.classList.toggle('on', b.dataset.floor === String(current)));
   document.querySelectorAll<HTMLElement>('#floors [data-building]').forEach((b) => b.classList.toggle('on', !current && b.dataset.building === building));
   $('#floors [data-campus]')?.classList.toggle('on', !current && !building && !fp);
   $('#floors [data-fp]').classList.toggle('on', fp);
-  $('#floors [data-fp]').textContent = fp ? 'Sair da 1ª pessoa' : '1ª pessoa';
+  $('#floors [data-fp]').textContent = fp ? 'Leave first person' : 'First person';
   document.body.classList.toggle('fp', fp);
   document.body.classList.toggle('fp-locked', !!locked);
   $('.hint').textContent = fp
-    ? (locked ? 'WASD anda · Shift corre · E sobe / Q desce de andar · P volta ao pátio · mire e clique num funcionário · Esc solta o mouse'
-      : 'Clique na cena para andar em 1ª pessoa')
-    : scene.mode === '2d' ? 'Clique num funcionário para conversar · escolha o prédio e o andar embaixo'
-    : 'Arraste para girar · botão direito move · roda dá zoom · escolha um prédio e um andar para ver por dentro';
+    ? (locked ? 'WASD walks · Shift runs · E up / Q down a floor · P back to the courtyard · aim and click an employee · Esc releases the mouse'
+      : 'Click the scene to walk in first person')
+    : scene.mode === '2d' ? 'Click an employee to chat · pick the building and floor below'
+    : 'Drag to rotate · right button pans · wheel zooms · pick a building and a floor to look inside';
 }
 
-// painel do campus: prédios e, no prédio aberto, um botão por andar
+// campus panel: buildings and, in the open building, one button per floor
 export function renderFloors(floors) {
   const el = $('#floors');
   const cur = scene.currentBuilding ?? null;
@@ -71,8 +71,8 @@ export function renderFloors(floors) {
     ${towers.map((b) => `<button data-building="${escape(b.id)}" class="bld">${escape(b.name)}</button>
       ${b.id === cur ? floors.filter((f) => f.b === b.id).sort((x, y) => y.level - x.level)
         .map((f) => `<button data-floor="${escape(f.key)}" class="sub"><span class="fn">${f.level === 0 ? 'T' : f.level}</span><span class="sw" style="background:${f.color}"></span>${escape(f.name)}</button>`).join('') : ''}`).join('')}
-    <button data-fp>1ª pessoa</button>
-    <button data-play aria-pressed="${!!(scene.view as any).playing}">${(scene.view as any).playing ? 'Parar de jogar' : 'Jogar'}</button>
+    <button data-fp>First person</button>
+    <button data-play aria-pressed="${!!(scene.view as any).playing}">${(scene.view as any).playing ? 'Stop playing' : 'Play'}</button>
     <button data-avatar>Meu personagem</button>`;
   scene.onFloorChange?.(scene.currentFloor, scene.fp.on, scene.fp.controls.isLocked, cur);
 }

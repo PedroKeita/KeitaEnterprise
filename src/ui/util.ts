@@ -1,11 +1,11 @@
-// Utilidades da interface: busca de elementos, chamada à API, avisos, datas e markdown.
+// UI utilities: element lookup, API calls, toasts, dates and markdown.
 import { escape } from '../scene/office.ts';
 export { escape };
 
 export const $ = (s: string, el: ParentNode = document): any => el.querySelector(s);
 export const COLORS = ['#3b82f6', '#10b981', '#f59e0b', '#ec4899', '#8b7cf6', '#ef4444', '#14b8a6', '#f97316', '#84cc16', '#06b6d4'];
-export const RANKS = { diretora: 'Diretora', chefe: 'Chefe', braco: 'Braço direito', agente: 'Agente' };
-export const STATUS = { pendente: 'Pendente', em_andamento: 'Em andamento', aguardando: 'Aguardando colega', precisa_dono: 'Precisa de você', concluida: 'Concluída', erro: 'Erro', interrompida: 'Interrompida' };
+export const RANKS = { diretora: 'Director', chefe: 'Head', braco: 'Right hand', agente: 'Agent' };
+export const STATUS = { pendente: 'Pending', em_andamento: 'In progress', aguardando: 'Waiting for colleague', precisa_dono: 'Needs you', pausada: 'Paused', concluida: 'Done', erro: 'Error', interrompida: 'Interrupted' };
 
 export const api = async (url: string, opts: { method?: string; body?: unknown } = {}): Promise<any> => {
   const res = await fetch('/api' + url, {
@@ -15,19 +15,19 @@ export const api = async (url: string, opts: { method?: string; body?: unknown }
   });
   const ct = res.headers.get('content-type') || '';
   const data = ct.includes('json') ? await res.json() : await res.text();
-  if (!res.ok) throw new Error(data.error || 'Erro');
-  // só a página HTML no lugar dos dados indica servidor antigo (rota nova ainda não carregada)
-  if (ct.includes('text/html')) throw new Error('O servidor respondeu sem dados; reinicie o app');
+  if (!res.ok) throw new Error(data.error || 'Error');
+  // an HTML page instead of data means an old server (new route not loaded yet)
+  if (ct.includes('text/html')) throw new Error('The server answered without data; restart the app');
   return data;
 };
 
 
 export const ago = (ts) => {
   const s = (Date.now() - ts) / 1000;
-  if (s < 60) return 'agora';
+  if (s < 60) return 'now';
   if (s < 3600) return `${Math.floor(s / 60)} min`;
   if (s < 86400) return `${Math.floor(s / 3600)} h`;
-  return new Date(ts).toLocaleDateString('pt-BR');
+  return new Date(ts).toLocaleDateString('en-US');
 };
 
 
@@ -36,10 +36,10 @@ export function toast(text, kind = '') {
   el.className = 'toast ' + kind;
   el.setAttribute('role', kind === 'erro' ? 'alert' : 'status');
   el.textContent = String(text).replace(/^[\p{Extended_Pictographic}\uFE0F\u200D\s]+/u, '');
-  // erro fica mais tempo e pode ser fechado
+  // errors stay longer and can be dismissed
   if (kind === 'erro') {
     const x = document.createElement('button');
-    x.type = 'button'; x.className = 'toast-x'; x.textContent = '✕'; x.setAttribute('aria-label', 'Fechar aviso');
+    x.type = 'button'; x.className = 'toast-x'; x.textContent = '✕'; x.setAttribute('aria-label', 'Close notice');
     x.addEventListener('click', () => el.remove());
     el.append(x);
   }
@@ -47,7 +47,7 @@ export function toast(text, kind = '') {
   setTimeout(() => el.remove(), kind === 'erro' ? 12000 : 5000);
 }
 
-/** Markdown simples (títulos, listas, tabelas, negrito, código). */
+/** Simple markdown (headings, lists, tables, bold, code). */
 export function md(src = '') {
   const blocks = [];
   let s = escape(src).replace(/```[\w-]*\n?([\s\S]*?)```/g, (_, code) => `\u0000${blocks.push(code) - 1}\u0000`);
@@ -57,7 +57,7 @@ export function md(src = '') {
     .replace(/(^|[^*])\*([^*\n]+)\*/g, '$1<i>$2</i>');
   const out = [];
   let list = null;
-  // divide a linha da tabela em células, sem quebrar o que está entre crases
+  // splits the table row into cells without breaking what is inside backticks
   const cells = (l) => {
     const t = l.trim().replace(/^\|/, '').replace(/\|$/, '');
     const r = []; let cur = '', cod = false;
@@ -76,7 +76,7 @@ export function md(src = '') {
     if (/^\s*\|/.test(line)) {
       if (list) { out.push(`</${list}>`); list = null; }
       const rows = [line];
-      // junta as linhas da tabela, mesmo com linhas em branco entre elas
+      // joins the table rows, even with blank lines between them
       for (let k = n + 1; k < lines.length; k++) {
         if (/^\s*\|/.test(lines[k])) { rows.push(lines[k]); n = k; } else if (!lines[k].trim()) continue; else break;
       }

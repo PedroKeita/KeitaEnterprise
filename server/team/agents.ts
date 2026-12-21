@@ -1,11 +1,11 @@
-// Os funcionários: cada agente é uma IA com cargo, nível, personalidade e ferramentas.
-// Cada agente usa um "cérebro" (Claude Pro, Gemini ou modelo local), veja providers.ts.
+// The employees: each agent is an AI with a role, level, personality and tools.
+// Each agent uses a "brain" (Claude Pro, Gemini or a local model), see providers.ts.
 //
-// Hierarquia:
-//   👑 diretora  → coordena os chefes de todos os departamentos
-//   ⭐ chefe     → planeja o trabalho do departamento (Claude)
-//   🤝 braço     → detalha instruções, distribui para as salas e revisa (Gemini)
-//   🔧 agente    → executa tarefas pequenas e específicas na sua sala (modelo local)
+// Hierarchy:
+//   👑 diretora  → coordinates the heads of every department
+//   ⭐ chefe     → plans the department's work (Claude)
+//   🤝 braço     → details instructions, hands them to the rooms and reviews (Gemini)
+//   🔧 agente    → does small, specific tasks in its room (local model)
 import fs from 'node:fs';
 import path from 'node:path';
 import {
@@ -23,20 +23,21 @@ import { evaluateResponse } from '../core/response.ts';
 import type { NewTask } from '../core/types.ts';
 import { MAX_DEPTH, bump, rankOf, subordinates, actionablesOf, READERS, systemPrompt } from './hierarchy.ts';
 import { toolsFor, TOOL_ASK_OWNER } from './tools.ts';
+import { adjustmentFrom, adjustmentsSummary } from '../core/review.ts';
 import { decisionFromTool, decisionFromAnswer, ownerAnswer, decisionsSummary, type Decision } from '../core/decision.ts';
 import { saveDeliverable, listDeliverables, readDeliverable, searchDocs, readDoc, writeDoc } from './documents.ts';
-// ---------- tarefas ----------
+// ---------- tasks ----------
 export const MODES = ['urgente', 'normal', 'prazo'];
 export function createTask({ agentId, title, description, parentId = null, createdBy = 'dono', modo: modeName, prazo: dueAt = null, model = '' }: NewTask) {
   const agent = findAgent(agentId);
-  if (!agent) throw new Error(`Funcionário ${agentId} não existe`);
+  if (!agent) throw new Error(`Employee ${agentId} does not exist`);
   const now = Date.now();
   const task = {
     id: id('tsk'), agentId, title, description, parentId, createdBy,
-    // urgente: Claude em esforço baixo · prazo: só IA local/gratuita, uma por vez · normal: cérebro do cargo
+    // urgent: Claude at low effort · deadline: local/free AI only, one at a time · normal: the role's brain
     modo: MODES.includes(modeName) ? modeName : (parentId && state.tasks.find((t) => t.id === parentId)?.modo) || 'normal',
     prazo: dueAt || (parentId && state.tasks.find((t) => t.id === parentId)?.prazo) || null,
-    model: model || '', // IA escolhida à mão para esta tarefa ('' = automático)
+    model: model || '', // AI picked by hand for this task ('' = automatic)
     status: 'pendente', result: null, files: [], log: [], createdAt: now, updatedAt: now,
   };
   state.tasks.push(task);
@@ -49,58 +50,114 @@ export function log(task, text, extra: { tipo?: string; ia?: string; ms?: number
   task.updatedAt = Date.now();
 }
 
-/** A tarefa parou para o dono decidir (não é erro: ela retoma com a resposta). */
+/** The task stopped for the owner to decide (not an error: it resumes with the answer). */
 export class NeedsOwner extends Error {
   decision: Decision;
-  constructor(decision: Decision) { super('Precisa de uma decisão do dono'); this.decision = decision; }
+  constructor(decision: Decision) { super('Needs a decision from the owner'); this.decision = decision; }
 }
 
-/** Para a tarefa e guarda a pergunta para a tela Decisões. */
+/** Stops the task and keeps the question for the Decisions screen. */
 function pauseForOwner(task, agent, decision: Decision) {
   task.status = 'precisa_dono';
   task.decisao = decision;
-  log(task, `${agent.name} parou para perguntar: ${decision.pergunta}`, { tipo: 'espera' });
+  log(task, `${agent.name} stopped to ask: ${decision.pergunta}`, { tipo: 'espera' });
   emit({ type: 'decisao', taskId: task.id, agentId: agent.id, pergunta: decision.pergunta, titulo: task.title });
-  emit({ type: 'speech', agentId: agent.id, text: 'Preciso de uma decisão sua ✋' });
+  emit({ type: 'speech', agentId: agent.id, text: 'I need a decision from you ✋' });
 }
 
-/** O dono respondeu: guarda a resposta, volta a tarefa para a fila e roda de novo (continua de onde parou). */
+/** The owner answered: keeps the answer, puts the task back in the queue and runs it again (from where it stopped). */
 export function answerDecision(taskId: string, choice: unknown, freeText: unknown) {
   const task = state.tasks.find((t) => t.id === taskId);
-  if (!task) throw new Error('Tarefa não encontrada');
-  if (task.status !== 'precisa_dono' || !task.decisao) throw new Error('Esta tarefa não está esperando uma decisão');
+  if (!task) throw new Error('Task not found');
+  if (task.status !== 'precisa_dono' || !task.decisao) throw new Error('This task is not waiting for a decision');
   const d = task.decisao as Decision;
   const { resposta, error } = ownerAnswer(d, choice, freeText);
   if (error) throw new Error(error);
   (task.decisoes ??= []).push({ pergunta: d.pergunta, resposta, rascunho: d.rascunho, em: Date.now() });
   delete task.decisao;
   task.status = 'pendente';
-  log(task, `Você decidiu: ${resposta}`);
+  log(task, `You decided: ${resposta}`);
   changed();
   return runTask(task.id);
 }
 
-// tarefas com prazo usam a IA local, que roda uma de cada vez no PC: entram numa fila
+/** The owner asked to pause: the task stops at the end of the current step and keeps its progress. */
+export class TaskPaused extends Error {
+  constructor() { super('Paused by the owner'); }
+}
+
+/** Pauses a task. Running: stops after the current step. Queued: stops right away. */
+export function pauseTask(taskId: string) {
+  const task = state.tasks.find((t) => t.id === taskId);
+  if (!task) throw new Error('Task not found');
+  if (task.status === 'em_andamento') {
+    task.pausar = true;
+    log(task, 'You asked to pause: it stops after the current step');
+  } else if (['pendente', 'aguardando'].includes(task.status)) {
+    task.status = 'pausada';
+    log(task, 'Paused by you before it started');
+  } else throw new Error('Only a queued or running task can be paused');
+  changed();
+}
+
+/** Continues a paused (or interrupted) task from where it stopped. */
+export function resumeTask(taskId: string) {
+  const task = state.tasks.find((t) => t.id === taskId);
+  if (!task) throw new Error('Task not found');
+  if (!['pausada', 'interrompida'].includes(task.status)) throw new Error('This task is not paused');
+  delete task.pausar;
+  task.status = 'pendente';
+  log(task, 'You told it to continue');
+  changed();
+  return runTask(task.id);
+}
+
+/** The owner approved the deliverable in review. */
+export function approveTask(taskId: string) {
+  const task = state.tasks.find((t) => t.id === taskId);
+  if (!task) throw new Error('Task not found');
+  if (task.status !== 'concluida') throw new Error('Only a finished task can be approved');
+  task.revisao = 'aprovada';
+  log(task, 'You approved the deliverable');
+  changed();
+}
+
+/** The owner asked for a change in review: the task goes back to the same agent with the request and the previous deliverable. */
+export function requestAdjustment(taskId: string, textValue: unknown) {
+  const task = state.tasks.find((t) => t.id === taskId);
+  if (!task) throw new Error('Task not found');
+  if (task.status !== 'concluida') throw new Error('A change can only be requested on a finished task');
+  const { adjustment, error } = adjustmentFrom(textValue, task.result);
+  if (error) throw new Error(error);
+  (task.ajustes ??= []).push(adjustment);
+  delete task.revisao;
+  task.status = 'pendente';
+  log(task, `You asked for a change: ${adjustment.texto}`);
+  changed();
+  return runTask(task.id);
+}
+
+// deadline tasks use the local AI, which runs one at a time on the PC: they go into a queue
 export let localQueue = Promise.resolve();
 export function runTask(taskId, depth = 0) {
   const task = state.tasks.find((t) => t.id === taskId);
-  if (task?.modo !== 'prazo' || depth > 0 || task.parentId) return runTaskNow(taskId, depth); // subtarefas não entram na fila (o pai já está nela)
-  if (task.status === 'pendente') log(task, 'Na fila da IA local (tarefa com prazo, sem custo)');
+  if (task?.modo !== 'prazo' || depth > 0 || task.parentId) return runTaskNow(taskId, depth); // subtasks don't join the queue (the parent is already in it)
+  if (task.status === 'pendente') log(task, 'In the local AI queue (deadline task, free)');
   const turnPromise = localQueue.then(() => runTaskNow(taskId, depth));
   localQueue = turnPromise.catch(() => {});
   return turnPromise;
 }
 
-/** Cérebro e esforço conforme o modo da tarefa. */
+/** Brain and effort according to the task mode. */
 export function taskBrain(agent, task) {
-  const research = agent.departmentId === 'dep_pesquisa'; // pesquisa precisa da busca web do Claude
+  const research = agent.departmentId === 'dep_pesquisa'; // research needs Claude's web search
   if (task.model) {
-    // IA escolhida à mão na tarefa: vale acima da regra de urgência
+    // AI picked by hand on the task: overrides the urgency rule
     const free = /^(ollama|gemini):/.test(task.model);
     return { ag: { ...agent, model: task.model, _soGratis: task.modo === 'prazo' && free }, effort: task.modo === 'urgente' ? 'low' : ['diretora', 'chefe'].includes(rankOf(agent)) ? 'medium' : 'low', refletir: task.modo !== 'urgente' };
   }
   if (task.modo === 'urgente') return { ag: providers.claude.available ? { ...agent, model: 'claude:sonnet' } : agent, effort: 'low', refletir: false };
-  if (task.modo === 'prazo') { // com prazo é sem custo para todos, inclusive a Pesquisa (fica sem busca na internet)
+  if (task.modo === 'prazo') { // deadline is free for everyone, Research included (it goes without web search)
     const local = providers.ollama.models.length ? `ollama:${process.env.OLLAMA_MODEL || providers.ollama.models[0].id}` : null;
     const freeTier = local ?? (process.env.GEMINI_API_KEY ? `gemini:${GEMINI_RIGHT_HAND}` : null);
     if (freeTier) return { ag: { ...agent, model: freeTier, _soGratis: true }, effort: 'low', refletir: true, semWeb: research };
@@ -110,30 +167,30 @@ export function taskBrain(agent, task) {
 
 const localModel = () => (providers.ollama.models.length ? `ollama:${process.env.OLLAMA_MODEL || providers.ollama.models[0].id}` : null);
 
-/** Tarefa normal que iria para o Claude: a IA local classifica antes; se for fácil, roda na local (sem custo).
- *  Fica de fora: IA escolhida à mão, urgente/prazo, Pesquisa (precisa da web) e quem escreve código. */
+/** A normal task that would go to Claude: the local AI classifies it first; if it is easy, it runs locally (free).
+ *  Left out: AI picked by hand, urgent/deadline, Research (needs the web) and whoever writes code. */
 async function cheapenIfEasy(task, agent, taskMode) {
   const local = localModel();
   if (!local || task.model || task.modo !== 'normal' || agent.departmentId === 'dep_pesquisa' || canWrite(agent)) return taskMode;
   if ((await resolveModel(taskMode.ag)).provider !== 'claude') return taskMode;
   if (!task.dificuldade) {
     try {
-      const answer = await llmLoop({ agent: { ...agent, model: local, _soGratis: true }, system: 'Você classifica tarefas. Responda só FACIL ou DIFICIL.', messages: [{ role: 'user', content: classificationPrompt(task) }], maxTurns: 1 });
-      task.dificuldade = readDifficulty(answer) ?? 'dificil'; // na dúvida, fica com o Claude
+      const answer = await llmLoop({ agent: { ...agent, model: local, _soGratis: true }, system: 'You classify tasks. Answer only EASY or HARD.', messages: [{ role: 'user', content: classificationPrompt(task) }], maxTurns: 1 });
+      task.dificuldade = readDifficulty(answer) ?? 'dificil'; // when in doubt, stay with Claude
     } catch { task.dificuldade = 'dificil'; }
-    log(task, `Dificuldade avaliada pela IA local: ${task.dificuldade === 'facil' ? 'fácil' : 'difícil'}`);
+    log(task, `Difficulty rated by the local AI: ${task.dificuldade === 'facil' ? 'easy' : 'hard'}`);
   }
   if (task.dificuldade !== 'facil') return taskMode;
-  log(task, `Tarefa fácil: roda na IA local (${local}), sem gastar cota do Claude`);
+  log(task, `Easy task: runs on the local AI (${local}), without spending Claude quota`);
   return { ...taskMode, ag: { ...agent, model: local, _soGratis: true }, refletir: false };
 }
 
-/** Roda a tarefa e confere a resposta: falha disfarçada (vazia, aviso de cota, limite de passos) ganha UMA
- *  nova tentativa; se falhar de novo, vira erro (com a resposta guardada) em vez de "concluída". */
+/** Runs the task and checks the answer: a disguised failure (empty, quota notice, step limit) gets ONE
+ *  retry; if it fails again, it becomes an error (with the answer kept) instead of "done". */
 const changedFileList = (task, since: number): string[] =>
-  task.log.slice(since).map((l) => /^(?:Alterou|Criou) (.+)$/.exec(l.text)?.[1]).filter(Boolean);
+  task.log.slice(since).map((l) => /^(?:Alterou|Criou|Changed|Created) (.+)$/.exec(l.text)?.[1]).filter(Boolean);
 
-/** QA obrigatório: tarefa que mexeu em código só conclui com tipos e testes passando (e build, se mexeu na interface). */
+/** Mandatory QA: a task that touched code only finishes with types and tests passing (and build, if it touched the UI). */
 async function codeQa(task, changedFiles: string[]) {
   if (!changedFiles.length) return;
   const checks = ['tipos', 'testes', ...(changedFiles.some((f) => /^src\/|^index\.html$/.test(f)) ? ['build'] : [])];
@@ -141,7 +198,7 @@ async function codeQa(task, changedFiles: string[]) {
   changed();
   for (const c of checks) {
     const r = String(await verifyProject(c, ''));
-    if (/FALH/i.test(r.split('\n')[0])) throw new Error(`QA reprovou (${c}). As mudanças continuam nos arquivos e no git; corrija ou reverta.\n${r.slice(0, 1500)}`);
+    if (/FALH/i.test(r.split('\n')[0])) throw new Error(`QA failed (${c}). The changes are still in the files and in git; fix or revert them.\n${r.slice(0, 1500)}`);
     log(task, `QA: ${r.split('\n')[0]}`, { tipo: 'qa' });
   }
 }
@@ -155,11 +212,11 @@ export async function deliveryVerified(task, agent, depth) {
     await codeQa(task, changedFileList(task, logBefore));
     return outcome;
   }
-  // se já delegou ou mexeu em arquivos, repetir duplicaria o trabalho: vira erro direto (o dono decide o retry)
+  // if it already delegated or touched files, a retry would duplicate the work: it becomes an error (the owner decides on retry)
   const delegated = state.tasks.filter((t) => t.parentId === task.id).length > subtasksBefore;
-  const wrote = task.log.slice(logBefore).some((l) => /^(Alterou|Criou) /.test(l.text));
-  if (delegated || wrote) throw new Error(`resposta suspeita (${evaluation.motivo}); não repeti porque a tarefa já ${delegated ? 'delegou subtarefas' : 'alterou arquivos'}`);
-  log(task, `Resposta suspeita (${evaluation.motivo}): tentando de novo`);
+  const wrote = task.log.slice(logBefore).some((l) => /^(?:Alterou|Criou|Changed|Created) /.test(l.text));
+  if (delegated || wrote) throw new Error(`suspicious answer (${evaluation.motivo}); not retried because the task already ${delegated ? 'delegated subtasks' : 'changed files'}`);
+  log(task, `Suspicious answer (${evaluation.motivo}): trying again`);
   outcome = await realTask(task, agent, depth);
   evaluation = evaluateResponse(outcome);
   if (evaluation.ok) {
@@ -167,45 +224,51 @@ export async function deliveryVerified(task, agent, depth) {
     return outcome;
   }
   const textValue = String(outcome ?? '').trim();
-  throw new Error(`resposta suspeita (${evaluation.motivo}) nas 2 tentativas${textValue ? `. Última resposta: ${textValue.slice(0, 1500)}` : ''}`);
+  throw new Error(`suspicious answer (${evaluation.motivo}) in both attempts${textValue ? `. Last answer: ${textValue.slice(0, 1500)}` : ''}`);
 }
 
 export async function runTaskNow(taskId, depth = 0) {
   const task = state.tasks.find((t) => t.id === taskId);
-  if (!task) return null; // QA: apagada enquanto esperava na fila
+  if (!task) return null; // QA: deleted while waiting in the queue
   const agent = findAgent(task.agentId);
   if (!agent) {
     task.status = 'erro';
-    task.result = 'Erro: o funcionário desta tarefa foi removido';
-    log(task, 'Funcionário removido: tarefa cancelada');
+    task.result = 'Error: this task\'s employee was removed';
+    log(task, 'Employee removed: task canceled');
     changed();
     return task.result;
   }
+  if (task.status === 'pausada') return task.result; // paused while waiting in the queue
   task.status = 'em_andamento';
-  log(task, `${agent.name} começou a tarefa`);
+  log(task, `${agent.name} started the task`);
   bump(agent.id, 'tasks', +1);
-  emit({ type: 'speech', agentId: agent.id, text: `Mãos à obra: ${task.title}` });
+  emit({ type: 'speech', agentId: agent.id, text: `On it: ${task.title}` });
   try {
-    if (task.model) log(task, `IA escolhida para esta tarefa: ${task.model}`);
-    if (task.modo && task.modo !== 'normal') log(task, task.modo === 'urgente' ? 'Modo urgente: Claude, resposta rápida' : `Modo com prazo${task.prazo ? ` (até ${new Date(task.prazo).toLocaleDateString('pt-BR')})` : ''}: IA local, sem custo`);
+    if (task.model) log(task, `AI picked for this task: ${task.model}`);
+    if (task.modo && task.modo !== 'normal') log(task, task.modo === 'urgente' ? 'Urgent mode: Claude, quick answer' : `Deadline mode${task.prazo ? ` (by ${new Date(task.prazo).toLocaleDateString('en-US')})` : ''}: local AI, free`);
     const simulated = (await resolveModel(agent)).mock;
     const outcome = simulated ? await mockTask(task, agent, depth) : await deliveryVerified(task, agent, depth);
-    // tarefa pedida direto que terminou perguntando algo ao dono: não está concluída, vira decisão
+    // a directly requested task that ended by asking the owner something: it is not done, it becomes a decision
     const asked = !simulated && depth === 0 ? decisionFromAnswer(String(outcome ?? ''), agent.id, Date.now(), task.files.length > 0) : null;
-    // TEMPORARY (phase 2 diagnosis): remove once the fallback rule is confirmed to fire
-    if (depth === 0) console.log(`[decisao] ${task.id} ${agent.name}: simulated=${simulated} found=${asked ? `"${asked.pergunta}" (${asked.opcoes.length} options)` : 'nothing'}`);
     if (asked) throw new NeedsOwner(asked);
     task.result = outcome;
     task.status = 'concluida';
-    delete task.checkpoint; // concluída: o progresso parcial não serve mais
-    log(task, 'Tarefa concluída');
-    emit({ type: 'toast', kind: 'ok', text: `✅ ${agent.name} concluiu "${task.title}"` });
-    emit({ type: 'speech', agentId: agent.id, text: 'Pronto! ✅' });
+    delete task.pausar;
+    if (depth === 0 && !task.parentId) task.revisao = 'pendente'; // main deliverable: waits for the owner's review
+    delete task.checkpoint; // done: the partial progress is no longer needed
+    log(task, 'Task done');
+    emit({ type: 'toast', kind: 'ok', text: `✅ ${agent.name} finished "${task.title}"` });
+    emit({ type: 'speech', agentId: agent.id, text: 'Done! ✅' });
   } catch (e) {
+    if (e instanceof TaskPaused) {
+      delete task.pausar;
+      task.status = 'pausada';
+      log(task, 'Paused: progress is kept to continue later', { tipo: 'espera' });
+      return task.result;
+    }
     if (e instanceof NeedsOwner) {
-      console.log(`[decisao] ${task.id} ${agent.name}: paused (origem=${e.decision.origem}) "${e.decision.pergunta}"`); // TEMPORARY
       pauseForOwner(task, agent, e.decision);
-      return `A tarefa parou esperando uma decisão do dono: ${e.decision.pergunta}`;
+      return `The task stopped waiting for an owner decision: ${e.decision.pergunta}`;
     }
     task.status = 'erro';
     task.result = `Erro: ${e.message}`;
@@ -219,33 +282,33 @@ export async function runTaskNow(taskId, depth = 0) {
   return task.result;
 }
 
-/** Delegação em lote: as subtarefas rodam ao mesmo tempo e os resultados voltam juntos. */
+/** Batch delegation: the subtasks run at the same time and the results come back together. */
 export async function delegateBatch(task, agent, depth, taskArr = []) {
-  if (!Array.isArray(taskArr) || !taskArr.length) return 'Nenhuma tarefa informada.';
-  if (depth >= MAX_DEPTH) return 'Limite de delegação atingido. Faça você mesmo.';
+  if (!Array.isArray(taskArr) || !taskArr.length) return 'No task given.';
+  if (depth >= MAX_DEPTH) return 'Delegation limit reached. Do it yourself.';
   const allowed = new Set(actionablesOf(agent).map((a) => a.id));
   const valid = [], errors = [];
   for (const t of taskArr.slice(0, 8)) {
     const colleague = findAgent(t.agente_id);
-    if (!colleague) errors.push(`- ${t.agente_id}: não existe`);
-    else if (!allowed.has(colleague.id)) errors.push(`- ${colleague.name}: não faz parte da sua equipe`);
+    if (!colleague) errors.push(`- ${t.agente_id}: does not exist`);
+    else if (!allowed.has(colleague.id)) errors.push(`- ${colleague.name}: is not part of your team`);
     else valid.push({ colega: colleague, t });
   }
-  if (!valid.length) return `Nenhuma tarefa enviada:\n${errors.join('\n')}`;
+  if (!valid.length) return `No task sent:\n${errors.join('\n')}`;
 
   task.status = 'aguardando';
   bump(agent.id, 'waiting', +1);
   try {
     const results = await Promise.all(valid.map(async ({ colega: peer, t }, i) => {
       const sub = createTask({ agentId: peer.id, title: t.titulo, description: t.descricao, parentId: task.id, createdBy: agent.id });
-      log(task, `Delegou "${t.titulo}" para ${peer.name}`);
-      // o "chefe" passa nas mesas uma de cada vez (só visual)
+      log(task, `Delegated "${t.titulo}" to ${peer.name}`);
+      // the "head" visits the desks one at a time (visual only)
       setTimeout(() => emit({ type: 'visit', from: agent.id, to: peer.id, text: `${peer.name}: ${t.titulo}` }), i * 7000);
       const r = await runTask(sub.id, depth + 1);
-      log(task, `${peer.name} devolveu "${t.titulo}"`);
-      return `## Resultado de ${peer.name} (${t.titulo})\n${r}`;
+      log(task, `${peer.name} returned "${t.titulo}"`);
+      return `## Result from ${peer.name} (${t.titulo})\n${r}`;
     }));
-    return results.join('\n\n') + (errors.length ? `\n\nNão enviadas:\n${errors.join('\n')}` : '');
+    return results.join('\n\n') + (errors.length ? `\n\nNot sent:\n${errors.join('\n')}` : '');
   } finally {
     bump(agent.id, 'waiting', -1);
     task.status = 'em_andamento';
@@ -255,8 +318,8 @@ export async function delegateBatch(task, agent, depth, taskArr = []) {
 export async function commonTool(agent, name, input, task) {
   if (name === 'salvar_entrega') {
     const rel = saveDeliverable(agent, input.nome_arquivo, input.conteudo);
-    if (task) { task.files.push(rel); log(task, `Salvou ${rel}`); changed(); }
-    return `Salvo em entregas/${rel}`;
+    if (task) { task.files.push(rel); log(task, `Saved ${rel}`); changed(); }
+    return `Saved to entregas/${rel}`;
   }
   if (name === 'listar_entregas') {
     const f = (input.filtro ?? '').toLowerCase();
@@ -267,58 +330,60 @@ export async function commonTool(agent, name, input, task) {
   if (name === 'ler_doc') return readDoc(String(input.caminho ?? ''));
   if (name === 'ler_skill') return readSkill(String(input.nome ?? ''));
   if (name === 'criar_skill') {
-    if (agent.departmentId !== 'dep_docs') return 'Só o departamento de Documentação cria skills.';
+    if (agent.departmentId !== 'dep_docs') return 'Only the Documentation department creates skills.';
     return writeSkill(String(input.nome ?? 'skill'), String(input.conteudo ?? ''));
   }
   if (name === 'listar_projeto' || name === 'ler_projeto' || name === 'buscar_projeto') {
-    if (!READERS.includes(agent.departmentId) && !canWrite(agent)) return 'Só os departamentos de UX, QA, Arquitetura e quem escreve código leem o código dos projetos.';
+    if (!READERS.includes(agent.departmentId) && !canWrite(agent)) return 'Only the UX, QA and Architecture departments and code writers read the projects\' code.';
     if (name === 'listar_projeto') return listProject(String(input.caminho ?? ''));
     if (name === 'buscar_projeto') return searchProject(String(input.texto ?? ''), String(input.caminho ?? ''));
     return readProject(String(input.caminho ?? ''), input.de, input.ate);
   }
   if (name === 'escrever_arquivo' || name === 'editar_arquivo' || name === 'verificar_projeto') {
-    if (!canWrite(agent)) return 'Seu departamento não tem permissão para escrever código.';
+    if (!canWrite(agent)) return 'Your department is not allowed to write code.';
     try {
       if (name === 'verificar_projeto') return await verifyProject(String(input.tipo ?? ''), input.caminho ? String(input.caminho) : '');
       const r = name === 'escrever_arquivo'
         ? await writeProjectFile(agent, input.caminho, input.conteudo, input.motivo)
         : await editFile(agent, input.caminho, input.trecho_antigo, input.trecho_novo, input.motivo);
-      if (task) { log(task, `${r.existia ? 'Alterou' : 'Criou'} ${r.rel}`); changed(); }
-      return `${r.existia ? 'Alterado' : 'Criado'} ${r.rel} (${r.linhas} linhas, ${r.git}).${r.aviso ? ' ' + r.aviso : ''}`;
+      if (task) { log(task, `${r.existia ? 'Changed' : 'Created'} ${r.rel}`); changed(); }
+      return `${r.existia ? 'Changed' : 'Created'} ${r.rel} (${r.linhas} lines, ${r.git}).${r.aviso ? ' ' + r.aviso : ''}`;
     } catch (e) { return `Erro: ${e.message}`; }
   }
   if (name === 'criar_doc') {
-    if (agent.departmentId !== 'dep_docs') return 'Só o departamento de Documentação pode escrever no Obsidian.';
+    if (agent.departmentId !== 'dep_docs') return 'Only the Documentation department can write to Obsidian.';
     return writeDoc(agent, String(input.caminho ?? 'nota.md'), String(input.conteudo ?? ''));
   }
   return null;
 }
 
 export async function realTask(task, agent, depth) {
-  const who = task.createdBy === 'dono' ? state.settings.ownerName : findAgent(task.createdBy)?.name ?? 'alguém';
+  const who = task.createdBy === 'dono' ? state.settings.ownerName : findAgent(task.createdBy)?.name ?? 'someone';
   const progress = progressSummary(task.checkpoint);
-  if (progress) log(task, `Retomando: ${task.checkpoint.passos.length} passo(s) de uma tentativa anterior`);
+  if (progress) log(task, `Resuming: ${task.checkpoint.passos.length} step(s) from an earlier attempt`);
   const decisions = decisionsSummary(task.decisoes);
-  const messages = [{ role: 'user', content: `Nova tarefa (de ${who}):\n\n# ${task.title}\n\n${task.description || ''}${progress ? `\n\n${progress}` : ''}${decisions ? `\n\n${decisions}` : ''}` }];
-  // só a tarefa pedida direto pode parar para perguntar ao dono; subtarefas respondem ao chefe
+  const adjustments = adjustmentsSummary(task.ajustes);
+  const messages = [{ role: 'user', content: `New task (from ${who}):\n\n# ${task.title}\n\n${task.description || ''}${progress ? `\n\n${progress}` : ''}${decisions ? `\n\n${decisions}` : ''}${adjustments ? `\n\n${adjustments}` : ''}` }];
+  // only a directly requested task can stop to ask the owner; subtasks answer to their head
   const canAsk = depth === 0 && !task.parentId;
   let asked: Decision | null = null;
   const t0 = Date.now();
   const minMs = Math.max(0, Number(agent.pensarMin) || 0) * 1000;
   const onTool = async (name, input) => {
-    if (asked) return 'Pare agora: a pergunta já foi enviada ao dono. Responda só "Aguardando o dono."';
+    if (task.pausar) return 'Stop now: the owner paused the task. Answer only "Paused."';
+    if (asked) return 'Stop now: the question was already sent to the owner. Answer only "Waiting for the owner."';
     if (name === 'pedir_decisao' && canAsk) {
       const { decision, error } = decisionFromTool(input, agent.id);
       if (error) return `Erro: ${error}`;
       asked = decision;
-      log(task, 'Usou pedir_decisao', { tipo: 'ferramenta' });
-      return 'Pergunta enviada ao dono. Pare agora e responda só "Aguardando o dono."; a tarefa continua quando ele responder.';
+      log(task, 'Used pedir_decisao', { tipo: 'ferramenta' });
+      return 'Question sent to the owner. Stop now and answer only "Waiting for the owner."; the task continues when they answer.';
     }
     const r = name === 'delegar_tarefas'
       ? await delegateBatch(task, agent, depth, input.tarefas)
-      : (await commonTool(agent, name, input, task)) ?? 'Ferramenta desconhecida';
-    task.checkpoint = addStep(task.checkpoint, name, input, r); // salvo junto com o estado
-    log(task, `Usou ${name}`, { tipo: 'ferramenta' });
+      : (await commonTool(agent, name, input, task)) ?? 'Unknown tool';
+    task.checkpoint = addStep(task.checkpoint, name, input, r); // saved along with the state
+    log(task, `Used ${name}`, { tipo: 'ferramenta' });
     changed();
     return r;
   };
@@ -327,54 +392,55 @@ export async function realTask(task, agent, depth) {
     aoEvento: ({ tipo: typeName, texto: textArg, ia, ms }) => { log(task, textArg, { tipo: typeName, ia, ms }); changed(); },
     agent: modeName.ag,
     system: systemPrompt(agent, 'task'),
-    effort: modeName.effort, // esforço alto só na revisão final
+    effort: modeName.effort, // high effort only in the final review
     web: agent.departmentId === 'dep_pesquisa' && !modeName.semWeb, maxTurns: canWrite(agent) ? 40 : undefined,
     messages,
     tools: canAsk ? [...toolsFor(agent, 'task'), TOOL_ASK_OWNER] : toolsFor(agent, 'task'),
     onTool,
   });
   if (asked) throw new NeedsOwner(asked);
+  if (task.pausar) throw new TaskPaused();
   return minMs && modeName.refletir ? reflect({ agent: modeName.ag, task, pedido: messages[0].content, resultado: resultValue, t0, minMs }) : resultValue;
 }
 
-// ---------- TEMPO MÍNIMO PARA PENSAR ----------
-// Agentes com "pensarMin" (segundos) não entregam na primeira resposta: revisam o próprio rascunho
-// (crítica + versão melhor, até 2 vezes) e, se ainda não deu o tempo mínimo, esperam o resto antes de entregar.
-export const MAX_REFLECTIONS = 1; // uma revisão em esforço alto basta (cada uma reenvia a tarefa inteira)
+// ---------- MINIMUM THINKING TIME ----------
+// Agents with "pensarMin" (seconds) don't deliver their first answer: they review their own draft
+// (critique + better version, up to 2 times) and, if the minimum time hasn't passed yet, wait out the rest before delivering.
+export const MAX_REFLECTIONS = 1; // one high-effort review is enough (each one resends the whole task)
 export async function reflect({ agent, task, pedido: request, resultado: resultValue, t0, minMs }) {
   let current = resultValue;
-  const tools = toolsFor(agent, 'task').filter((t) => !['delegar_tarefas', 'escrever_arquivo', 'editar_arquivo'].includes(t.name)); // a revisão não reescreve código
-  const onTool = async (name, input) => (await commonTool(agent, name, input, task)) ?? 'Ferramenta desconhecida';
+  const tools = toolsFor(agent, 'task').filter((t) => !['delegar_tarefas', 'escrever_arquivo', 'editar_arquivo'].includes(t.name)); // the review doesn't rewrite code
+  const onTool = async (name, input) => (await commonTool(agent, name, input, task)) ?? 'Unknown tool';
   for (let i = 1; i <= MAX_REFLECTIONS && Date.now() - t0 < minMs; i++) {
-    log(task, `Reflexão ${i}: ${agent.name} está revisando o próprio rascunho`);
-    emit({ type: 'speech', agentId: agent.id, text: i === 1 ? 'Deixa eu revisar com calma…' : 'Só mais uma revisão…' });
+    log(task, `Reflection ${i}: ${agent.name} is reviewing its own draft`);
+    emit({ type: 'speech', agentId: agent.id, text: i === 1 ? 'Let me review this carefully…' : 'Just one more review…' });
     try {
       const reviewed = await llmLoop({
         agent,
         system: systemPrompt(agent, 'task'),
         effort: 'high',
-        messages: [{ role: 'user', content: `Tarefa original:\n${request}\n\nSeu rascunho atual:\n${current}\n\nAgora revise como um crítico exigente: o que está vago, errado, faltando ou sem base no que você leu? Confira de verdade (leia arquivos se precisar) e corrija. Responda SOMENTE com a versão final melhorada e completa, sem comentar a revisão.` }],
+        messages: [{ role: 'user', content: `Original task:\n${request}\n\nYour current draft:\n${current}\n\nNow review it as a demanding critic: what is vague, wrong, missing or not backed by what you read? Really check (read files if needed) and fix it. Answer ONLY with the improved, complete final version, without commenting on the review.` }],
         tools,
         onTool,
       });
-      if (reviewed && !/^Parei aqui/.test(reviewed)) current = reviewed;
-    } catch (e) { log(task, `Reflexão ${i} falhou: ${e.message}`); break; }
+      if (reviewed && !/^I stopped here/.test(reviewed)) current = reviewed;
+    } catch (e) { log(task, `Reflection ${i} failed: ${e.message}`); break; }
   }
   const missing = minMs - (Date.now() - t0);
   if (missing > 0) {
-    log(task, `Pensando mais ${Math.ceil(missing / 1000)} s antes de entregar`);
+    log(task, `Thinking ${Math.ceil(missing / 1000)} s more before delivering`);
     for (let r = missing; r > 0; r -= 15000) {
-      emit({ type: 'speech', agentId: agent.id, text: 'Pensando… 🤔' });
+      emit({ type: 'speech', agentId: agent.id, text: 'Thinking… 🤔' });
       await new Promise((ok) => setTimeout(ok, Math.min(15000, r)));
     }
   }
   return current;
 }
 
-// ---------- conversa ----------
+// ---------- chat ----------
 export async function chat(agentId, text, { falado: spoken = false } = {}) {
   const agent = findAgent(agentId);
-  if (!agent) throw new Error('Funcionário não encontrado');
+  if (!agent) throw new Error('Employee not found');
   const history = (state.chats[agentId] ??= []);
   history.push({ role: 'user', content: text, at: Date.now(), ...(spoken && { falado: true }) });
   changed();
@@ -387,37 +453,37 @@ export async function chat(agentId, text, { falado: spoken = false } = {}) {
       const messages = history.filter((m) => !m.error).slice(-30).map(({ role, content }) => ({ role, content }));
       if (messages[0]?.role === 'assistant') messages.shift();
       if (spoken && messages.at(-1)?.role === 'user') {
-        // veio do microfone e a resposta vai ser lida em voz alta: fala curta e natural
-        messages[messages.length - 1] = { role: 'user', content: `${messages.at(-1).content}\n\n(Mensagem falada pelo microfone; sua resposta será lida em voz alta. Responda curto, em 1 a 3 frases naturais, sem listas, tabelas, emojis nem markdown.)` };
+        // it came from the microphone and the answer will be read aloud: short, natural speech
+        messages[messages.length - 1] = { role: 'user', content: `${messages.at(-1).content}\n\n(Message spoken through the microphone; your answer will be read aloud. Answer briefly, in 1 to 3 natural sentences, with no lists, tables, emojis or markdown.)` };
       }
       reply = await llmLoop({
         agent,
         system: systemPrompt(agent, 'chat'),
-        effort: 'low', // conversa: resposta rápida
+        effort: 'low', // chat: quick answer
         web: agent.departmentId === 'dep_pesquisa', maxTurns: canWrite(agent) ? 40 : undefined,
         messages,
         tools: toolsFor(agent, 'chat'),
         onTool: async (name, input) => {
           if (name === 'criar_tarefa') {
             const targetPath = findAgent(input.agente_id);
-            if (!targetPath) return `Não existe ninguém com id ${input.agente_id}.`;
-            if (targetPath.id !== agent.id && !actionablesOf(agent).some((s) => s.id === targetPath.id)) return `${targetPath.name} não pode receber tarefas suas.`;
+            if (!targetPath) return `There is nobody with id ${input.agente_id}.`;
+            if (targetPath.id !== agent.id && !actionablesOf(agent).some((s) => s.id === targetPath.id)) return `${targetPath.name} cannot receive tasks from you.`;
             const t = createTask({ agentId: targetPath.id, title: input.titulo, description: input.descricao, createdBy: agent.id });
-            if (targetPath.id !== agent.id) emit({ type: 'visit', from: agent.id, to: targetPath.id, text: `${targetPath.name}, tarefa nova: ${t.title}` });
-            setTimeout(() => Promise.resolve(runTask(t.id)).catch((e) => console.error('[tarefa]', e.message)), targetPath.id !== agent.id ? 4000 : 500);
-            return `Tarefa criada (${t.id}) para ${targetPath.name}.`;
+            if (targetPath.id !== agent.id) emit({ type: 'visit', from: agent.id, to: targetPath.id, text: `${targetPath.name}, new task: ${t.title}` });
+            setTimeout(() => Promise.resolve(runTask(t.id)).catch((e) => console.error('[task]', e.message)), targetPath.id !== agent.id ? 4000 : 500);
+            return `Task created (${t.id}) for ${targetPath.name}.`;
           }
-          return (await commonTool(agent, name, input, null)) ?? 'Ferramenta desconhecida';
+          return (await commonTool(agent, name, input, null)) ?? 'Unknown tool';
         },
       });
     }
-    reply = reply || '(sem resposta)';
+    reply = reply || '(no answer)';
     history.push({ role: 'assistant', content: reply, at: Date.now() });
     emit({ type: 'speech', agentId, text: reply.slice(0, 80) + (reply.length > 80 ? '…' : '') });
     return reply;
   } catch (e) {
-    // mantém a mensagem do dono e mostra o erro na conversa
-    history.push({ role: 'assistant', content: `⚠️ Não consegui responder: ${e.message}`, error: true, at: Date.now() });
+    // keep the owner's message and show the error in the chat
+    history.push({ role: 'assistant', content: `⚠️ I could not answer: ${e.message}`, error: true, at: Date.now() });
     emit({ type: 'toast', kind: 'erro', text: `⚠️ ${agent.name}: ${e.message}` });
     return `⚠️ ${e.message}`;
   } finally {
@@ -425,7 +491,7 @@ export async function chat(agentId, text, { falado: spoken = false } = {}) {
   }
 }
 
-// ---------- MODO SIMULAÇÃO (sem IA) ----------
+// ---------- SIMULATION MODE (no AI) ----------
 export const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 export async function mockTask(task, agent, depth) {
@@ -436,24 +502,24 @@ export async function mockTask(task, agent, depth) {
   if (subs.length && depth < MAX_DEPTH) {
     const chosen = rankOf(agent) === 'diretora' ? subs.sort(() => Math.random() - 0.5).slice(0, 2) : subs.slice(0, 1);
     const r = await delegateBatch(task, agent, depth, chosen.map((o) => ({
-      agente_id: o.id, titulo: `Parte de: ${task.title}`, descricao: `Contribuição de ${o.name}`,
+      agente_id: o.id, titulo: `Part of: ${task.title}`, descricao: `Contribution from ${o.name}`,
     })));
     extra = `\n\n${r}`;
   }
   await sleep(1000);
-  const md = `# ${task.title}\n\n*(modo simulação: sem IA conectada)*\n\n` +
-    `**Responsável:** ${agent.name}, ${agent.role} (${dept?.name})\n\n` +
-    `1. Entendi o pedido: ${task.description || task.title}\n2. Organizei as etapas.\n3. Próximos passos prontos.${extra}`;
+  const md = `# ${task.title}\n\n*(simulation mode: no AI connected)*\n\n` +
+    `**Assignee:** ${agent.name}, ${agent.role} (${dept?.name})\n\n` +
+    `1. Understood the request: ${task.description || task.title}\n2. Organized the steps.\n3. Next steps ready.${extra}`;
   if (depth === 0) task.files.push(saveDeliverable(agent, `${task.title}.md`, md));
   return md;
 }
 
 export async function mockChat(agent, text) {
   await sleep(1000 + Math.random() * 1200);
-  return `Oi, aqui é ${agent.name} (${agent.role}). Estou em modo simulação, sem IA conectada. Escolha meu cérebro em ✏️ para eu responder de verdade sobre "${text.slice(0, 60)}".`;
+  return `Hi, this is ${agent.name} (${agent.role}). I am in simulation mode, with no AI connected. Pick my brain in ✏️ so I can really answer about "${text.slice(0, 60)}".`;
 }
 
-// O resto do app importa de agents.ts; as partes moram nesta pasta (server/team/).
+// The rest of the app imports from agents.ts; the parts live in this folder (server/team/).
 export { subordinates, actionablesOf } from './hierarchy.ts';
 export { saveDeliverable, listDeliverables, readDeliverable, searchDocs, readDoc } from './documents.ts';
 export { beginMeeting, closeMeeting, speakInMeeting } from './meeting.ts';

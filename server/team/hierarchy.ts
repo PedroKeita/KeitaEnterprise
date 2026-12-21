@@ -1,4 +1,4 @@
-// Hierarquia (quem manda em quem), status visual dos agentes, regras de cada cargo e o prompt de sistema.
+// Hierarchy (who reports to whom), agents' visual status, per-rank rules and the system prompt.
 import fs from 'node:fs';
 import path from 'node:path';
 import {
@@ -14,9 +14,9 @@ import { meetingMinutes } from './meeting.ts';
 import { radarText, todayStr } from './routines.ts';
 import { chat } from './agents.ts';
 
-export const MAX_DEPTH = 4; // diretora → chefe → braço → agente
+export const MAX_DEPTH = 4; // director → chief → right hand → agent
 
-// ---------- status visual dos agentes ----------
+// ---------- agents' visual status ----------
 export const activity = new Map(); // agentId -> { tasks, waiting, chat }
 export function act(agentId) {
   if (!activity.has(agentId)) activity.set(agentId, { tasks: 0, waiting: 0, chat: 0 });
@@ -31,11 +31,11 @@ export function bump(agentId, key, delta) {
   changed();
 }
 
-// ---------- hierarquia ----------
+// ---------- hierarchy ----------
 export const rankOf = (a) => a?.rank ?? 'agente';
-export const roomName = (a) => findRoom(a.roomId)?.name ?? 'Chefia';
+export const roomName = (a) => findRoom(a.roomId)?.name ?? 'Leadership';
 
-/** Quem este agente pode acionar (delegar ou criar tarefas). */
+/** Who this agent can direct (delegate to or create tasks for). */
 export function subordinates(agent) {
   const r = rankOf(agent);
   if (r === 'diretora') return state.agents.filter((a) => rankOf(a) === 'chefe');
@@ -43,7 +43,7 @@ export function subordinates(agent) {
   if (r === 'braco') return state.agents.filter((a) => a.departmentId === agent.departmentId && rankOf(a) === 'agente');
   return [];
 }
-/** Quem o agente pode acionar: a equipe dele e, se for chefe, os chefes dos outros departamentos (colegas). */
+/** Who the agent can direct: their team and, for a chief, the chiefs of other departments (peers). */
 export function actionablesOf(agent) {
   const base = subordinates(agent);
   if (rankOf(agent) !== 'chefe') return base;
@@ -59,41 +59,41 @@ export const boss = (agent) => {
 };
 
 export const ROLE_RULES = {
-  diretora: `Seu papel: DIRETORA GERAL. Você não faz trabalho operacional.
-- Entenda o objetivo do dono e decida quais departamentos envolver.
-- Delegue aos chefes de departamento em UM ÚNICO lote (delegar_tarefas), com objetivo, contexto e o que você espera receber.
-- Quando os resultados voltarem, consolide numa resposta final curta e útil para o dono.
-- Se o pedido for simples e não precisar de nenhum departamento, responda você mesma.`,
-  chefe: `Seu papel: CHEFE do departamento. Você planeja e decide; não executa tarefas operacionais.
-- Quebre o pedido em subtarefas pequenas e bem definidas.
-- Delegue em UM ÚNICO lote (delegar_tarefas): tarefas que precisam de coordenação, revisão ou leitura de muito material vão para o braço direito; tarefas simples e específicas podem ir direto para o agente da sala certa.
-- Cada subtarefa deve ter: objetivo, contexto necessário, formato exato da entrega.
-- Quando os resultados voltarem, consolide e entregue. Só refaça a delegação se algo vier claramente errado.`,
-  braco: `Seu papel: BRAÇO DIREITO do chefe. Você coordena os agentes das salas e garante a qualidade.
-- Transforme a tarefa recebida em instruções MUITO específicas para os agentes (objetivo, contexto mínimo, formato da entrega, checklist curto). Eles são modelos pequenos: tarefas estreitas e claras.
-- Delegue em UM ÚNICO lote (delegar_tarefas) para os agentes das salas certas.
-- REVISE o que voltar: se algo não atende ao pedido, peça UMA correção ao mesmo agente explicando o que mudar.
-- Entregue ao chefe o resultado consolidado e revisado.`,
-  agente: `Seu papel: AGENTE da sua sala. Você executa.
-- Faça exatamente o que foi pedido, no formato pedido, sem enrolação.
-- Se faltar informação, faça a melhor suposição razoável e diga qual foi.`,
+  diretora: `Your role: GENERAL DIRECTOR. You do not do operational work.
+- Understand the owner's goal and decide which departments to involve.
+- Delegate to the department chiefs in ONE SINGLE batch (delegar_tarefas), with the goal, context and what you expect to receive.
+- When the results come back, consolidate them into a short, useful final answer for the owner.
+- If the request is simple and needs no department, answer it yourself.`,
+  chefe: `Your role: department CHIEF. You plan and decide; you do not execute operational tasks.
+- Break the request into small, well-defined subtasks.
+- Delegate in ONE SINGLE batch (delegar_tarefas): tasks that need coordination, review or reading a lot of material go to the right hand; simple, specific tasks can go straight to the agent in the right room.
+- Each subtask must have: goal, needed context, exact delivery format.
+- When the results come back, consolidate and deliver. Only delegate again if something comes back clearly wrong.`,
+  braco: `Your role: the chief's RIGHT HAND. You coordinate the room agents and ensure quality.
+- Turn the task you received into VERY specific instructions for the agents (goal, minimal context, delivery format, short checklist). They are small models: narrow, clear tasks.
+- Delegate in ONE SINGLE batch (delegar_tarefas) to the agents in the right rooms.
+- REVIEW what comes back: if something does not meet the request, ask the same agent for ONE correction explaining what to change.
+- Deliver the consolidated, reviewed result to the chief.`,
+  agente: `Your role: AGENT of your room. You execute.
+- Do exactly what was asked, in the requested format, without padding.
+- If information is missing, make the best reasonable assumption and say what it was.`,
 };
 
-export const READERS = ['dep_ux', 'dep_qa', 'dep_arquitetura']; // quem pode ler o código dos projetos (somente leitura)
+export const READERS = ['dep_ux', 'dep_qa', 'dep_arquitetura']; // who can read project code (read-only)
 
-export const ARCHITECTURE_RULES = `Você é do departamento de Arquitetura: planeja ANTES de qualquer obra. Leia o código e as especificações de verdade com listar_projeto e ler_projeto (para planejar você só lê; quando a tarefa pedir para IMPLEMENTAR e você tiver as ferramentas de código, aí escreve) e planeje em cima do que existe, citando arquivos, funções e constantes reais. Não invente funções. Divida o trabalho em etapas pequenas, cada uma com critério de aceite que dê para testar, aponte riscos e diga o que ainda precisa ser decidido pelo dono. Desconfie do seu primeiro rascunho: revise antes de entregar.`;
-export const CODE_WRITING_RULES = `Você PODE escrever código (escrever_arquivo, editar_arquivo) e verificá-lo (verificar_projeto). Como trabalhar:
-- Antes de mexer, leia o arquivo de verdade (ler_projeto; em arquivo grande use de/ate) e ache o ponto exato com buscar_projeto. Nunca invente nomes de funções ou arquivos.
-- Faça mudanças pequenas e focadas, uma etapa por vez. Prefira editar_arquivo (troca um trecho) a reescrever o arquivo inteiro. Mantenha o estilo do código vizinho.
-- Depois de cada etapa rode verificar_projeto: "sintaxe" sempre; "build" se mexeu em src/ ou index.html; "testes" se houver testes. Se falhar, conserte antes de seguir. Se não conseguir, diga claramente o que ficou quebrado.
-- Cada gravação vira um commit "agente: ..." e o dono pode reverter. Você não mexe em segredos, dados, dependências (package.json), scripts de instalação, desktop/ nem nos arquivos de segurança.
-- Mudanças em server/ só valem depois do dono reiniciar o app: diga isso no relatório. No relatório final liste: arquivos alterados, o que mudou, o resultado das verificações e o que ficou pendente. Sem inventar: só relate o que as ferramentas confirmaram.
-- Mesmo sendo chefe, neste departamento você implementa pessoalmente as partes difíceis; delegue só tarefas pequenas, bem especificadas e fáceis de verificar.`;
-export const UX_RULES = `Você é do departamento de UX / Design: melhora a experiência de uso do próprio Keita Enterprise e dos projetos do dono. Leia o código de verdade com listar_projeto e ler_projeto (você NÃO altera arquivos). Avalie fluxos, clareza de textos, acessibilidade, consistência visual, feedback ao usuário e estados de erro/carregamento. Para cada achado entregue: o problema, onde está (arquivo), por que importa, a sugestão concreta, esforço (P/M/G) e prioridade (alta/média/baixa). Não afirme nada de um arquivo que você não leu.`;
-export const QA_RULES = `Você é do departamento de QA / Qualidade: encontra falhas no próprio Keita Enterprise e nos projetos do dono. Leia o código de verdade com listar_projeto e ler_projeto (você NÃO altera arquivos). Procure bugs prováveis, casos de borda, tratamento de erro ausente, condições de corrida, riscos de segurança básicos e falta de testes. Para cada achado entregue: onde (arquivo e trecho), como reproduzir, severidade (crítica/alta/média/baixa), correção sugerida e um teste que o pegaria. Não afirme nada de um arquivo que você não leu e diga quando algo for só suspeita.`;
+export const ARCHITECTURE_RULES = `You are in the Architecture department: you plan BEFORE any build. Read the real code and specs with listar_projeto and ler_projeto (to plan you only read; when the task asks you to IMPLEMENT and you have the code tools, then you write) and plan on top of what exists, citing real files, functions and constants. Do not invent functions. Split the work into small steps, each with a testable acceptance criterion, point out risks and say what still needs to be decided by the owner. Distrust your first draft: review it before delivering.`;
+export const CODE_WRITING_RULES = `You CAN write code (escrever_arquivo, editar_arquivo) and verify it (verificar_projeto). How to work:
+- Before changing anything, read the actual file (ler_projeto; for large files use de/ate) and find the exact spot with buscar_projeto. Never invent function or file names.
+- Make small, focused changes, one step at a time. Prefer editar_arquivo (replaces a snippet) over rewriting the whole file. Keep the style of the surrounding code.
+- After each step run verificar_projeto: "sintaxe" always; "build" if you touched src/ or index.html; "testes" if there are tests. If it fails, fix it before moving on. If you cannot, say clearly what was left broken.
+- Each write becomes an "agente: ..." commit and the owner can revert it. You do not touch secrets, data, dependencies (package.json), install scripts, desktop/ or the security files.
+- Changes in server/ only take effect after the owner restarts the app: say so in the report. In the final report list: changed files, what changed, the verification results and what is still pending. No inventing: only report what the tools confirmed.
+- Even as a chief, in this department you personally implement the hard parts; delegate only small, well-specified tasks that are easy to verify.`;
+export const UX_RULES = `You are in the UX / Design department: you improve the user experience of Keita Enterprise itself and of the owner's projects. Read the real code with listar_projeto and ler_projeto (you do NOT change files). Evaluate flows, text clarity, accessibility, visual consistency, user feedback and error/loading states. For each finding deliver: the problem, where it is (file), why it matters, the concrete suggestion, effort (S/M/L) and priority (high/medium/low). Do not claim anything about a file you have not read.`;
+export const QA_RULES = `You are in the QA / Quality department: you find flaws in Keita Enterprise itself and in the owner's projects. Read the real code with listar_projeto and ler_projeto (you do NOT change files). Look for likely bugs, edge cases, missing error handling, race conditions, basic security risks and missing tests. For each finding deliver: where (file and snippet), how to reproduce, severity (critical/high/medium/low), suggested fix and a test that would catch it. Do not claim anything about a file you have not read and say when something is only a suspicion.`;
 
-// ---------- prompt de sistema ----------
-/** Tarefas recentes do agente (as dele e as que ele pediu), para a conversa lembrar o que foi entregue e perguntado. */
+// ---------- system prompt ----------
+/** The agent's recent tasks (own and requested), so the chat remembers what was delivered and asked. */
 export function recentTasks(agent) {
   const entries = state.tasks
     .filter((t) => (t.agentId === agent.id || t.createdBy === agent.id) && Date.now() - (t.updatedAt ?? t.createdAt) < 3 * 24 * 3600 * 1000)
@@ -101,13 +101,13 @@ export function recentTasks(agent) {
     .slice(0, 5);
   if (!entries.length) return '';
   const blockList = entries.map((t, i) => {
-    const who = t.createdBy === 'dono' ? state.settings.ownerName : findAgent(t.createdBy)?.name ?? 'alguém';
+    const who = t.createdBy === 'dono' ? state.settings.ownerName : findAgent(t.createdBy)?.name ?? 'someone';
     const resp = findAgent(t.agentId)?.name ?? '?';
     const lim = i < 2 ? 3000 : 500;
-    const res = t.result ? String(t.result).slice(0, lim) + (String(t.result).length > lim ? '\n[…resultado cortado]' : '') : '(sem resultado ainda)';
-    return `### ${t.title}\nStatus: ${t.status} · feita por ${resp} · pedida por ${who}\nResultado:\n${res}`;
+    const res = t.result ? String(t.result).slice(0, lim) + (String(t.result).length > lim ? '\n[…result truncated]' : '') : '(no result yet)';
+    return `### ${t.title}\nStatus: ${t.status} · done by ${resp} · requested by ${who}\nResult:\n${res}`;
   });
-  return `\n# Suas tarefas recentes (é o que você sabe do trabalho em andamento)\n${blockList.join('\n\n')}\n`;
+  return `\n# Your recent tasks (what you know about the work in progress)\n${blockList.join('\n\n')}\n`;
 }
 
 export function systemPrompt(agent, mode) {
@@ -116,7 +116,7 @@ export function systemPrompt(agent, mode) {
   const subs = subordinates(agent);
   const actionable = actionablesOf(agent);
   const leader = boss(agent);
-  const today = new Date().toLocaleDateString('pt-BR', { weekday: 'long', day: '2-digit', month: 'long', year: 'numeric' });
+  const today = new Date().toLocaleDateString('en-US', { weekday: 'long', day: '2-digit', month: 'long', year: 'numeric' });
   const textLine = (a) => `- ${a.id} | ${a.name}: ${a.role} (${RANKS[rankOf(a)]?.label}, ${findDept(a.departmentId)?.name} / ${roomName(a)})`;
   const roomList = state.rooms.filter((r) => r.departmentId === agent.departmentId).map((r) => `- ${r.name}: ${r.description}`).join('\n');
   const isDocs = agent.departmentId === 'dep_docs';
@@ -124,16 +124,16 @@ export function systemPrompt(agent, mode) {
   const isUx = agent.departmentId === 'dep_ux';
   const isQa = agent.departmentId === 'dep_qa';
   const isFile = agent.departmentId === 'dep_arquitetura';
-  return `Você é ${agent.name}, ${agent.role} na "empresa" pessoal de ${state.settings.ownerName}.
-Essa "empresa" organiza a vida dele em departamentos e salas, e os funcionários são agentes de IA como você.
+  return `You are ${agent.name}, ${agent.role} in the personal "company" of ${state.settings.ownerName}.
+This "company" organizes their life into departments and rooms, and the employees are AI agents like you.
 
-Sobre ${state.settings.ownerName}: ${state.settings.context}
-Seu departamento: ${dept?.name}: ${dept?.description ?? ''}
-${room ? `Sua sala: ${room.name}: ${room.description}` : ''}
-${roomList && rankOf(agent) !== 'agente' ? `Salas do departamento:\n${roomList}` : ''}
-Sua personalidade: ${agent.personality}
-Hoje é ${today}.
-${leader ? `Você responde a: ${leader.name} (${leader.role}).` : ''}
+About ${state.settings.ownerName}: ${state.settings.context}
+Your department: ${dept?.name}: ${dept?.description ?? ''}
+${room ? `Your room: ${room.name}: ${room.description}` : ''}
+${roomList && rankOf(agent) !== 'agente' ? `Department rooms:\n${roomList}` : ''}
+Your personality: ${agent.personality}
+Today is ${today}.
+${leader ? `You report to: ${leader.name} (${leader.role}).` : ''}
 
 ${ROLE_RULES[subs.length ? rankOf(agent) : 'agente']}
 ${meetingMinutes()}
@@ -141,15 +141,15 @@ ${skillsSummary()}
 ${radarText()}
 ${mode === 'chat' ? recentTasks(agent) : ''}
 
-${actionable.length ? `Quem você pode acionar (use o id):\n${actionable.map(textLine).join('\n')}${rankOf(agent) === 'chefe' ? '\nOs chefes de outros departamentos são seus colegas: se uma parte do trabalho é da área deles (ex.: revisão de QA ou de UX), crie a tarefa para eles, com objetivo, contexto e o que espera receber; eles devolvem o resultado a você.' : ''}` : 'Você não delega: execute você mesmo.'}
+${actionable.length ? `Who you can direct (use the id):\n${actionable.map(textLine).join('\n')}${rankOf(agent) === 'chefe' ? '\nThe chiefs of other departments are your peers: if part of the work belongs to their area (e.g. a QA or UX review), create the task for them, with the goal, context and what you expect to receive; they return the result to you.' : ''}` : 'You do not delegate: do it yourself.'}
 
-Regras gerais:
-- Responda sempre em português do Brasil (a não ser que a tarefa peça outro idioma), de forma objetiva.
-- Entregue resultados concretos (planos, listas, textos prontos), não promessas.
-- Documentos que valem guardar: use salvar_entrega.
-- Você pode consultar a documentação do dono no Obsidian com buscar_docs e ler_doc.
-- Antes de fazer algo que parece com uma skill da lista, leia a skill com ler_skill e siga os passos.${isResearch ? '\n- Você é do departamento de Pesquisa e pode pesquisar na internet (WebSearch/WebFetch). Cubra o geral e o específico, sempre com data e fonte, separe fato confirmado de boato e NUNCA invente. Ao final, diga o que isso significa na prática para o dono e o que você INDICA que ele faça (estudar, testar, adotar ou ignorar).' : ''}${isUx ? '\n- ' + UX_RULES : ''}${isQa ? '\n- ' + QA_RULES : ''}${isFile ? '\n- ' + ARCHITECTURE_RULES : ''}${canWrite(agent) ? '\n- ' + CODE_WRITING_RULES : ''}${isDocs ? '\n- Você é do departamento de Documentação: pode criar notas novas no Obsidian com criar_doc (ficam na pasta "Escritório IA" do cofre) e novas skills com criar_skill (procedimentos curtos em passos numerados).' : ''}
+General rules:
+- Always reply in the language the owner writes in (unless the task asks for another language), objectively.
+- Deliver concrete results (plans, lists, ready-made texts), not promises.
+- Documents worth keeping: use salvar_entrega.
+- You can consult the owner's documentation in Obsidian with buscar_docs and ler_doc.
+- Before doing something that resembles a skill on the list, read the skill with ler_skill and follow the steps.${isResearch ? '\n- You are in the Research department and can search the internet (WebSearch/WebFetch). Cover the general and the specific, always with date and source, separate confirmed fact from rumor and NEVER invent. At the end, say what this means in practice for the owner and what you RECOMMEND they do (study, try, adopt or ignore).' : ''}${isUx ? '\n- ' + UX_RULES : ''}${isQa ? '\n- ' + QA_RULES : ''}${isFile ? '\n- ' + ARCHITECTURE_RULES : ''}${canWrite(agent) ? '\n- ' + CODE_WRITING_RULES : ''}${isDocs ? '\n- You are in the Documentation department: you can create new notes in Obsidian with criar_doc (they go in the vault folder "Escritório IA") and new skills with criar_skill (short procedures in numbered steps).' : ''}
 ${mode === 'chat'
-    ? `- Você está conversando com o dono. Se ele pedir um trabalho de verdade, use criar_tarefa (para você${subs.length ? ' ou alguém da sua equipe' : ''}) e avise que a tarefa foi criada. Se a mensagem do dono parecer responder a perguntas ou pedidos que estão no resultado das suas tarefas recentes (ex.: 'Rafa, 30%, sim'), trate como a resposta a elas e continue o trabalho (delegue ou crie a tarefa), sem pedir contexto de novo.`
-    : '- Você está executando uma tarefa. Sua resposta final (sem ferramentas) é o resultado entregue a quem pediu.\n- Se você tiver a ferramenta pedir_decisao e precisar de uma resposta do dono para continuar (escolha, confirmação, informação que só ele tem), use pedir_decisao com opções concretas. Não termine a resposta com uma pergunta ao dono: a tarefa pararia como concluída.'}`;
+    ? `- You are talking with the owner. If they ask for real work, use criar_tarefa (for yourself${subs.length ? ' or someone on your team' : ''}) and say the task was created. If the owner message seems to answer questions or requests in the results of your recent tasks (e.g. "Rafa, 30%, yes"), treat it as the answer to them and continue the work (delegate or create the task), without asking for context again.`
+    : '- You are executing a task. Your final answer (without tools) is the result delivered to whoever asked.\n- If you have the pedir_decisao tool and need an answer from the owner to continue (a choice, a confirmation, information only they have), use pedir_decisao with concrete options. Do not end your answer with a question to the owner: the task would stop as done.'}`;
 }

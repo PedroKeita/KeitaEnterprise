@@ -1,8 +1,8 @@
-// O "diretor": decide onde cada agente senta, para onde anda e o que ele está fazendo (estado visível).
-// Não desenha nada: as cenas (3D, 2D, Painel) recebem os planos e animam do jeito delas.
+// The "director": decides where each agent sits, where it walks and what it is doing (visible state).
+// It draws nothing: the scenes (3D, 2D, Panel) receive the plans and animate them their own way.
 import { Layout, cellKey, vec, type Point, type Vec3 } from './layout.ts';
 
-/** Um passo do plano de movimento. "walkHome" é resolvido na hora (rota da posição atual até a cadeira). */
+/** One step of the movement plan. "walkHome" is resolved on the spot (route from the current position to the chair). */
 export type Step =
   | { walk: Vec3[]; home?: boolean }
   | { walkHome: true }
@@ -15,7 +15,7 @@ export type Visible = 'livre' | 'trabalhando' | 'pensando' | 'falando' | 'aguard
 
 const RANK_ORDER = { diretora: 0, chefe: 1, braco: 2, agente: 3 };
 
-/** Cadeira de cada agente: na sala dele (ou na chefia do departamento), em ordem de hierarquia. */
+/** Each agent's chair: in its room (or the department's management room), in hierarchy order. */
 export function assignSeats(state, layout: Layout): Seat[] {
   const agents = [...state.agents].sort((a, b) => (RANK_ORDER[a.rank] ?? 3) - (RANK_ORDER[b.rank] ?? 3));
   const count = new Map<string, number>();
@@ -30,12 +30,12 @@ export function assignSeats(state, layout: Layout): Seat[] {
   return seats;
 }
 
-/** Caminho da posição atual até a cadeira (vazio se já está lá). */
+/** Path from the current position to the chair (empty if already there). */
 export function goHome(layout: Layout, pos: Point, home: Point): Step[] {
   return vec(pos.x, pos.y, pos.z).distanceTo(home) > 0.05 ? [{ walk: layout.route(pos, home) }] : [];
 }
 
-/** Reunião geral: cada participante (já em ordem de importância) vai a um lugar, saindo em ondas. */
+/** All-hands meeting: each participant (already in order of importance) goes to a spot, leaving in waves. */
 export function planMeeting(layout: Layout, ids: string[], positionOf: (id: string) => Point | null) {
   const spots = layout.meetingSpots(ids.length);
   return ids.flatMap((id, k) => {
@@ -46,12 +46,12 @@ export function planMeeting(layout: Layout, ids: string[], positionOf: (id: stri
   });
 }
 
-/** Fim da reunião: todo mundo volta para a mesa, com uma pequena espera aleatória. */
+/** End of the meeting: everyone goes back to their desk, with a small random delay. */
 export function planMeetingEnd(rand = Math.random): Step[] {
   return [{ wait: rand() * 1.5 }, { walkHome: true }];
 }
 
-/** Um agente vai até a mesa do outro, fala, ouve a resposta e volta. */
+/** An agent goes to another's desk, talks, hears the answer and comes back. */
 export function planVisit(layout: Layout, from: Point, targetHome: Point, text: string): Step[] {
   const spot = vec(targetHome.x, targetHome.y, targetHome.z).add(vec(0.9, 0, 0.3));
   return [
@@ -65,7 +65,7 @@ export function planVisit(layout: Layout, from: Point, targetHome: Point, text: 
   ];
 }
 
-/** Ocioso: às vezes vai tomar um café na copa do prédio e volta. Devolve null se fica na mesa. */
+/** Idle: sometimes goes for coffee in the building's kitchen and comes back. Returns null if it stays at the desk. */
 export function planCoffee(layout: Layout, pos: Point, home: Point, rand = Math.random): Step[] | null {
   const spots = layout.pantrySpots[layout.buildingOf(home)?.id ?? '_'];
   if (!(rand() < 0.45) || !spots?.length) return null;
@@ -73,7 +73,7 @@ export function planCoffee(layout: Layout, pos: Point, home: Point, rand = Math.
   return [{ walk: layout.route(pos, spot) }, { wait: 6 + rand() * 8 }, { walkHome: true }];
 }
 
-/** Estado que a cena mostra (com texto, não só cor). */
+/** State the scene shows (with text, not only color). */
 export function visibleState(a: { status?: string; meeting?: unknown; thinking?: boolean; speaking?: boolean }): Visible {
   if (a.meeting) return 'reuniao';
   if (a.speaking) return 'falando';

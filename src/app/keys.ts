@@ -5,17 +5,17 @@ import { ctx } from './ctx.ts';
 import { setMode, scene } from './scene.ts';
 import { runAction } from './shell.ts';
 
-// ---------- atalhos de teclado ----------
+// ---------- keyboard shortcuts ----------
 export function shortcutsModal() {
   document.querySelector<HTMLElement>('#modal-root .modal-x, #modal-root [data-close]')?.click();
   modal({
-    title: 'Atalhos do teclado',
-    body: `<p class="sub">Os atalhos com <kbd>Alt</kbd> ou <kbd>Ctrl</kbd> funcionam até enquanto você digita. Tab e Shift + Tab andam entre os botões; Enter ou Espaço apertam.</p>${shortcutsTable(escape, ctx.prefs.singleKeys)}`,
+    title: 'Keyboard shortcuts',
+    body: `<p class="sub">Shortcuts with <kbd>Alt</kbd> or <kbd>Ctrl</kbd> work even while you type. Tab and Shift + Tab move between buttons; Enter or Space presses them.</p>${shortcutsTable(escape, ctx.prefs.singleKeys)}`,
     foot: '<button class="primary">Fechar</button>',
   });
 }
 
-/** Áreas da tela para o F6: topo, menu, cena/painel e o painel lateral aberto. */
+/** Screen areas for F6: top, menu, scene/panel and the open side panel. */
 export function cycleRegion(back: boolean) {
   const regions = ['.topbar', '.rail', '.scene-tools', '#scene', '#sidebar', '#meeting', '#board', '.base']
     .map((s) => document.querySelector<HTMLElement>(s))
@@ -28,7 +28,7 @@ export function cycleRegion(back: boolean) {
   target.focus();
 }
 
-/** Atalho 'view-3d' / 'view-2d' / 'view-panel' para o modo da cena ('3d', '2d', 'painel'). */
+/** Shortcut 'view-3d' / 'view-2d' / 'view-panel' to the scene mode ('3d', '2d', 'painel'). */
 const viewOf = (id: string) => ({ 'view-panel': 'painel' })[id] ?? id.slice(5);
 
 export function runShortcut(id: string) {
@@ -45,14 +45,14 @@ export function runShortcut(id: string) {
 addEventListener('keydown', (e) => {
   if (e.defaultPrevented || e.repeat) return;
   const s = matchShortcut(e, isTyping(document.activeElement), ctx.prefs.singleKeys);
-  if (!s || s.id === 'team') return; // Ctrl+K já tem o seu
+  if (!s || s.id === 'team') return; // Ctrl+K already has its own
   const modalOpen = !!document.querySelector('#modal-root')?.children.length;
   if (modalOpen && s.id !== 'show-shortcuts') return;
   e.preventDefault();
   runShortcut(s.id);
 });
 
-/** Diz aos leitores de tela qual atalho cada botão tem. */
+/** Tells screen readers which shortcut each button has. */
 for (const s of SHORTCUTS) {
   if (s.info || !s.aria) continue;
   const sel = s.id.startsWith('view-') ? `[data-view="${viewOf(s.id)}"]` : `[data-action="${s.id}"]`;
