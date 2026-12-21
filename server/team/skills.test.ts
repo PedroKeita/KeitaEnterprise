@@ -47,7 +47,7 @@ test('every starter skill is in English and has a name and description', () => {
   seedSkills();
   for (const f of fs.readdirSync(skillsDir()).filter((x) => x.endsWith('.md') && x !== 'prioritize-tasks.md')) {
     const text = fs.readFileSync(path.join(skillsDir(), f), 'utf8');
-    assert.match(text, /^---\nname: [a-z-]+\ndescription: .+\n---/, f);
+    assert.match(text, /^---\r?\nname: [a-z-]+\r?\ndescription: .+\r?\n---/, f);
     assert.doesNotMatch(text, /\b(Formato da entrega|Use quando|Liste|Confira)\b/, f);
   }
   assert.equal(contentHash('a\r\nb'), contentHash('a\nb'));
