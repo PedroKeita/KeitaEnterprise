@@ -1,3 +1,4 @@
+import { treeUsage, usageText } from '../app/usage.ts';
 // Task in progress (Figma W05): panel on the right, with the office beside it showing the agent.
 // Shows the stage (instead of a percentage), the key moments, the delegated parts and a preview of the result.
 import { boardEmbed } from './board.ts';
@@ -81,7 +82,7 @@ function html(t) {
       <div class="task-panel-who">
         <span class="initials" aria-hidden="true">${escape(initials(a?.name))}</span>
         <span class="text-body-strong">${escape(a?.name ?? '—')}${d ? ` · ${escape(d.name)}` : ''}</span>
-        <span class="text-mono sub task-panel-meta">${escape(brain.split(' · ')[0] || 'Automatic AI')} / ${minutes((running ? Date.now() : t.updatedAt) - started)}</span>
+        <span class="text-mono sub task-panel-meta">${escape(brain.split(' · ')[0] || 'Automatic AI')} / ${minutes((running ? Date.now() : t.updatedAt) - started)}${usageText(treeUsage(t, ctx.state.tasks)) ? ` / ${escape(usageText(treeUsage(t, ctx.state.tasks)))}` : ''}</span>
       </div>
       <ol class="stepper" aria-label="Stages">${stages(t).map((s) => `<li class="${s.state}" ${s.state === 'now' ? 'aria-current="step"' : ''}>${escape(s.label)}</li>`).join('')}</ol>
       ${t.pausar ? '<p class="sub">Pause requested: it stops after the current step.</p>' : ''}

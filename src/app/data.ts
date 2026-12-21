@@ -1,5 +1,6 @@
 import { $, api, escape } from '../ui/util.ts';
 import { ctx } from './ctx.ts';
+import { renderSimulationBand } from '../screens/simulation.ts';
 
 export async function loadModels() {
   ctx.models = await api('/models');
@@ -13,7 +14,8 @@ export async function loadModels() {
   badge.className = 'badge ' + (cb.some((c) => c.estado === 'ok') ? 'live' : 'mock');
   badge.title = cb.map((c) => `${c.nome}: ${c.estado === 'ok' ? `connected${c.versao ? ` (${c.versao})` : ''}${c.chamadas ? ` · ${c.chamadas} tasks ok since it opened` : ''}`
     : c.estado === 'sem_cota' ? `out of quota, back ${new Date(c.volta).toLocaleString('en-US')}` : 'not installed or not logged in'}${c.ultimoErro && c.estado === 'ok' ? `\n   last error: ${c.ultimoErro}` : ''}`).join('\n') +
-    `\n\nLocal (Ollama): ${ollama.online ? 'ligado' : 'desligado'} · Gemini API: ${gemini.configured ? 'configurado' : 'sem chave'}`;
+    `\n\nLocal (Ollama): ${ollama.online ? 'on' : 'off'} · Gemini API: ${gemini.configured ? 'configured' : 'no key'}`;
+  renderSimulationBand();
 }
 
 export const modelSelect = (current = '', name = 'model', auto = 'Automatic') => {

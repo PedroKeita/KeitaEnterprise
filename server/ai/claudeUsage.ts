@@ -30,13 +30,28 @@ function readToken(): string | null {
   } catch { return null; }
 }
 
+/**
+ * After a 429 (too many requests) the next reading waits longer: Retry-After when given, else doubling
+ * from 6 to 60 minutes (V2 / O7; Orca notes this endpoint throttles polling). Success resets it. Pure.
+ */
+export function nextBackoff(status: number, retryAfter: string | null, current: number): number {
+  if (status !== 429) return 0;
+  const seconds = Number(retryAfter);
+  if (Number.isFinite(seconds) && seconds > 0) return Math.min(3600_000, seconds * 1000);
+  return Math.min(3600_000, Math.max(6 * 60_000, current * 2));
+}
+
 let warned = false;
+let backoffMs = 0, waitUntil = 0;
 export async function refreshClaudeUsage(): Promise<boolean> {
+  if (Date.now() < waitUntil) return false;
   const token = readToken();
   if (!token) return false;
   try {
     const r = await fetch(USAGE_URL, { headers: { Authorization: `Bearer ${token}`, 'anthropic-beta': 'oauth-2025-04-20' }, signal: AbortSignal.timeout(10000) });
-    if (!r.ok) throw new Error(`status ${r.status}`);
+    backoffMs = nextBackoff(r.status, r.headers.get('retry-after'), backoffMs);
+    waitUntil = backoffMs ? Date.now() + backoffMs : 0;
+    if (!r.ok) throw new Error(`status ${r.status}${backoffMs ? `; next reading in ${Math.round(backoffMs / 60000)} min` : ''}`);
     const windowList = usageWindows(await r.json());
     if (!windowList) return false;
     recordLimit('claude', { rate_limit_info: windowList });

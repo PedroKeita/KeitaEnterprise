@@ -1,3 +1,4 @@
+import { emptyState } from '../ui/empty.ts';
 import { $, STATUS, api, ago, toast, md, escape } from '../ui/util.ts';
 import { modal } from '../ui/modal.ts';
 import { decisionsModal } from './decisions.ts';
@@ -12,7 +13,7 @@ import { deliverablesModal } from './deliverables.ts';
 
 export function taskList(agentId) {
   const ts = ctx.state.tasks.filter((t) => !agentId || t.agentId === agentId).sort((x, y) => y.createdAt - x.createdAt);
-  if (!ts.length) return '<div class="sub">No tasks yet.</div>';
+  if (!ts.length) return emptyState({ icon: '☰', title: 'No tasks yet.', text: 'Tasks you give this employee show up here, with their state.' });
   return ts.map(taskCard).join('');
 }
 export function taskCard(t) {

@@ -35,6 +35,9 @@ const mat = (color, extra = {}) => {
   if (!m) { m = ownMaterial(color, extra); MATERIALS.set(apiKey, m); }
   return m;
 };
+/** Shared unlit materials (lamps, signs): one per color, so they merge and don't each cost a draw call. */
+const BASICS = new Map<string, THREE.MeshBasicMaterial>();
+const basic = (color: string) => { let m = BASICS.get(color); if (!m) { m = new THREE.MeshBasicMaterial({ color }); BASICS.set(color, m); } return m; };
 const BOXES = new Map<string, THREE.BoxGeometry>();
 const boxNode = (w, h, d) => {
   const keyName = `${w}|${h}|${d}`;
@@ -63,8 +66,46 @@ function box(w, h, d, color, x = 0, y = 0, z = 0) {
  */
 export function mergeStatics(worldGroup: THREE.Object3D): number {
   let removed = 0;
+  for (const group of worldGroup.children) removed += mergeGroup(group);
+  return removed;
+}
+
+/**
+ * Performance (3D-L3): world groups that the floor/building cut always shows and hides together (same building,
+ * floor and flags) go under one parent, so mergeStatics joins a whole floor instead of room by room.
+ * The parent carries the same flags; positions stay the same (the world sits at the origin).
+ */
+export function bucketByVisibility(world: THREE.Object3D) {
+  const keyOf = (c: THREE.Object3D) => {
+    const u = c.userData;
+    const y = Math.round((u.floorY ?? c.position.y) * 2) / 2;
+    return JSON.stringify([u.buildingId ?? null, y, !!u.roof, !!u.front, !!u.bridge, !!u.slab, !!u.allFloors]);
+  };
+  const buckets = new Map<string, THREE.Object3D[]>();
+  for (const c of [...world.children]) {
+    if ((c as any).isCSS2DObject || c.userData?.pendant || c.userData?.keepAlone) continue;
+    const k = keyOf(c);
+    (buckets.get(k) ?? buckets.set(k, []).get(k)).push(c);
+  }
+  for (const [k, list] of buckets) {
+    if (list.length < 2) continue;
+    const [buildingId, y, roof, front, bridge, slab, allFloors] = JSON.parse(k);
+    const parent = new THREE.Group();
+    Object.assign(parent.userData, { buildingId, floorY: y, roof, front, bridge, slab, allFloors, bucket: true });
+    for (const c of list) {
+      const u = c.userData;
+      if (u.floorY == null) u.floorY = c.position.y;
+      parent.add(c); // the world is at the origin: the child's position does not change
+    }
+    world.add(parent);
+  }
+}
+
+/** Merges the static meshes of one group that share a material (see mergeStatics). */
+export function mergeGroup(group: THREE.Object3D): number {
+  let removed = 0;
   const inverse = new THREE.Matrix4();
-  for (const group of worldGroup.children) {
+  {
     group.updateMatrixWorld(true);
     inverse.copy(group.matrixWorld).invert();
     const batches = new Map<string, THREE.Mesh[]>();
@@ -393,6 +434,7 @@ export class Office implements SceneView {
     this.buildOutdoors();
     // whatever didn't say which building it belongs to (rooms, desks) inherits it by position
     for (const child of this.world.children) if (!('buildingId' in child.userData) && !child.userData.allFloors) child.userData.buildingId = this.buildingOf(child.position)?.id ?? null;
+    bucketByVisibility(this.world); // 3D-L3: pieces that always show and hide together merge together
     mergeStatics(this.world);
     if (this.currentFloor && !this.floors.some((f) => f.key === this.currentFloor)) this.currentFloor = null;
     if (this.currentBuilding && !this.buildings.some((b) => b.id === this.currentBuilding)) this.currentBuilding = null;
@@ -618,16 +660,18 @@ export class Office implements SceneView {
     const g = new THREE.Group();
     g.position.copy(this.origin(cell));
     const C = this.C;
-    g.add(box(C, 0.12, C, '#e0e7ff', C / 2, 0.06, C / 2));
-    const rug = box(C - 1.6, 0.03, C - 3.4, '#c7d2fe', C / 2, 0.135, C / 2 + 1.2);
+    // new style (3D-L2): warm floor, wooden stage and lectern, dark frames
+    const look = pieces.palette();
+    this.roomFloor(g, '#6d6fc4', 0.9);
+    const rug = box(C - 1.6, 0.03, C - 3.4, '#d8d0bf', C / 2, 0.135, C / 2 + 1.2);
     rug.castShadow = false;
     g.add(rug);
-    this.roomWalls(g, cell, '#6366f1', '#eef2ff');
+    this.roomWalls(g, cell, '#6d6fc4');
     // the CEO's stage and lectern
-    g.add(box(C - 2, 0.25, 2, '#475569', C / 2, 0.2, 1.3));
-    g.add(box(0.9, 1.1, 0.5, '#1e293b', C / 2 + 2.2, 0.85, 1.1), box(1, 0.08, 0.6, '#6366f1', C / 2 + 2.2, 1.42, 1.1));
+    g.add(pieces.block(C - 2, 0.25, 2, look.woodDark, C / 2, 0.2, 1.3));
+    g.add(pieces.block(0.9, 1.1, 0.5, look.wood, C / 2 + 2.2, 0.85, 1.1), pieces.block(1, 0.08, 0.6, look.woodDark, C / 2 + 2.2, 1.42, 1.1));
     // big screen
-    g.add(box(4.4, 2.2, 0.1, '#0f172a', C / 2, 2.25, 0.15));
+    g.add(pieces.block(4.4, 2.2, 0.1, look.frame, C / 2, 2.25, 0.15));
     const view = new THREE.Mesh(new THREE.PlaneGeometry(4.1, 1.9), new THREE.MeshStandardMaterial({ color: '#1e1b4b', emissive: '#6366f1', emissiveIntensity: 0.55 }));
     view.position.set(C / 2, 2.25, 0.21);
     g.add(view);
@@ -683,10 +727,13 @@ export class Office implements SceneView {
     this.roomFloor(g, cell.color, 0.9);
     this.roomWalls(g, cell, '#94a3b8');
     if (kind === 'reuniao') {
-      g.add(box(4.6, 0.12, 2, '#78350f', C / 2, 0.86, C / 2 + 0.4), box(0.3, 0.8, 1, '#44403c', C / 2, 0.42, C / 2 + 0.4));
+      const look = pieces.palette();
+      g.add(pieces.block(4.6, 0.12, 2, look.wood, C / 2, 0.86, C / 2 + 0.4), pieces.block(0.3, 0.8, 1, look.woodDark, C / 2, 0.42, C / 2 + 0.4));
       for (let i = 0; i < 3; i++) for (const s of [-1, 1]) {
-        const x = C / 2 - 1.6 + i * 1.6, z = C / 2 + 0.4 + s * 1.5;
-        g.add(box(0.6, 0.1, 0.6, '#1e293b', x, 0.5, z), box(0.6, 0.6, 0.1, '#1e293b', x, 0.85, z + s * 0.28));
+        const ch = pieces.chair();
+        ch.position.set(C / 2 - 1.6 + i * 1.6, 0, C / 2 + 0.4 + s * 1.5);
+        ch.rotation.y = s > 0 ? 0 : Math.PI; // facing the table
+        g.add(ch);
       }
       const tx = cell.side === 'n' ? C - 2 : C / 2;
       g.add(box(2.8, 1.6, 0.08, '#0f172a', tx, 1.6, 0.15));
@@ -724,7 +771,7 @@ export class Office implements SceneView {
     g.add(shaft);
     g.add(box(2, 0.15, 2, '#94a3b8', ex, 0.2, ez));
     const ind = box(0.6, 0.22, 0.05, '#0f172a', ex, 2.85, C + 0.12);
-    const light = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 0.14), new THREE.MeshBasicMaterial({ color: '#22c55e' }));
+    const light = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 0.14), basic('#22c55e'));
     light.position.set(ex, 2.85, C + 0.15);
     g.add(ind, light);
     // zigzag stairs at the back of the core
@@ -833,7 +880,7 @@ export class Office implements SceneView {
     for (const v of L.v) for (let z = 2; z < this.size.z; z += 4) g.add(this.lightPanel(v, y, z, 0.5, 1.4));
   }
   lightPanel(x, y, z, w, d) {
-    const m = new THREE.Mesh(new THREE.BoxGeometry(w, 0.05, d), new THREE.MeshBasicMaterial({ color: '#fef9c3' }));
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w, 0.05, d), basic('#fef9c3'));
     m.position.set(x, y, z);
     return m;
   }
@@ -871,7 +918,7 @@ export class Office implements SceneView {
       const pad = new THREE.Mesh(new THREE.CylinderGeometry(r, r, 0.12, 24), mat('#334155'));
       pad.position.set(hx, 0.12, hz);
       pad.receiveShadow = true;
-      const ring = new THREE.Mesh(new THREE.RingGeometry(r * 0.78, r * 0.88, 32), new THREE.MeshBasicMaterial({ color: '#facc15' }));
+      const ring = new THREE.Mesh(new THREE.RingGeometry(r * 0.78, r * 0.88, 32), basic('#facc15'));
       ring.rotation.x = -Math.PI / 2;
       ring.position.set(hx, 0.19, hz);
       g.add(pad, ring);
@@ -885,7 +932,7 @@ export class Office implements SceneView {
       lid.position.set(P + C / 2 - 1.6, 5.65, P + C / 2);
       g.add(tank, lid);
       g.add(box(0.12, 4, 0.12, '#475569', P + C / 2 + 2, 4.8, P + C / 2 + 1));
-      const tip = new THREE.Mesh(new THREE.SphereGeometry(0.18, 8, 6), new THREE.MeshBasicMaterial({ color: '#ef4444' }));
+      const tip = new THREE.Mesh(new THREE.SphereGeometry(0.18, 8, 6), basic('#ef4444'));
       tip.position.set(P + C / 2 + 2, 6.9, P + C / 2 + 1);
       g.add(tip);
     }
@@ -1024,7 +1071,7 @@ export class Office implements SceneView {
     pole.position.y = 2.2;
     pole.castShadow = true;
     g.add(pole, box(1.2, 0.1, 0.1, '#334155', 0.5, 4.35, 0));
-    const bulb = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.12, 0.3), new THREE.MeshBasicMaterial({ color: '#fde68a' }));
+    const bulb = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.12, 0.3), basic('#fde68a'));
     bulb.position.set(1, 4.27, 0);
     g.add(bulb);
     g.position.set(x, 0, z);
@@ -1060,7 +1107,7 @@ export class Office implements SceneView {
     g.add(box(0.03, 1.2, 0.03, '#334155', 0, FH - 1.05, 0));
     const shade = new THREE.Mesh(new THREE.ConeGeometry(0.55, 0.4, 10, 1, true), mat(color, { side: THREE.DoubleSide }));
     shade.position.y = FH - 1.65;
-    const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.16, 8, 6), new THREE.MeshBasicMaterial({ color: '#fef3c7' }));
+    const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.16, 8, 6), basic('#fef3c7'));
     bulb.position.y = FH - 1.82;
     g.add(shade, bulb);
     g.position.set(x, 0, z);
@@ -1124,6 +1171,7 @@ export class Office implements SceneView {
     rug.group.visible = false;
     g.add(rug.group);
     (this.rugs ??= new Map()).set(agentId, rug);
+    mergeGroup(g); // 3D-L3: a desk is ~25 pieces; merged by material it costs a handful of draw calls
     g.userData.buildingId = this.buildingOf(g.position)?.id ?? null;
     this.world.add(g);
     this.desks?.push(g);

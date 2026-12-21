@@ -49,13 +49,13 @@ addEventListener('keydown', (e) => {
   const modalOpen = !!document.querySelector('#modal-root')?.children.length;
   if (modalOpen && s.id !== 'show-shortcuts') return;
   e.preventDefault();
-  runShortcut(s.id);
+  runShortcut(s.action ?? s.id);
 });
 
 /** Tells screen readers which shortcut each button has. */
 for (const s of SHORTCUTS) {
   if (s.info || !s.aria) continue;
-  const sel = s.id.startsWith('view-') ? `[data-view="${viewOf(s.id)}"]` : `[data-action="${s.id}"]`;
+  const sel = s.id.startsWith('view-') ? `[data-view="${viewOf(s.id)}"]` : `[data-action="${s.action ?? s.id}"]`;
   document.querySelectorAll<HTMLElement>(sel).forEach((el) => {
     const prev = el.getAttribute('aria-keyshortcuts');
     el.setAttribute('aria-keyshortcuts', prev ? `${prev} ${s.aria}` : s.aria);

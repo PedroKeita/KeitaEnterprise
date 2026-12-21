@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { PACKAGED } from '../core/paths.ts';
 import { state } from '../core/store.ts';
+import { currentWorkspace, remap } from './worktrees.ts';
 
 const APP_ROOT = path.resolve('.');
 // when installed, the app itself is not editable by agents: only the folders the owner allows
@@ -18,8 +19,12 @@ export function projectRoots() {
 }
 
 function resolveFn(relPath) {
-  const roots = projectRoots();
-  const targetPath = path.isAbsolute(relPath) ? path.resolve(relPath) : path.resolve(APP_ROOT, relPath || '.');
+  const projects = projectRoots();
+  let targetPath = path.isAbsolute(relPath) ? path.resolve(relPath) : path.resolve(APP_ROOT, relPath || '.');
+  // a task with its own branch reads its own copy (V2 / O1), so it sees what it just wrote
+  const owner = projects.find((r) => { const rel = path.relative(r, targetPath); return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel)); });
+  if (owner) targetPath = remap(owner, targetPath);
+  const roots = [...projects.map((r) => currentWorkspace(r)?.dir).filter(Boolean), ...projects];
   let real;
   try { real = fs.realpathSync(targetPath); } catch { throw new Error(`Does not exist: ${relPath}`); }
   const rootDir = roots.find((r) => {

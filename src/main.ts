@@ -1,3 +1,4 @@
+import { setSimulationActions, renderSimulationBand, maybeStartTour } from './screens/simulation.ts';
 import './app/keys.ts';
 import './screens/tasks.ts';
 import './screens/team.ts';
@@ -39,6 +40,9 @@ export async function init() {
   connect();
   // the app opens on Home ("since you left"); the office sits beside it
   if (ctx.state.settings?.onboarded) runAction('home');
+  setSimulationActions(runAction);
+  renderSimulationBand();
+  setTimeout(() => maybeStartTour(), 1200); // first visit after onboarding: 3-step tour
   updateMeters();
   if (!ctx.state.settings.onboarded) startOnboarding();
   setInterval(() => loadModels().then(() => ctx.selectedAgent && renderSidebar(true)), 30000);

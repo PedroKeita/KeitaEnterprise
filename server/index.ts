@@ -8,9 +8,11 @@ import { spawn } from 'node:child_process';
 import { applyTemplate } from './team/templates.ts';
 import { appVersion, diagnostics } from './core/diagnostics.ts';
 import { defaultStructure, state, changed, bus, publicState, id, findAgent, findDept, findRoom, RANKS, DELIVERABLES_DIR } from './core/store.ts';
-import { chat, createTask, runTask, answerDecision, pauseTask, resumeTask, approveTask, requestAdjustment, taskBrain, listDeliverables, readDeliverable, beginMeeting, closeMeeting, speakInMeeting, refreshRadar, radarInfo, runRoutine, routinesInfo, startRoutines } from './team/agents.ts';
+import { chat, createTask, runTask, answerDecision, pauseTask, resumeTask, approveTask, discardCode, requestAdjustment, taskBrain, listDeliverables, readDeliverable, beginMeeting, closeMeeting, speakInMeeting, refreshRadar, radarInfo, runRoutine, routinesInfo, startRoutines, setTrigger } from './team/agents.ts';
 import { agentChanges, revertChange, codeWriters } from './code/writer.ts';
 import { costKind, typicalMinutes } from './core/review.ts';
+import { workspaceDiff, discardWorkspaces } from './code/worktrees.ts';
+import { readMemory, writeMemory } from './core/memory.ts';
 import { cleanCapabilities, MAX_INSTRUCTIONS, DEFAULT_INSTRUCTIONS } from './team/capabilities.ts';
 import { connectors, findConnector, connectorFrom, refreshConnector, refreshAll, disconnect, publicConnector, PRESETS } from './core/mcp.ts';
 import { validModel, seconds, isValidName, isValidColor, isValidText, localGuard, readDeadline, modeWithDeadline } from './core/validation.ts';
@@ -122,11 +124,16 @@ api.get('/diagnostico', (req, res) => res.type('text/plain').send(diagnostics(
 
 // Settings
 api.patch('/settings', wrap((req, res) => {
-  const { ownerName, context, defaultModel, obsidianVault, companyName, codeEditing, companyColor } = req.body ?? {};
+  const { ownerName, context, defaultModel, obsidianVault, companyName, codeEditing, companyColor, destinoEntregas } = req.body ?? {};
   if (companyColor) state.settings.companyColor = isValidColor(companyColor);
   if (codeEditing !== undefined) state.settings.codeEditing = codeEditing === true || codeEditing === 'on';
   if (companyName !== undefined) state.settings.companyName = isValidName(companyName, 'the company', 40);
   if (obsidianVault !== undefined) state.settings.obsidianVault = String(obsidianVault).trim();
+  if (destinoEntregas !== undefined) {
+    const d = String(destinoEntregas).trim();
+    if (d && !path.isAbsolute(d)) throw new Error('Use a full folder path, e.g. C:\\Users\\you\\Documents\\Keita');
+    state.settings.destinoEntregas = d;
+  }
   if (defaultModel !== undefined) state.settings.defaultModel = validModel(defaultModel);
   if (ownerName !== undefined) state.settings.ownerName = String(ownerName).trim() || 'Chefe';
   if (context !== undefined) state.settings.context = String(context);
@@ -302,6 +309,9 @@ api.post('/reuniao/falar', wrap(async (req, res) => {
 }));
 
 // Chat
+// agent memory (V2 / O8)
+api.get('/agents/:id/memoria', wrap((req, res) => { if (!findAgent(req.params.id)) throw new Error('Employee not found'); res.json({ text: readMemory(req.params.id) }); }));
+api.put('/agents/:id/memoria', wrap((req, res) => { if (!findAgent(req.params.id)) throw new Error('Employee not found'); writeMemory(req.params.id, String(req.body?.text ?? '')); res.json({ ok: true }); }));
 api.get('/agents/:id/chat', (req, res) => res.json(state.chats[req.params.id] ?? []));
 api.post('/agents/:id/chat', wrap(async (req, res) => {
   const textArg = String(req.body?.message ?? '').trim();
@@ -373,7 +383,14 @@ api.post('/tasks/:id/decisao', wrap((req, res) => {
 api.post('/tasks/:id/pausar', wrap((req, res) => { pauseTask(req.params.id); res.json({ ok: true }); }));
 api.post('/tasks/:id/continuar', wrap((req, res) => { inBackground(resumeTask(req.params.id)); res.json({ ok: true }); }));
 // Deliverable review: approve or ask for a change (goes back to the same agent with the request)
-api.post('/tasks/:id/aprovar', wrap((req, res) => { approveTask(req.params.id); res.json({ ok: true }); }));
+api.post('/tasks/:id/aprovar', wrap(async (req, res) => { await approveTask(req.params.id); res.json({ ok: true }); }));
+api.post('/tasks/:id/descartar-codigo', wrap(async (req, res) => { await discardCode(req.params.id); res.json({ ok: true }); }));
+// code changes of a task's branch, for the review (V2 / O2)
+api.get('/tasks/:id/diff', wrap(async (req, res) => {
+  const t = state.tasks.find((x) => x.id === req.params.id);
+  if (!t) throw new Error('Task not found');
+  res.json(await workspaceDiff(t));
+}));
 api.post('/tasks/:id/ajuste', wrap((req, res) => { inBackground(requestAdjustment(req.params.id, req.body?.texto)); res.json({ ok: true }); }));
 
 api.post('/tasks/:id/retry', wrap((req, res) => {
@@ -396,6 +413,8 @@ api.post('/tasks/:id/retry', wrap((req, res) => {
 api.delete('/tasks/:id', wrap((req, res) => {
   const kill = new Set([req.params.id]);
   for (const t of state.tasks) if (kill.has(t.parentId)) kill.add(t.id);
+  const doomed = state.tasks.find((t) => t.id === req.params.id);
+  if (doomed?.workspaces) discardWorkspaces(doomed).catch(() => {}); // its branch goes too
   state.tasks = state.tasks.filter((t) => !kill.has(t.id));
   changed();
   res.json({ ok: true });
@@ -455,6 +474,7 @@ api.delete('/connectors/:id', wrap(async (req, res) => {
 api.get('/radar', (req, res) => res.json(radarInfo()));
 api.get('/rotinas', (req, res) => res.json(routinesInfo()));
 api.post('/rotinas/:chave', wrap((req, res) => res.json(runRoutine(req.params.chave, String(req.body?.foco ?? '').slice(0, 200)))));
+api.put('/rotinas/:chave/gatilho', wrap((req, res) => { setTrigger(req.params.chave, String(req.body?.gatilho ?? '')); res.json({ ok: true }); }));
 api.post('/radar/atualizar', wrap((req, res) => res.json(refreshRadar(String(req.body?.foco ?? '').slice(0, 200)))));
 
 // a route that doesn't exist: clear JSON (it used to fall through to the page and the screen broke with an odd error)

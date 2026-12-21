@@ -103,11 +103,45 @@ Deliver in Markdown: 1) "## Diagnosis": what in the code drives the layout today
 Before delivering, critique your own draft and fix it.`,
   },
   qa: {
-    horas: 24 * 7, dep: 'dep_qa', pasta: 'QA', titulo: 'QA review',
+    horas: 24 * 7, dep: 'dep_qa', pasta: 'QA', titulo: 'QA review', gatilho: 'code_merged',
     tarefa: (focusArg) => `Do the QA review. Delegate in ONE batch: Dudu reviews the code of Keita Enterprise itself (server/ and src/) looking for bugs, edge cases, unhandled errors and security risks; Maya does the same on the allowed projects (listar_projeto without a path shows the roots) or builds the Keita Enterprise test plan if there are no others${focusArg ? `. Requested focus: ${focusArg}` : ''}.
 Ask for real findings, coming from the code that was read, with file, how to reproduce and fix. Consolidate in Markdown: "## Summary" (3 lines), "## Prioritized findings" (table: severity, problem, file, how to reproduce, fix) and "## Do first" (the 3 most serious). At most 12 findings, and discard anything that is only a suspicion with no basis in the code.`,
   },
 };
+
+// ---------- event triggers (V2 / O11, idea from Orca's automations) ----------
+export const TRIGGERS: Record<string, string> = { code_merged: 'when code is merged', deliverable_approved: 'when a deliverable is approved' };
+/** At most one run per routine in this window, however many events come (several approvals in a row). */
+export const TRIGGER_GAP_MS = 30 * 60 * 1000;
+const lastTriggered = new Map<string, number>();
+
+/** The trigger in use: the owner's choice (settings.gatilhos), else the routine's default. "" = none. */
+export const triggerOf = (key: string) => {
+  const chosen = state.settings.gatilhos?.[key];
+  return chosen !== undefined ? chosen : ROUTINES[key]?.gatilho ?? '';
+};
+
+/** Should this event start the routine now? Pure. */
+export function shouldTrigger(trigger: string, event: string, last: number | undefined, now: number, gap = TRIGGER_GAP_MS) {
+  return !!trigger && trigger === event && (last === undefined || now - last >= gap);
+}
+
+/** An event happened (code merged, deliverable approved): starts the routines tied to it, with the context as focus. */
+export function fireEvent(event: string, focus = '') {
+  const now = Date.now();
+  for (const key of Object.keys(ROUTINES)) {
+    if (!shouldTrigger(triggerOf(key), event, lastTriggered.get(key), now)) continue;
+    const r = runRoutine(key, focus.slice(0, 200));
+    if (r.ok) { lastTriggered.set(key, now); console.log(`🔁 Routine ${key}: started by ${event}`); }
+  }
+}
+
+export function setTrigger(key: string, event: string) {
+  if (!ROUTINES[key]) throw new Error('Unknown routine.');
+  if (event && !TRIGGERS[event]) throw new Error('Unknown trigger.');
+  state.settings.gatilhos = { ...(state.settings.gatilhos ?? {}), [key]: event };
+  changed();
+}
 
 /** Asks the department chief for the routine. Returns at once; the work runs in the background. */
 export function runRoutine(keyName, focusArg = '') {
@@ -140,7 +174,7 @@ export const refreshRadar = (focusArg) => runRoutine('radar', focusArg);
 
 export function routinesInfo() {
   const doneItems = loadRoutines();
-  return Object.entries(ROUTINES).map(([keyName, r]) => ({ chave: keyName, titulo: r.titulo, rodando: inProgress.has(keyName), ultima: doneItems[keyName] ?? null, a_cada_horas: r.horas }));
+  return Object.entries(ROUTINES).map(([keyName, r]) => ({ chave: keyName, titulo: r.titulo, rodando: inProgress.has(keyName), ultima: doneItems[keyName] ?? null, a_cada_horas: r.horas, gatilho: triggerOf(keyName) }));
 }
 
 /** On startup: prepares the skills and schedules the routines (they only run if overdue). */

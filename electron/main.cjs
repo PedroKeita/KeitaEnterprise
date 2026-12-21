@@ -222,9 +222,33 @@ async function restartServer() {
   } finally { restarting = false; }
 }
 
+/**
+ * Company identity in the tray and the window (V2 / M9): the logo saved in Settings (data folder, logo.png)
+ * and the company name, read every 30 s; without a logo, the Keita icon.
+ */
+let brandStamp = '';
+function applyBrand() {
+  try {
+    const logo = path.join(DATA_DIR, 'logo.png');
+    let name = 'Keita Enterprise';
+    try { name = JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'empresa.json'), 'utf8'))?.settings?.companyName || name; } catch { /* first run */ }
+    const hasLogo = fs.existsSync(logo);
+    const stamp = `${name}|${hasLogo ? fs.statSync(logo).mtimeMs : 0}`;
+    if (stamp === brandStamp) return;
+    brandStamp = stamp;
+    const image = nativeImage.createFromPath(hasLogo ? logo : ICON);
+    if (image.isEmpty()) return;
+    tray?.setImage(image.resize({ width: 16, height: 16 }));
+    tray?.setToolTip(name);
+    if (win && !win.isDestroyed()) win.setIcon(image.resize({ width: 256, height: 256 }));
+  } catch (e) { console.error('[brand]', e.message); }
+}
+
 function createTray() {
   tray = new Tray(nativeImage.createFromPath(ICON).resize({ width: 16, height: 16 }));
   tray.setToolTip('Keita Enterprise');
+  applyBrand();
+  setInterval(applyBrand, 30000).unref?.();
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: 'Open the office', click: showWindow },
     { label: 'Open in browser', click: () => shell.openExternal(URL) },

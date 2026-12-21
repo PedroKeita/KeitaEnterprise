@@ -39,7 +39,9 @@ const rounded = (w: number, h: number, d: number, r: number) => {
 
 /** Block with slightly rounded corners (radius scales with the smallest side). */
 export function block(w: number, h: number, d: number, color: string | THREE.Material, x = 0, y = 0, z = 0, r = Math.min(w, h, d) * 0.18) {
-  const m = new THREE.Mesh(rounded(w, h, d, Math.min(r, 0.06)), typeof color === 'string' ? softMat(color) : color);
+  // 3D-L3: rounded corners only where they show; small parts (books, keys, papers) stay 12-triangle boxes
+  const radius = Math.min(w, h, d) >= 0.15 ? Math.min(r, 0.06) : 0;
+  const m = new THREE.Mesh(rounded(w, h, d, radius), typeof color === 'string' ? softMat(color) : color);
   m.position.set(x, y, z);
   m.castShadow = true;
   m.receiveShadow = true;

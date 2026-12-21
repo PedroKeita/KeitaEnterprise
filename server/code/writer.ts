@@ -10,9 +10,11 @@ import { PACKAGED, DATA_DIR } from '../core/paths.ts';
 import { spawn } from 'node:child_process';
 import { state, findDept } from '../core/store.ts';
 import { hasCapability } from '../team/capabilities.ts';
+import { ensureWorkspace, currentWorkspace, remap } from './worktrees.ts';
 
 import type { Recording, Output } from '../core/types.ts';
 const APP_ROOT = path.resolve('.');
+const APP_HOME = APP_ROOT;
 // when installed, the app itself is not editable by agents: only the folders the owner allows
 const BACKUPS = path.join(DATA_DIR, 'backups', 'codigo');
 const MAX_WRITE = 200 * 1024;
@@ -104,7 +106,12 @@ async function commitChange(baseDir, rel, agent, reason) {
 }
 
 async function persist(agent, pathArg, newValue, reasonText) {
-  const { alvo: targetFile, raiz: baseDir, rel } = resolveWrite(pathArg);
+  const resolved = resolveWrite(pathArg);
+  const rel = resolved.rel;
+  // a task writes in its own branch and folder (V2 / O1); the project changes only when the owner approves
+  const ws = await ensureWorkspace(resolved.raiz);
+  const baseDir = ws ? ws.dir : resolved.raiz;
+  const targetFile = ws ? path.join(ws.dir, rel) : resolved.alvo;
   if (Buffer.byteLength(newValue, 'utf8') > MAX_WRITE) throw new Error('File too large (200 KB limit). Split it into smaller files.');
   const errorMsg = await checkSyntax(rel, newValue);
   if (errorMsg) throw new Error(`Did not save ${rel}: syntax error.\n${errorMsg}`);
@@ -135,7 +142,8 @@ export function writeProjectFile(agent, pathArg, fileContent, reasonText): Promi
 export function editFile(agent, pathArg, old, updated, reasonText): Promise<Recording> {
   return serial(async () => {
     if (!canWrite(agent)) throw new Error('Code editing by agents is turned off in the settings.');
-    const { alvo: targetFile } = resolveWrite(pathArg);
+    const { alvo, raiz } = resolveWrite(pathArg);
+    const targetFile = remap(raiz, alvo); // the task's own copy, once it has one
     if (!fs.existsSync(targetFile)) throw new Error('The file does not exist. To create it, use escrever_arquivo.');
     const txt = fs.readFileSync(targetFile, 'utf8');
     const a = String(old ?? '');
@@ -157,13 +165,14 @@ function restartNotice(rel) {
 /** Fixed checks (agents do not run free-form commands). */
 export function verifyProject(typeName, pathArg) {
   return serial(async () => {
+    const APP_ROOT = currentWorkspace(APP_HOME)?.dir ?? APP_HOME; // checks run on the task's branch when it has one
     if (typeName === 'sintaxe') {
       const folders = ['server', 'src'];
       const fileNames = folders.flatMap((p) => {
         const d = path.join(APP_ROOT, p);
         return fs.existsSync(d) ? fs.readdirSync(d).filter((f) => /\.(ts|m?js|cjs)$/.test(f) && !f.endsWith('.d.ts')).map((f) => path.join(d, f)) : [];
       });
-      const targetFile = pathArg ? [resolveRead(pathArg)] : fileNames;
+      const targetFile = pathArg ? [resolveRead(pathArg, APP_ROOT)] : fileNames;
       if (pathArg && !/\.(ts|m?js|cjs|json)$/i.test(pathArg)) return `No syntax check for ${pathArg} (only .ts, .js, .mjs, .cjs and .json): nothing to verify.`;
       const errors = [];
       for (const f of targetFile) {
@@ -175,12 +184,12 @@ export function verifyProject(typeName, pathArg) {
     }
     if (typeName === 'tipos') {
       if (!fs.existsSync(path.join(APP_ROOT, 'tsconfig.json'))) return 'No tsconfig.json: nothing to check.';
-      const r = await run('npx', ['tsc', '-p', '.'], { timeoutMs: 3 * 60 * 1000 });
+      const r = await run('npx', ['tsc', '-p', '.'], { cwd: APP_ROOT, timeoutMs: 3 * 60 * 1000 });
       const endAt = r.out.trim().split('\n').slice(-25).join('\n');
       return r.code === 0 ? 'Types ok.' : `Types FAILED (code ${r.code}):\n${endAt}`;
     }
     if (typeName === 'build') {
-      const r = await run('npx', ['vite', 'build'], { timeoutMs: 4 * 60 * 1000 });
+      const r = await run('npx', ['vite', 'build'], { cwd: APP_ROOT, timeoutMs: 4 * 60 * 1000 });
       const endPos = r.out.trim().split('\n').slice(-25).join('\n');
       return r.code === 0 ? `Build ok.\n${endPos}` : `Build FAILED (code ${r.code}):\n${endPos}`;
     }
@@ -190,7 +199,7 @@ export function verifyProject(typeName, pathArg) {
         return fs.existsSync(d) && fs.readdirSync(d).some((f) => /\.test\.(ts|m?js|cjs)$/.test(f) || f === 'test' || f === 'tests');
       });
       if (!hasTests) return 'There are no test files in the project (looked for *.test.ts, *.test.js and the test/tests folders). Create tests with node:test.';
-      const r = await run(process.execPath, ['--test', '--test-force-exit'], { timeoutMs: 3 * 60 * 1000 });
+      const r = await run(process.execPath, ['--test', '--test-force-exit'], { cwd: APP_ROOT, timeoutMs: 3 * 60 * 1000 });
       const tail = r.out.trim().split('\n').slice(-40).join('\n');
       return r.code === 0 ? `Tests ok.\n${tail}` : `Tests FAILED (code ${r.code}):\n${tail}`;
     }
@@ -198,9 +207,9 @@ export function verifyProject(typeName, pathArg) {
   });
 }
 
-function resolveRead(pathArg) {
-  const targetFile = path.resolve(APP_ROOT, pathArg);
-  const rel = path.relative(APP_ROOT, targetFile);
+function resolveRead(pathArg, base = APP_ROOT) {
+  const targetFile = path.resolve(base, pathArg);
+  const rel = path.relative(base, targetFile);
   if (rel.startsWith('..') || path.isAbsolute(rel) || !fs.existsSync(targetFile)) throw new Error('File not found in the app folder.');
   return targetFile;
 }

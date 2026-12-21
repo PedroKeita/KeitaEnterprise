@@ -14,6 +14,7 @@ import { openHome, closeHome, isHomeOpen } from '../screens/home.ts';
 import { closeTaskPanel } from '../screens/taskPanel.ts';
 import { connectorsModal } from '../screens/connectors.ts';
 import { paletteModal } from '../screens/palette.ts';
+import { maybeStartTour } from '../screens/simulation.ts';
 
 /** "AIs" meter at the top: one short bar per AI (the first window of each: Claude 5 h, Antigravity week,
  * Copilot month). The full numbers and each brain's state are in the tooltip; clicking opens the AIs screen. */
@@ -80,7 +81,7 @@ export function setScreen(screen) {
     if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
   });
 }
-const SCREEN_OF = { home: 'home', 'new-task-ctrl': undefined, decisions: 'decisions', office: 'office', tasks: 'tasks', deliverables: 'deliverables', team: 'team', search: undefined, routines: 'routines', quotas: 'ai', connections: 'ai', connectors: 'connectors', settings: 'settings', help: 'help', shortcuts: 'help' };
+const SCREEN_OF = { home: 'home', 'new-task-ctrl': undefined, decisions: 'decisions', office: 'office', tasks: 'tasks', deliverables: 'deliverables', team: 'team', search: undefined, tour: undefined, routines: 'routines', quotas: 'ai', connections: 'ai', connectors: 'connectors', settings: 'settings', help: 'help', shortcuts: 'help' };
 /** Background screen when no window is open: Tasks if the board is open, otherwise Office. */
 export const baseScreen = () => (!$('#board').classList.contains('hidden') ? 'tasks' : isHomeOpen() ? 'home' : 'office');
 new MutationObserver(() => { if (!$('#modal-root').children.length) setScreen(baseScreen()); }).observe($('#modal-root'), { childList: true });
@@ -96,6 +97,7 @@ export function runAction(a: string) {
   if (a === 'meeting') openMeeting();
   if (a === 'team') teamModal();
   if (a === 'search') paletteModal();
+  if (a === 'tour') maybeStartTour(true);
   if (a === 'quotas') quotasModal();
   if (a === 'routines') routinesModal();
   if (a === 'shortcuts') shortcutsModal();
@@ -128,20 +130,31 @@ export function runRoutine(key: string) {
 export async function routinesModal() {
   let list;
   try { list = await api('/rotinas'); } catch (err) { return toast(`Could not list the routines: ${err.message}`, 'erro'); }
-  const visible = list.filter((r) => !['ux', 'qa', 'arquiteto'].includes(r.chave));
+  const visible = list;
+  const triggers = { '': 'Never', code_merged: 'When code is merged', deliverable_approved: 'When a deliverable is approved' };
   const every = (h) => (!h ? 'only when you ask' : h % 24 === 0 ? (h === 24 ? 'every day' : `every ${h / 24} days`) : `every ${h} h`);
   modal({
     title: 'Routines',
-    body: `<p class="sub">Tasks the team does on its own from time to time. The result shows up in Deliverables.</p>
+    body: `<p class="sub">Tasks the team does on its own, on a schedule or after an event. The result shows up in Deliverables.</p>
       <div class="routines">${visible.map((r) => `<div class="routine">
         <div><b>${escape(r.titulo)}</b><div class="sub">${every(r.a_cada_horas)} · ${r.rodando ? 'running now' : r.ultima ? `last run: ${ago(r.ultima)}` : 'has not run yet'}</div></div>
+        <label class="routine-trigger"><span class="sub">Also runs</span>
+          <select data-trigger="${escape(r.chave)}" aria-label="When ${escape(r.titulo)} also runs">${Object.entries(triggers).map(([v, l]) => `<option value="${v}" ${(r.gatilho ?? '') === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
         <button type="button" data-run="${escape(r.chave)}" ${r.rodando ? 'disabled' : ''}>Run now</button>
       </div>`).join('') || '<p class="sub">No routines.</p>'}</div>`,
     foot: '<button class="primary">Close</button>',
-    onOpen: (form, close) => form.addEventListener('click', (e) => {
-      const k = (e.target as any).closest('[data-run]')?.dataset.run;
-      if (k) { close(); runRoutine(k); }
-    }),
+    onOpen: (form, close) => {
+      form.addEventListener('click', (e) => {
+        const k = (e.target as any).closest('[data-run]')?.dataset.run;
+        if (k) { close(); runRoutine(k); }
+      });
+      // event triggers (O11): also run after an event, at most once every 30 minutes
+      form.addEventListener('change', async (e) => {
+        const sel = (e.target as HTMLElement).closest<HTMLSelectElement>('[data-trigger]');
+        if (!sel) return;
+        try { await api(`/rotinas/${sel.dataset.trigger}/gatilho`, { method: 'PUT', body: { gatilho: sel.value } }); toast('Saved', 'ok'); } catch (err) { toast(err.message, 'erro'); }
+      });
+    },
   });
 }
 
@@ -152,3 +165,12 @@ export function offline(on, msg = 'No connection to the server, trying to reconn
   if (!el) { el = document.createElement('div'); el.id = 'sem-conexao'; el.setAttribute('role', 'alert'); document.body.append(el); }
   el.innerHTML = `${escape(msg)}${withButton ? ' <button type="button" onclick="location.reload()">Try again</button>' : ''}`;
 }
+
+// actions of empty states (src/ui/empty.ts): close the open window and run the action
+document.addEventListener('click', (e) => {
+  const act = (e.target as HTMLElement).closest<HTMLElement>('[data-empty-act]')?.dataset.emptyAct;
+  if (!act) return;
+  e.preventDefault();
+  $('#modal-root').innerHTML = '';
+  setTimeout(() => runAction(act), 20);
+});

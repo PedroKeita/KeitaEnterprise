@@ -91,6 +91,12 @@ export const TOOL_CREATE = {
   },
 };
 /** Pauses the task and asks the owner. Only for directly requested tasks (not subtasks: those answer to the chief). */
+/** Agent memory (V2 / O8). */
+export const TOOL_REMEMBER = {
+  name: 'lembrar',
+  description: 'Saves ONE lasting fact to your memory, which you read in every future task and chat: an owner preference, a decision, how a project works. Not for details of the current task. Short, one sentence.',
+  input_schema: { type: 'object', properties: { fato: { type: 'string', description: 'The fact, one sentence (e.g. "The owner wants reports under one page")' } }, required: ['fato'] },
+};
 /** Subtasks ask whoever delegated, not the owner (V2 / O3). */
 export const TOOL_ASK_LEAD = {
   name: 'perguntar_chefe',
@@ -163,7 +169,7 @@ export const TOOL_READ_PROJECT = {
 };
 
 export function toolsFor(agent, mode) {
-  const t: Tool[] = [TOOL_SAVE, TOOL_LIST, TOOL_READ, TOOL_SEARCH_DOCS, TOOL_READ_DOC, TOOL_READ_SKILL];
+  const t: Tool[] = [TOOL_SAVE, TOOL_LIST, TOOL_READ, TOOL_SEARCH_DOCS, TOOL_READ_DOC, TOOL_READ_SKILL, TOOL_REMEMBER];
   const dept = findDept(agent.departmentId);
   if (hasCapability(dept, 'notes', state.settings)) t.push(TOOL_CREATE_DOC);
   if (hasCapability(dept, 'skills', state.settings)) t.push(TOOL_CREATE_SKILL);

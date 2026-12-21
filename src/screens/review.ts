@@ -4,6 +4,28 @@ import { boardEmbed } from './board.ts';
 import { $, api, toast, md, escape } from '../ui/util.ts';
 import { modal } from '../ui/modal.ts';
 import { ctx, agent, dept } from '../app/ctx.ts';
+import { parseUnified, notesText, type DiffFile } from '../app/diff.ts';
+import { treeUsage, usageText } from '../app/usage.ts';
+
+type Note = { path: string; line: number; quote: string; note: string };
+
+/** The task's code changes on its branch, with a note per line (V2 / O2). */
+function diffSection(branches: { root: string; branch: string; diff: string }[], editable: boolean) {
+  const parts = branches.map((b) => ({ ...b, files: parseUnified(b.diff) })).filter((b) => b.files.length);
+  if (!parts.length) return '';
+  const fileHtml = (f: DiffFile) => `<details class="diff-file" open><summary><span class="text-mono">${escape(f.path)}</span>
+      <span class="diff-count"><span class="add">+${f.added}</span> <span class="del">−${f.removed}</span></span></summary>
+    <table class="diff"><tbody>${f.hunks.map((h) => `<tr class="diff-hunk"><td colspan="3" class="text-mono">${escape(h.header)}</td></tr>
+      ${h.lines.map((l) => `<tr class="diff-${l.kind}" ${editable ? `tabindex="0" data-path="${escape(f.path)}" data-line="${l.newNo ?? l.oldNo}" title="Add a note on this line"` : ''}>
+        <td class="ln">${l.oldNo ?? ''}</td><td class="ln">${l.newNo ?? ''}</td><td class="code"><span class="mark">${l.kind === 'add' ? '+' : l.kind === 'del' ? '−' : ' '}</span>${escape(l.text)}</td></tr>`).join('')}`).join('')}
+    </tbody></table></details>`;
+  return `<section class="review-code" aria-label="Code changes">
+    <div class="review-code-head"><div class="text-label">Code changes</div>
+      ${parts.map((b) => `<span class="chip text-mono" title="${escape(b.root)}">${escape(b.branch)}</span>`).join(' ')}
+      <span class="sub">${editable ? 'Not in the project yet. Approve to merge; click a line to leave a note.' : ''}</span></div>
+    ${parts.map((b) => b.files.map(fileHtml).join('')).join('')}
+  </section>`;
+}
 
 const minutesBetween = (a: number, b: number) => Math.max(1, Math.round((b - a) / 60000));
 
@@ -47,13 +69,17 @@ export async function reviewModal(id: string) {
   if (mainFile) { try { body = await api(`/entregas/arquivo?path=${encodeURIComponent(mainFile)}`); } catch { /* keep the result */ } }
   const approved = t.revisao === 'aprovada';
   const qa = checks(t);
+  let branches = [];
+  if (t.workspaces) { try { branches = await api(`/tasks/${id}/diff`); } catch { /* the review still opens without the diff */ } }
+  const hasCode = !!t.workspaces && !approved;
+  const notes: Note[] = [];
   modal({
     title: escape(t.title),
     wide: true,
     body: `
       <div class="review-meta">
         <span class="state-pill ${approved ? 'st-concluida' : 'st-pronto'}">${approved ? 'Approved' : 'Ready for review'}</span>
-        <span class="text-mono sub">${escape(a?.name ?? '—')}${d ? ` / ${escape(d.name)}` : ''} · ${minutesBetween(started, t.updatedAt)} min${t.model ? ` · ${escape(t.model)}` : ''}${mainFile ? ` · ${escape(mainFile)}` : ''}</span>
+        <span class="text-mono sub">${escape(a?.name ?? '—')}${d ? ` / ${escape(d.name)}` : ''} · ${minutesBetween(started, t.updatedAt)} min${t.model ? ` · ${escape(t.model)}` : ''}${usageText(treeUsage(t, ctx.state.tasks)) ? ` · ${escape(usageText(treeUsage(t, ctx.state.tasks)))}` : ''}${mainFile ? ` · ${escape(mainFile)}` : ''}</span>
       </div>
       <div class="review">
         <article class="review-doc md">${body ? md(body) : '<span class="sub">No text.</span>'}${boardEmbed(t, false)}</article>
@@ -72,19 +98,42 @@ export async function reviewModal(id: string) {
           <textarea id="adjust-text" name="texto" placeholder="E.g.: Include the refund flow."></textarea>
           <p class="sub">What was already delivered is kept; ${escape(a?.name ?? 'the agent')} starts from this version.</p>`}
         </aside>
-      </div>`,
+      </div>
+      ${diffSection(branches, hasCode)}`,
     foot: `${mainFile ? `<button type="button" data-open="${escape(mainFile)}" style="margin-right:auto">Open in Explorer</button>` : '<span style="margin-right:auto"></span>'}
-      ${approved ? '<button type="submit" value="close" class="primary">Close</button>' : '<button type="submit" value="adjust">Ask for a change</button><button type="submit" value="approve" class="primary">Approve</button>'}`,
+      ${hasCode ? '<button type="submit" value="discard" class="danger" formnovalidate>Discard code</button>' : ''}
+      ${approved ? '<button type="submit" value="close" class="primary">Close</button>' : `<button type="submit" value="adjust">Ask for a change</button><button type="submit" value="approve" class="primary">${hasCode ? 'Approve and merge' : 'Approve'}</button>`}`,
     onOpen: (form) => form.addEventListener('click', async (e) => {
+      const row = (e.target as HTMLElement).closest<HTMLElement>('tr[data-line]');
+      if (row && !(e.target as HTMLElement).closest('.diff-note')) {
+        // note on a line: a small field right under it
+        if (row.nextElementSibling?.classList.contains('diff-note')) return (row.nextElementSibling.querySelector('input') as HTMLInputElement).focus();
+        const tr = document.createElement('tr');
+        tr.className = 'diff-note';
+        tr.innerHTML = `<td colspan="3"><input aria-label="Note on ${escape(row.dataset.path)} line ${row.dataset.line}" placeholder="What should change here?"></td>`;
+        row.after(tr);
+        const input = tr.querySelector('input');
+        const entry: Note = { path: row.dataset.path, line: Number(row.dataset.line), quote: row.querySelector('.code').textContent.slice(1), note: '' };
+        notes.push(entry);
+        input.addEventListener('input', () => { entry.note = input.value; });
+        input.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') ev.preventDefault(); });
+        input.focus();
+        return;
+      }
       const file = (e.target as HTMLElement).closest<HTMLElement>('[data-open]')?.dataset.open;
       if (!file) return;
       e.preventDefault();
       try { await api('/entregas/abrir', { method: 'POST', body: { path: file } }); } catch (err) { toast(err.message, 'erro'); }
     }),
     onSubmit: async (f, action) => {
-      if (action === 'approve') { await api(`/tasks/${id}/aprovar`, { method: 'POST' }); toast('Entrega aprovada', 'ok'); }
+      if (action === 'approve') { await api(`/tasks/${id}/aprovar`, { method: 'POST' }); toast(hasCode ? 'Approved and merged into the project' : 'Deliverable approved', 'ok'); }
+      if (action === 'discard') {
+        if (!confirm('Discard the code changes of this task? The project stays as it is.')) throw new Error('Canceled');
+        await api(`/tasks/${id}/descartar-codigo`, { method: 'POST' });
+        toast('Code changes discarded', 'ok');
+      }
       if (action === 'adjust') {
-        const texto = String(f.get('texto') ?? '').trim();
+        const texto = [String(f.get('texto') ?? '').trim(), notesText(notes.filter((n) => n.note.trim()))].filter(Boolean).join('\n\n');
         if (!texto) { ($('#adjust-text') as HTMLElement).focus(); throw new Error('Write what needs to change'); }
         await api(`/tasks/${id}/ajuste`, { method: 'POST', body: { texto } });
         toast(`${a?.name ?? 'The agent'} will revise the deliverable`, 'ok');

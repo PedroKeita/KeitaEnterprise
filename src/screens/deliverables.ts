@@ -1,3 +1,4 @@
+import { emptyState } from '../ui/empty.ts';
 import { $, api, ago, toast, md, escape } from '../ui/util.ts';
 import { modal } from '../ui/modal.ts';
 
@@ -12,7 +13,7 @@ export async function deliverablesModal(open?) {
         <div class="md viewer"><div class="sub">Pick a document.</div></div>
       </div>
       <p class="sub">The files are in the project's <code>data/entregas</code> folder.</p>`
-      : '<p class="sub">No deliverables yet. When the agents save documents, they show up here.</p>',
+      : emptyState({ icon: '📄', title: 'No deliverables yet.', text: 'When an agent saves a document, it shows up here, grouped by department.', action: 'New task', act: 'new-task' }),
     onOpen: (form) => {
       const show = async (p) => {
         form.querySelectorAll<HTMLElement>('[data-f]').forEach((b) => b.classList.toggle('on', b.dataset.f === p));

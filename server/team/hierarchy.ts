@@ -16,6 +16,7 @@ import { chat } from './agents.ts';
 import { capabilitiesOf, canReadCode, instructionsOf } from './capabilities.ts';
 import { connectorRules } from '../core/mcp.ts';
 import { FENCE_RULE } from '../core/fence.ts';
+import { readMemory, memoryForPrompt } from '../core/memory.ts';
 
 export const MAX_DEPTH = 4; // director → chief → right hand → agent
 
@@ -89,7 +90,7 @@ export const CODE_WRITING_RULES = `You CAN write code (escrever_arquivo, editar_
 - Before changing anything, read the actual file (ler_projeto; for large files use de/ate) and find the exact spot with buscar_projeto. Never invent function or file names.
 - Make small, focused changes, one step at a time. Prefer editar_arquivo (replaces a snippet) over rewriting the whole file. Keep the style of the surrounding code.
 - After each step run verificar_projeto: "sintaxe" always; "build" if you touched src/ or index.html; "testes" if there are tests. If it fails, fix it before moving on. If you cannot, say clearly what was left broken.
-- Each write becomes an "agente: ..." commit and the owner can revert it. You do not touch secrets, data, dependencies (package.json), install scripts, desktop/ or the security files.
+- In a task, your writes go to the task's own git branch and folder (each one an "agente: ..." commit); the project only changes when the owner approves the deliverable, and a requested change continues on the same branch. You do not touch secrets, data, dependencies (package.json), install scripts, desktop/ or the security files.
 - Changes in server/ only take effect after the owner restarts the app: say so in the report. In the final report list: changed files, what changed, the verification results and what is still pending. No inventing: only report what the tools confirmed.
 - Even as a chief, in this department you personally implement the hard parts; delegate only small, well-specified tasks that are easy to verify.`;
 
@@ -138,6 +139,7 @@ ${ROLE_RULES[subs.length ? rankOf(agent) : 'agente']}
 ${meetingMinutes()}
 ${skillsSummary()}
 ${radarText()}
+${memoryForPrompt(readMemory(agent.id))}
 ${mode === 'chat' ? recentTasks(agent) : ''}
 
 ${actionable.length ? `Who you can direct (use the id):\n${actionable.map(textLine).join('\n')}${rankOf(agent) === 'chefe' ? '\nThe chiefs of other departments are your peers: if part of the work belongs to their area (e.g. a QA or UX review), create the task for them, with the goal, context and what you expect to receive; they return the result to you.' : ''}` : 'You do not delegate: do it yourself.'}

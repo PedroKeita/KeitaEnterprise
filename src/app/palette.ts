@@ -25,6 +25,7 @@ export const ACTIONS: Entry[] = [
   { kind: 'action', id: 'view-2d', label: 'View in 2D', keys: 'Alt 2' },
   { kind: 'action', id: 'view-panel', label: 'View the Panel', keys: 'Alt 3' },
   { kind: 'action', id: 'settings', label: 'Settings', keys: 'Alt S' },
+  { kind: 'action', id: 'tour', label: 'Take the quick tour' },
 ];
 
 export function entriesFrom(state: any, deliverables: { path: string }[] = []): Entry[] {

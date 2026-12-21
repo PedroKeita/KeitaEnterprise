@@ -80,6 +80,7 @@ export function settingsModal() {
       <label class="check"><input type="checkbox" name="codeEditing" ${ctx.state.settings.codeEditing ? 'checked' : ''}> Allow agents to edit code</label>
       <p class="sub aviso">Warning: with this on, agents of departments with “Write code” can create and change files in the allowed project folders. Each change becomes a commit and can be undone, but review what they do.</p>
       <label class="f">Notes folder (optional: your Obsidian vault)</label><input name="obsidianVault" value="${escape(ctx.state.settings.obsidianVault)}" placeholder="C:\\Users\\you\\Documents\\obsidian"><div class="sub">Empty: notes go to the app's own notes folder. With a vault, agents write in “Escritório IA”.</div>
+      <label class="f">Copy approved deliverables to (optional)</label><input name="destinoEntregas" value="${escape(ctx.state.settings.destinoEntregas ?? '')}" placeholder="C:\\Users\\you\\Documents\\Keita deliverables"><div class="sub">When you approve, the files also go to this folder (one subfolder per department). They always stay in Deliverables too.</div>
       <label class="f">Default brain for employees set to "Automatic"</label>
       ${modelSelect(ctx.state.settings.defaultModel ?? '').replace('name="model"', 'name="defaultModel"')}
       <label class="f">Departments</label>

@@ -43,9 +43,9 @@ test('a finished deliverable awaits review; approving marks it approved', async 
   await runTaskNow(t.id);
   assert.equal(t.status, 'concluida');
   assert.equal(t.revisao, 'pendente');
-  approveTask(t.id);
+  await approveTask(t.id);
   assert.equal(t.revisao, 'aprovada');
-  assert.throws(() => approveTask(newTask('erro').id), /finished task/);
+  await assert.rejects(() => approveTask(newTask('erro').id), /finished task/);
 });
 
 test('requesting a change stores the request and the previous deliverable and runs again', () => {

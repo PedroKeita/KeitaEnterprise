@@ -11,6 +11,7 @@ const { StreamableHTTPServerTransport } = await import('@modelcontextprotocol/sd
 const { z } = await import('zod');
 const { state } = await import('../../../server/core/store.ts');
 const mcp = await import('../../../server/core/mcp.ts');
+const { unseal } = await import('../../../server/core/secrets.ts');
 const { commonTool } = await import('../../../server/team/agents.ts');
 
 const seen: string[] = [];
@@ -44,7 +45,8 @@ test('connector from a preset: lists the tools, keeps secrets off the screen', a
   assert.equal(pub.headers.Authorization, '••••');
   // masked value from the screen keeps the stored secret
   const again = mcp.connectorFrom({ headers: { Authorization: '••••' } }, c);
-  assert.equal(again.headers.Authorization, 'Bearer abc');
+  assert.equal(unseal(again.headers.Authorization), 'Bearer abc');
+  assert.doesNotMatch(JSON.stringify(c), /Bearer abc/, 'the token is never stored in plain text');
 });
 
 test('a department gets the tools through its capability; "only" hides the rest', () => {
@@ -68,6 +70,18 @@ test('calls go through, and block / ask are respected', async () => {
   c.permissions.board_step = 'block';
   assert.match(await commonTool(agent, 'mcp_lousia__board_step', {}, task), /blocked/);
   assert.equal(mcp.mcpToolsFor(agent).length, 0, 'a blocked tool is not offered');
+});
+
+test('LousIA gets one board per task and the diagram mode (LA-1, LA-2)', () => {
+  const c = mcp.connectorFrom({ preset: 'lousia' });
+  const u = new URL(mcp.addressFor(c, 'tsk_1'));
+  assert.equal(u.searchParams.get('board'), 'tsk_1');
+  assert.equal(u.searchParams.get('mode'), 'diagram');
+  assert.equal(mcp.boardPage(c, 'tsk_1'), 'http://localhost:5175/board/tsk_1');
+  const old = { ...c, url: 'http://localhost:5175/mcp', perTask: undefined };
+  assert.match(mcp.addressFor(old, 'tsk_2'), /board=tsk_2/, 'a LousIA saved before this setting also gets its board');
+  const other = mcp.connectorFrom({ name: 'Other', url: 'http://127.0.0.1:9/mcp' });
+  assert.doesNotMatch(mcp.addressFor(other, 'tsk_3'), /board=/);
 });
 
 test('an unreachable connector reports the error instead of throwing', async () => {

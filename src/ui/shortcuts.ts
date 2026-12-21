@@ -14,7 +14,14 @@ export interface Shortcut {
   single?: boolean;
   /** Listed in help only (handled elsewhere in the app). */
   info?: boolean;
+  /** Physical key (KeyboardEvent.code), for digits: works on any keyboard layout and with Shift. */
+  code?: string;
+  /** Menu action it runs, when different from the id. */
+  action?: string;
 }
+
+// Alt+1 … Alt+8: the menu screens in order (V2 / L4)
+const MENU: [string, string][] = [['home', 'Home'], ['decisions', 'Decisions'], ['office', 'Office'], ['tasks', 'Tasks'], ['deliverables', 'Deliverables'], ['team', 'Team'], ['routines', 'Routines'], ['quotas', 'AIs']];
 
 export const SHORTCUTS: Shortcut[] = [
   { id: 'show-shortcuts', keys: '?', aria: 'Shift+?', label: 'Show this list of shortcuts', key: '?', single: true },
@@ -30,9 +37,10 @@ export const SHORTCUTS: Shortcut[] = [
   { id: 'quotas', keys: 'Alt + Q', aria: 'Alt+Q', label: 'AI quotas', key: 'q', alt: true },
   { id: 'settings', keys: 'Alt + S', aria: 'Alt+S', label: 'Settings', key: 's', alt: true },
   { id: 'help', keys: 'Alt + H', aria: 'Alt+H', label: 'Help', key: 'h', alt: true },
-  { id: 'view-3d', keys: 'Alt + 1', aria: 'Alt+1', label: 'View in 3D', key: '1', alt: true },
-  { id: 'view-2d', keys: 'Alt + 2', aria: 'Alt+2', label: 'View in 2D (pixel)', key: '2', alt: true },
-  { id: 'view-panel', keys: 'Alt + 3', aria: 'Alt+3', label: 'View the Panel (cards)', key: '3', alt: true },
+  ...MENU.map(([action, label], i): Shortcut => ({ id: `menu-${i + 1}`, action, keys: `Alt + ${i + 1}`, aria: `Alt+${i + 1}`, label: `Menu: ${label}`, key: String(i + 1), code: `Digit${i + 1}`, alt: true })),
+  { id: 'view-3d', keys: 'Alt + Shift + 1', aria: 'Alt+Shift+1', label: 'View in 3D', key: '1', code: 'Digit1', alt: true, shift: true },
+  { id: 'view-2d', keys: 'Alt + Shift + 2', aria: 'Alt+Shift+2', label: 'View in 2D (pixel)', key: '2', code: 'Digit2', alt: true, shift: true },
+  { id: 'view-panel', keys: 'Alt + Shift + 3', aria: 'Alt+Shift+3', label: 'View the Panel (cards)', key: '3', code: 'Digit3', alt: true, shift: true },
   { id: 'next-region', keys: 'F6', aria: 'F6', label: 'Jump between screen areas (top, menu, scene, open panel)', key: 'f6' },
   { id: 'prev-region', keys: 'Shift + F6', aria: 'Shift+F6', label: 'Jump to the previous area', key: 'f6', shift: true },
   { id: 'mic', keys: 'Ctrl + M', aria: 'Control+M', label: 'Turn the microphone on or off in chat', key: 'm', ctrl: true, info: true },
@@ -42,7 +50,7 @@ export const SHORTCUTS: Shortcut[] = [
   { id: 'fp', keys: 'W A S D, Shift, E / Q, P', aria: '', label: 'In first person: walk, run, go up / down a floor, back to the courtyard', key: '', info: true },
 ];
 
-export interface KeyLike { key: string; ctrlKey?: boolean; metaKey?: boolean; altKey?: boolean; shiftKey?: boolean }
+export interface KeyLike { key: string; code?: string; ctrlKey?: boolean; metaKey?: boolean; altKey?: boolean; shiftKey?: boolean }
 
 /** Is the user typing? (text field, select or editable content) — then single keys don't count. */
 export const isTyping = (el: Element | null) =>
@@ -54,7 +62,10 @@ export function matchShortcut(e: KeyLike, typing: boolean, singleKeys: boolean):
   if (ctrl && alt) return null;
   const key = e.key.length === 1 ? e.key.toLowerCase() : e.key.toLowerCase();
   for (const s of SHORTCUTS) {
-    if (s.info || s.key !== key) continue;
+    if (s.info) continue;
+    // digits match by physical key (Shift+1 is "!" on one keyboard and something else on another)
+    if (s.code ? (e.code ? e.code !== s.code : s.key !== key) : s.key !== key) continue;
+    if (s.code && !!s.shift !== !!e.shiftKey) continue;
     if (!!s.ctrl !== ctrl || !!s.alt !== alt) continue;
     if (s.single) {
       if (!singleKeys || typing) continue;

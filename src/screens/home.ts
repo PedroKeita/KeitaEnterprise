@@ -1,5 +1,6 @@
 // Home "Since you left" (Figma W01): what changed since the last visit, what needs you,
 // failures with "Try again", upcoming deadlines and the latest finished tasks. Opens beside the office.
+import { emptyState } from '../ui/empty.ts';
 import { stalledTasks, quietMinutes } from '../app/stall.ts';
 import { $, api, toast, escape } from '../ui/util.ts';
 import { ctx, agent, dept } from '../app/ctx.ts';
@@ -81,7 +82,7 @@ export function renderHome() {
         <span class="initials" aria-hidden="true">${escape(initials(agent(t.agentId)?.name))}</span>
         <div><div class="sub">${who(t)}</div><div>${escape(label)}</div></div>
         <button type="button" class="${cls}" data-act="${act}" data-task="${escape(t.id)}">${button}</button></li>`).join('')}</ul>`
-      : '<p class="sub">Nothing is waiting for you.</p>'}
+      : emptyState({ title: 'Nothing is waiting for you.', text: 'Decisions and deliverables to review show up here.' })}
     ${failed.slice(0, 2).map((t) => `<div class="home-alert" role="status">
       <div><b>${who(t)}</b> · ${escape(t.title)}<div class="sub">${escape(String(t.erroResumo ?? '').slice(0, 140)) || 'The task failed. Nothing was lost.'}</div></div>
       <button type="button" data-act="retry" data-task="${escape(t.id)}">Try again</button></div>`).join('')}

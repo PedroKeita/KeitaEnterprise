@@ -1,4 +1,5 @@
 // Brain health and quota: blocking on limit, measured usage (Quotas screen) and choosing the alternative.
+import { AsyncLocalStorage } from 'node:async_hooks';
 import https from 'node:https';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -54,9 +55,32 @@ export function saveUsage() {
     try { fs.mkdirSync(path.dirname(USAGE_FILE), { recursive: true }); fs.writeFileSync(USAGE_FILE + '.tmp', JSON.stringify(usageInfo)); fs.renameSync(USAGE_FILE + '.tmp', USAGE_FILE); } catch (e) { console.log('[ia] could not save usage:', e.message); }
   }, 1500);
 }
+/** The task whose AI calls are running now, so its cost can be summed (V2 / O7). */
+export const usageScope = new AsyncLocalStorage<{ task: any }>();
+
+/** Adds one AI call to a task's usage: calls and tokens per AI. Pure. */
+export function addTaskUsage(uso: any, provider: string, tokens: number) {
+  const u = uso ?? { chamadas: 0, tokens: 0, por: {} };
+  const k = Math.max(0, Math.round(Number(tokens) || 0));
+  u.chamadas += 1;
+  u.tokens += k;
+  const p = (u.por[provider] ??= { chamadas: 0, tokens: 0 });
+  p.chamadas += 1;
+  p.tokens += k;
+  return u;
+}
+
+/** Only the task's usage (APIs and local AI, whose global usage is not tracked here). */
+export function recordTaskUsage(provider: string, tokens = 0) {
+  const task = usageScope.getStore()?.task;
+  if (task) task.uso = addTaskUsage(task.uso, provider, tokens);
+}
+
 export function recordUsage(provider, tokens = 0) {
   usageInfo.pedidos.push({ p: provider, t: Date.now(), k: Math.round(Number(tokens) || 0) });
   saveUsage();
+  const task = usageScope.getStore()?.task;
+  if (task) task.uso = addTaskUsage(task.uso, provider, tokens);
 }
 /** Stores what the provider said about the limit (percentage used and when it comes back). */
 export const toMs = (v) => (v == null ? null : typeof v === 'number' ? (v < 1e12 ? v * 1000 : v) : Date.parse(v) || null);

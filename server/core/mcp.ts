@@ -8,6 +8,7 @@ import { SSEClientTransport } from '@modelcontextprotocol/sdk/client/sse.js';
 import { StdioClientTransport, getDefaultEnvironment } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { state, changed, findDept } from './store.ts';
 import { hasCapability, type Capability } from '../team/capabilities.ts';
+import { sealAll, unsealAll, isSealed } from './secrets.ts';
 
 export type Permission = 'allow' | 'ask' | 'block';
 export interface ConnectorTool { name: string; description: string; input_schema: any }
@@ -27,6 +28,8 @@ export interface Connector {
   capability?: Capability;
   /** Only these tools are exposed (empty = all). */
   only?: string[];
+  /** One session per task (LousIA: one board per task, `?board=<task>`). */
+  perTask?: boolean;
   defaultPermission: Permission;
   permissions: Record<string, Permission>;
   tools: ConnectorTool[];
@@ -38,7 +41,7 @@ export interface Connector {
 /** Connectors that come ready on the Connectors screen (D12). */
 export const PRESETS: Record<string, Omit<Connector, 'id' | 'enabled' | 'permissions' | 'tools' | 'status'> & { hint: string }> = {
   lousia: {
-    name: 'LousIA', preset: 'lousia', kind: 'http', url: 'http://localhost:5175/mcp', capability: 'diagrams',
+    name: 'LousIA', preset: 'lousia', kind: 'http', url: 'http://localhost:5175/mcp?mode=diagram', capability: 'diagrams', perTask: true,
     only: ['board_step', 'board_read', 'board_edit', 'board_delete', 'board_view'], defaultPermission: 'allow',
     hint: 'Live Excalidraw board. Start LousIA on this computer; departments with "Draw diagrams" use it.',
   },
@@ -107,17 +110,31 @@ export function connectorRules(agent: any): string {
 // ---------- connection ----------
 const clients = new Map<string, Promise<Client>>();
 
-async function open(c: Connector): Promise<Client> {
+/** The address of a connector for a board/task (LousIA: ?board=<task id>; adds mode=diagram for old saved addresses). */
+export function addressFor(c: Connector, board: string | null): string {
+  if (!c.url) return '';
+  const u = new URL(c.url);
+  if (c.preset === 'lousia' && !u.searchParams.has('mode')) u.searchParams.set('mode', 'diagram');
+  if (board && isPerTask(c)) u.searchParams.set('board', board);
+  return u.toString();
+}
+
+/** The board page of a task, for the embed (LousIA: <origin>/board/<task id>). */
+export function boardPage(c: Connector, board: string | null): string {
+  try { const u = new URL(c.url); return board ? `${u.origin}/board/${encodeURIComponent(board)}` : `${u.origin}/`; } catch { return ''; }
+}
+
+async function open(c: Connector, board: string | null = null): Promise<Client> {
   const client = new Client({ name: 'keita-enterprise', version: '2.0.0' });
   if (c.kind === 'stdio') {
     if (!c.command) throw new Error('No command set');
-    const env = { ...getDefaultEnvironment(), ...(c.env ?? {}) };
+    const env = { ...getDefaultEnvironment(), ...unsealAll(c.env ?? {}) };
     await client.connect(new StdioClientTransport({ command: c.command, args: c.args ?? [], env, stderr: 'ignore' }));
     return client;
   }
   if (!c.url) throw new Error('No address set');
-  const url = new URL(c.url);
-  const headers = Object.fromEntries(Object.entries(c.headers ?? {}).filter(([, v]) => String(v).trim() && !/^Bearer\s*$/.test(String(v))));
+  const url = new URL(addressFor(c, board));
+  const headers = Object.fromEntries(Object.entries(unsealAll(c.headers ?? {})).filter(([, v]) => String(v).trim() && !/^Bearer\s*$/.test(String(v))));
   try {
     await client.connect(new StreamableHTTPClientTransport(url, { requestInit: { headers } }));
   } catch (e) {
@@ -128,20 +145,28 @@ async function open(c: Connector): Promise<Client> {
   return client;
 }
 
-function clientFor(c: Connector) {
-  let p = clients.get(c.id);
+/** One session per board: the LousIA preset always (also connectors saved before this setting existed). */
+export const isPerTask = (c: Connector) => c.perTask ?? c.preset === 'lousia';
+const clientKey = (c: Connector, board: string | null) => (isPerTask(c) && board ? `${c.id}|${board}` : c.id);
+function clientFor(c: Connector, board: string | null = null) {
+  const k = clientKey(c, board);
+  let p = clients.get(k);
   if (!p) {
-    p = open(c);
-    clients.set(c.id, p);
-    p.catch(() => clients.delete(c.id));
+    p = open(c, isPerTask(c) ? board : null);
+    clients.set(k, p);
+    p.catch(() => clients.delete(k));
   }
   return p;
 }
 
+/** Closes every session of a connector (all its boards). */
 export async function disconnect(id: string) {
-  const p = clients.get(id);
-  clients.delete(id);
-  if (p) try { await (await p).close(); } catch { /* already closed */ }
+  for (const k of [...clients.keys()]) {
+    if (k !== id && !k.startsWith(`${id}|`)) continue;
+    const p = clients.get(k);
+    clients.delete(k);
+    if (p) try { await (await p).close(); } catch { /* already closed */ }
+  }
 }
 
 /** Connects and reads the tool list (kept in the state so toolsFor stays synchronous). */
@@ -163,16 +188,29 @@ export async function refreshConnector(c: Connector) {
   return c;
 }
 
+/** Connectors saved before sealing existed get their secrets sealed. */
+export function sealStoredSecrets() {
+  let changedAny = false;
+  for (const c of connectors()) {
+    for (const field of ['headers', 'env'] as const) {
+      const o = c[field];
+      if (o && Object.values(o).some((v) => v && !isSealed(v) && !/^Bearer\s*$/.test(String(v)))) { c[field] = sealAll(o); changedAny = true; }
+    }
+  }
+  if (changedAny) changed();
+}
+
 export function refreshAll() {
+  sealStoredSecrets();
   return Promise.all(connectors().filter((c) => c.enabled).map((c) => refreshConnector(c)));
 }
 
 const MAX_RESULT = 20000;
 
 /** Calls a connector tool and turns the result into text for the AI. */
-export async function callMcpTool(c: Connector, tool: string, input: any): Promise<string> {
+export async function callMcpTool(c: Connector, tool: string, input: any, board: string | null = null): Promise<string> {
   const run = async () => {
-    const client = await clientFor(c);
+    const client = await clientFor(c, board);
     return client.callTool({ name: tool, arguments: input ?? {} }, undefined, { timeout: 120000 });
   };
   let r: any;
@@ -217,9 +255,11 @@ export function connectorFrom(body: any, current?: Connector): Connector {
     url: kind === 'http' ? String(body?.url ?? base.url ?? '').trim() : undefined,
     command: kind === 'stdio' ? String(body?.command ?? base.command ?? '').trim() : undefined,
     args: kind === 'stdio' ? (Array.isArray(body?.args) ? body.args.map(String) : base.args ?? []) : undefined,
-    headers: keepSecrets(body?.headers, base.headers),
-    env: keepSecrets(body?.env, base.env),
+    // secrets are stored sealed (DPAPI on Windows), never in plain text
+    headers: sealAll(keepSecrets(body?.headers, base.headers)),
+    env: sealAll(keepSecrets(body?.env, base.env)),
     enabled: body?.enabled === undefined ? base.enabled !== false : !!body.enabled,
+    perTask: base.perTask ?? (body?.preset === 'lousia' ? true : undefined),
     defaultPermission: ['allow', 'ask', 'block'].includes(body?.defaultPermission) ? body.defaultPermission : base.defaultPermission ?? 'ask',
     permissions: { ...(base.permissions ?? {}) },
   };

@@ -17,7 +17,7 @@ import { hasCapability, canReadCode } from '../team/capabilities.ts';
 import { APIS, API_IDS, isApi, apiState, refreshApis, buildHeaders, defaultModelFor, isConfigured } from './apis.ts';
 import { OLLAMA_URL, GEMINI_KEY, GEMINI_URL, GEMINI_DEFAULT, GEMINI_RIGHT_HAND, MAX_TURNS, CLI, providers, toolDefs, clean, pruneMsgs, postJson } from './common.ts';
 import { Slots, DEFAULT_LIMITS } from './slots.ts';
-import { health, markLimit, markOk, outOfQuota, NAMES, alternative, noQuotaMessage } from './quota.ts';
+import { health, markLimit, markOk, outOfQuota, NAMES, alternative, noQuotaMessage, recordTaskUsage } from './quota.ts';
 import { checkClaude, claudeLoop } from './claude.ts';
 import { runCli, cliText, checkCli, cliLoop } from './cli.ts';
 // On Windows, broken IPv6 connections make Gemini "hang"; IPv4 first fixes it
@@ -223,7 +223,9 @@ async function llmLoopRaw({ agent, system, messages, tools, onTool, effort, web 
       if (res.status === 404 && r.provider === 'ollama') throw new Error(`Model ${r.model} is not downloaded in Ollama`);
       throw new Error(`${r.provider} ${res.status}: ${body.slice(0, 300)}`);
     }
-    const msg = JSON.parse(body).choices?.[0]?.message ?? {};
+    const parsed = JSON.parse(body);
+    recordTaskUsage(r.provider, parsed.usage?.total_tokens ?? 0); // cost per task (V2 / O7)
+    const msg = parsed.choices?.[0]?.message ?? {};
     const calls = msg.tool_calls ?? [];
     const assistant: { role: string; content: any; tool_calls?: any[] } = { role: 'assistant', content: msg.content ?? '' };
     if (calls.length) {

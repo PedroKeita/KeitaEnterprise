@@ -68,13 +68,13 @@ export function renderFloors(floors) {
   buildingPanel = cur;
   const towers = scene.buildings ?? [];
   el.innerHTML = `<div class="ftitle">Campus</div>
-    <button data-campus>Campus todo</button>
+    <button data-campus>Whole campus</button>
     ${towers.map((b) => `<button data-building="${escape(b.id)}" class="bld">${escape(b.name)}</button>
       ${b.id === cur ? floors.filter((f) => f.b === b.id).sort((x, y) => y.level - x.level)
         .map((f) => `<button data-floor="${escape(f.key)}" class="sub"><span class="fn">${f.level === 0 ? 'T' : f.level}</span><span class="sw" style="background:${f.color}"></span>${escape(f.name)}</button>`).join('') : ''}`).join('')}
     <button data-fp>First person</button>
     <button data-play aria-pressed="${!!(scene.view as any).playing}">${(scene.view as any).playing ? 'Stop playing' : 'Play'}</button>
-    <button data-avatar>Meu personagem</button>`;
+    <button data-avatar>My character</button>`;
   scene.onFloorChange?.(scene.currentFloor, scene.fp.on, scene.fp.controls.isLocked, cur);
 }
 $('#floors').addEventListener('click', (e) => {

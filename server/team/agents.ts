@@ -23,7 +23,10 @@ import { evaluateResponse } from '../core/response.ts';
 import type { NewTask } from '../core/types.ts';
 import { MAX_DEPTH, bump, rankOf, subordinates, actionablesOf, readsCode, systemPrompt } from './hierarchy.ts';
 import { hasCapability } from './capabilities.ts';
+import { usageScope } from '../ai/quota.ts';
 import { untrusted } from '../core/fence.ts';
+import { readMemory, writeMemory, addFact } from '../core/memory.ts';
+import { workspaceScope, mergeWorkspaces, discardWorkspaces, rootTaskOf } from '../code/worktrees.ts';
 import { isMcpTool, resolveTool, permissionOf, callMcpTool } from '../core/mcp.ts';
 
 /** Asking the owner before a connector tool runs (permission "ask"): becomes a Decision. */
@@ -134,12 +137,69 @@ export function resumeTask(taskId: string) {
 }
 
 /** The owner approved the deliverable in review. */
-export function approveTask(taskId: string) {
+export async function approveTask(taskId: string) {
   const task = state.tasks.find((t) => t.id === taskId);
   if (!task) throw new Error('Task not found');
   if (task.status !== 'concluida') throw new Error('Only a finished task can be approved');
+  // code tasks: the branch goes into the project now (V2 / O1); a failed merge keeps the review open
+  const merged = await mergeWorkspaces(task);
+  await saveBoardFile(task); // the task's LousIA board becomes a file of the deliverable (M8 / LA-4)
+  const copied = copyApproved(task); // the folder chosen in Settings (L2)
+  if (copied) log(task, `Copied ${copied} file(s) to ${state.settings.destinoEntregas}`);
   task.revisao = 'aprovada';
-  log(task, 'You approved the deliverable');
+  log(task, merged.length ? `You approved the deliverable; merged ${merged.join(', ')}` : 'You approved the deliverable');
+  changed();
+  // routines tied to events (O11): e.g. a QA review right after code goes into the project
+  if (merged.length) fireEvent('code_merged', `the changes just merged from "${task.title}" (${merged.join(', ')})`);
+  fireEvent('deliverable_approved', `the deliverable "${task.title}"`);
+}
+
+/**
+ * If the task drew on LousIA, asks LousIA for its board as an .excalidraw file and saves it with the deliverable.
+ * LousIA needs an open page of that board (the review shows it), so this is tried on approve; failing is quiet.
+ */
+export async function saveBoardFile(task) {
+  const used = new Set((task.log ?? []).map((l) => l.conector).filter(Boolean));
+  const c = (state.connectors ?? []).find((x) => x.preset === 'lousia' && used.has(x.id) && x.url);
+  if (!c) return;
+  const board = rootTaskOf(task).id;
+  try {
+    const url = `${new URL(c.url).origin}/api/boards/${encodeURIComponent(board)}/export.excalidraw?wait=8000`;
+    const r = await fetch(url, { signal: AbortSignal.timeout(12000) });
+    if (!r.ok) { log(task, `Board file not saved (${r.status === 504 ? 'the board page was not open' : `LousIA answered ${r.status}`})`); return; }
+    const agent = findAgent(task.agentId);
+    const rel = saveDeliverable(agent ?? { name: 'Keita', departmentId: null }, `${slug(task.title)}.excalidraw`, await r.text());
+    task.files.push(rel);
+    log(task, `Saved ${rel}`);
+  } catch (e) { log(task, `Board file not saved (${e?.message ?? e})`); }
+}
+
+/** Copies an approved task's deliverable files to the folder chosen in Settings (none set = nothing). */
+export function copyApproved(task): number {
+  const dest = String(state.settings.destinoEntregas ?? '').trim();
+  if (!dest || !path.isAbsolute(dest)) return 0;
+  let n = 0;
+  for (const rel of task.files ?? []) {
+    const from = path.resolve(DELIVERABLES_DIR, rel);
+    if (!from.startsWith(path.resolve(DELIVERABLES_DIR) + path.sep) || !fs.existsSync(from)) continue;
+    const dir = path.join(dest, path.dirname(rel));
+    fs.mkdirSync(dir, { recursive: true });
+    const ext = path.extname(rel), base = path.basename(rel, ext);
+    let target = path.join(dir, base + ext);
+    for (let i = 2; fs.existsSync(target); i++) target = path.join(dir, `${base}-${i}${ext}`); // never overwrites
+    fs.copyFileSync(from, target);
+    n++;
+  }
+  return n;
+}
+
+/** Throws away a code task's branch: the project stays as it was. */
+export async function discardCode(taskId: string) {
+  const task = state.tasks.find((t) => t.id === taskId);
+  if (!task) throw new Error('Task not found');
+  if (!task.workspaces) throw new Error('This task has no code changes to discard');
+  await discardWorkspaces(task);
+  log(task, 'You discarded the code changes');
   changed();
 }
 
@@ -341,6 +401,11 @@ export async function delegateBatch(task, agent, depth, taskArr = []) {
 }
 
 export async function commonTool(agent, name, input, task) {
+  // code reads and writes of a task go to its own branch (V2 / O1)
+  return task ? workspaceScope.run({ task }, () => commonToolNow(agent, name, input, task)) : commonToolNow(agent, name, input, task);
+}
+
+async function commonToolNow(agent, name, input, task) {
   if (name === 'salvar_entrega') {
     const rel = saveDeliverable(agent, input.nome_arquivo, input.conteudo);
     if (task) { task.files.push(rel); log(task, `Saved ${rel}`); changed(); }
@@ -355,6 +420,13 @@ export async function commonTool(agent, name, input, task) {
   if (name === 'buscar_docs') return untrusted('notes search results', searchDocs(String(input.consulta ?? '')));
   if (name === 'ler_doc') return untrusted(`note ${input.caminho}`, readDoc(String(input.caminho ?? '')));
   if (name === 'ler_skill') return readSkill(String(input.nome ?? ''));
+  if (name === 'lembrar') {
+    const fact = String(input.fato ?? '').trim();
+    if (!fact) return 'Erro: write the fact.';
+    writeMemory(agent.id, addFact(readMemory(agent.id), fact, new Date().toISOString().slice(0, 10), task?.title ?? 'chat'));
+    if (task) log(task, `Remembered: ${fact.slice(0, 120)}`, { tipo: 'memoria' });
+    return 'Saved to your memory.';
+  }
   if (isMcpTool(name)) {
     const hit = resolveTool(name);
     if (!hit || !hit.connector.enabled) return 'Erro: this connector is not available now.';
@@ -362,7 +434,8 @@ export async function commonTool(agent, name, input, task) {
     if (perm === 'block') return `Erro: the owner blocked ${hit.tool.name} on ${hit.connector.name}.`;
     if (perm === 'ask' && !task?.mcpGrants?.includes(name)) return `Erro: ${hit.tool.name} on ${hit.connector.name} needs the owner's permission. Create a task for it (the owner is asked before it runs).`;
     try {
-      const raw = await callMcpTool(hit.connector, hit.tool.name, input);
+      // LousIA: one board per task tree, so agents drawing at the same time don't collide (LA-1)
+      const raw = await callMcpTool(hit.connector, hit.tool.name, input, task ? rootTaskOf(task).id : null);
       const r = raw.startsWith('Erro:') ? raw : untrusted(`${hit.connector.name} / ${hit.tool.name} result`, raw);
       if (task) log(task, `${hit.connector.name}: ${hit.tool.name}`, { tipo: 'ferramenta', conector: hit.connector.id });
       return r;
@@ -472,7 +545,8 @@ export async function realTask(task, agent, depth) {
     return r;
   };
   const modeName = await cheapenIfEasy(task, agent, taskBrain(agent, task));
-  const resultValue = await llmLoop({
+  // each AI call of this task adds to task.uso (V2 / O7: real cost per task)
+  const resultValue = await usageScope.run({ task }, () => llmLoop({
     aoEvento: ({ tipo: typeName, texto: textArg, ia, ms }) => { log(task, textArg, { tipo: typeName, ia, ms }); changed(); },
     agent: modeName.ag,
     system: systemPrompt(agent, 'task'),
@@ -481,7 +555,7 @@ export async function realTask(task, agent, depth) {
     messages,
     tools: canAsk ? [...toolsFor(agent, 'task'), TOOL_ASK_OWNER] : task.parentId ? [...toolsFor(agent, 'task'), TOOL_ASK_LEAD] : toolsFor(agent, 'task'),
     onTool,
-  });
+  }));
   if (asked) throw new NeedsOwner(asked);
   if (task.pausar) throw new TaskPaused();
   return minMs && modeName.refletir ? reflect({ agent: modeName.ag, task, pedido: messages[0].content, resultado: resultValue, t0, minMs }) : resultValue;
@@ -607,4 +681,5 @@ export async function mockChat(agent, text) {
 export { subordinates, actionablesOf } from './hierarchy.ts';
 export { saveDeliverable, listDeliverables, readDeliverable, searchDocs, readDoc } from './documents.ts';
 export { beginMeeting, closeMeeting, speakInMeeting } from './meeting.ts';
-export { radarInfo, runRoutine, refreshRadar, routinesInfo, startRoutines } from './routines.ts';
+export { radarInfo, runRoutine, refreshRadar, routinesInfo, startRoutines, setTrigger, TRIGGERS } from './routines.ts';
+import { fireEvent } from './routines.ts';

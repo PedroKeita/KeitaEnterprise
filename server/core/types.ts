@@ -82,7 +82,11 @@ export interface Routine {
   tarefa: (focusTopic?: string) => string;
   salvarRadar?: boolean;
   manual?: boolean;
+  /** Event that also starts it (V2 / O11); the owner changes it on the Routines screen. */
+  gatilho?: RoutineTrigger;
 }
+
+export type RoutineTrigger = 'code_merged' | 'deliverable_approved';
 
 /** Provider health (quota, failures). */
 export interface ProviderHealth {

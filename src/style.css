@@ -689,3 +689,36 @@ fieldset.caps legend { padding: 0; margin-bottom: 4px; }
 .logo-preview { flex: none; width: 56px; height: 56px; border-radius: 12px; display: grid; place-items: center; overflow: hidden; background: var(--color-brand-primary, var(--green-800)); color: #fff; font: 700 24px var(--font-ui); }
 .logo-preview img, .brand .logo.has-logo img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .brand .logo.has-logo { overflow: hidden; padding: 0; background: transparent; }
+
+/* ---- review: code changes with notes per line (V2 / O2) ---- */
+.review-code { margin-top: 16px; border-top: 1px solid var(--neutral-200); padding-top: 12px; }
+.review-code-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 8px; }
+.diff-file { border: 1px solid var(--neutral-200); border-radius: 8px; margin-bottom: 8px; overflow: hidden; }
+.diff-file summary { display: flex; justify-content: space-between; gap: 8px; padding: 6px 10px; background: var(--neutral-50); cursor: pointer; font-size: 13px; }
+.diff-count .add { color: var(--color-state-done-text); } .diff-count .del { color: var(--color-state-error-text); }
+table.diff { width: 100%; border-collapse: collapse; font: 12px/18px var(--font-mono); }
+table.diff td { padding: 0 6px; vertical-align: top; white-space: pre-wrap; word-break: break-all; }
+table.diff td.ln { width: 1%; min-width: 34px; text-align: right; color: var(--neutral-500); user-select: none; }
+table.diff .mark { display: inline-block; width: 12px; color: var(--neutral-500); }
+tr.diff-add td.code { background: var(--color-state-done-bg); } tr.diff-del td.code { background: var(--color-state-error-bg); }
+tr.diff-hunk td { background: var(--blue-50); color: var(--blue-700); }
+tr[data-line] { cursor: pointer; } tr[data-line]:hover td, tr[data-line]:focus-visible td { outline: 1px solid var(--color-border-focus, var(--green-500)); outline-offset: -1px; }
+tr.diff-note td { padding: 4px 6px 8px 76px; background: var(--color-state-needs-decision-bg); }
+tr.diff-note input { width: 100%; font: 13px var(--font-ui); }
+
+/* ---- simulated mode and tour (V2 / M3) ---- */
+#sim-band { position: fixed; z-index: 7; top: calc(var(--topo) + 8px); left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 10px;
+  padding: 8px 10px 8px 14px; border-radius: 10px; background: var(--color-state-needs-decision-bg); border: 1px solid var(--color-state-needs-decision-border); box-shadow: var(--elevation-2); font-size: 13px; }
+#tour { position: fixed; z-index: 40; width: 280px; padding: 14px; border-radius: 12px; background: var(--color-bg-surface); box-shadow: var(--elevation-3, 0 12px 32px rgba(0,0,0,.2)); border: 1px solid var(--neutral-200); }
+#tour h3 { margin: 4px 0; font-size: 16px; } #tour p { margin: 0 0 10px; font-size: 13px; color: var(--neutral-700); }
+.tour-foot { display: flex; justify-content: flex-end; gap: 6px; }
+.tour-target { outline: 3px solid var(--amber-400, #f6b837) !important; outline-offset: 2px; border-radius: 8px; }
+
+/* ---- empty and error states (V2 / L3, Figma W03) ---- */
+.empty-state { text-align: center; padding: var(--space-6, 24px) var(--space-4, 16px); }
+.empty-state-icon { display: inline-grid; place-items: center; width: 52px; height: 52px; border-radius: 999px; background: var(--green-100); color: var(--color-text-brand, var(--green-700)); font-size: 22px; }
+.empty-state.error .empty-state-icon { background: var(--color-state-error-bg); color: var(--color-state-error-text); }
+.empty-state h3 { margin: 12px 0 4px; font: 500 16px/22px var(--font-ui); }
+.empty-state p { margin: 0 auto 12px; max-width: 360px; }
+.routine-trigger { display: flex; flex-direction: column; gap: 2px; margin-left: auto; margin-right: 8px; font-size: 12px; }
+.routine-trigger select { font-size: 12px; padding: 4px 6px; }

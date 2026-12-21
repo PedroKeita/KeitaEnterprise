@@ -58,6 +58,7 @@ export function renderSidebar(soft = false) {
     <div class="tabs">
       <button data-tab="chat" class="${sidebarTab === 'chat' ? 'on' : ''}">Chat</button>
       <button data-tab="tasks" class="${sidebarTab === 'tasks' ? 'on' : ''}">Tasks (${ctx.state.tasks.filter((t) => t.agentId === a.id).length})</button>
+      <button data-tab="memory" class="${sidebarTab === 'memory' ? 'on' : ''}">Memory</button>
     </div>`;
 
   if (soft && sb.dataset.agent === a.id && sb.dataset.curTab === sidebarTab) {
@@ -96,16 +97,33 @@ export function renderSidebar(soft = false) {
       sendMessage(a.id, text, false);
     });
     if (!scene.fp.on) ta.focus();
+  } else if (sidebarTab === 'memory') {
+    // what the agent remembers (V2 / O8): one fact per line, newest first; the owner edits it
+    sb.innerHTML = head + `
+      <div class="panel-body">
+        <form class="memory-form">
+          <label class="f" for="memory-text">What ${escape(a.name)} remembers</label>
+          <textarea id="memory-text" name="text" rows="14" class="text-mono" placeholder="- 2026-12-21 You prefer short reports"></textarea>
+          <p class="sub">One fact per line, newest first. ${escape(a.name)} adds facts with the "lembrar" tool and reads the first 200 lines in every task and chat.</p>
+          <div style="text-align:right"><button class="primary">Save memory</button></div>
+        </form>
+      </div>`;
+    const form = $('.memory-form', sb), ta = $('textarea', form) as HTMLTextAreaElement;
+    api(`/agents/${a.id}/memoria`).then((r) => { ta.value = r.text ?? ''; }).catch((err) => toast(err.message, 'erro'));
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      try { await api(`/agents/${a.id}/memoria`, { method: 'PUT', body: { text: ta.value } }); toast('Memory saved', 'ok'); } catch (err) { toast(err.message, 'erro'); }
+    });
   } else {
     sb.innerHTML = head + `
       <div class="panel-body">
         <form class="task-form">
           <label class="f">New task for ${escape(a.name)}</label>
           <input name="title" placeholder="Title (e.g.: Build an exam schedule)" required>
-          <textarea name="description" placeholder="Detalhes, contexto, prazos…" style="margin-top:6px"></textarea>
+          <textarea name="description" placeholder="Details, context, deadlines…" style="margin-top:6px"></textarea>
           <div style="display:flex;gap:6px;margin-top:6px"><select name="modo" style="flex:1"><option value="urgente">Urgent (Claude)</option><option value="normal" selected>Normal</option><option value="prazo">With deadline (local, free)</option></select><input type="date" name="prazo" style="flex:1"></div>
           <div style="margin-top:6px">${modelSelect('', 'model', 'AI: automatic (by urgency)')}</div>
-          <div style="text-align:right;margin-top:8px"><button class="primary">Atribuir tarefa</button></div>
+          <div style="text-align:right;margin-top:8px"><button class="primary">Assign task</button></div>
         </form>
         <h3 style="font-size:14px;margin:18px 0 8px">History</h3>
         <div class="agent-tasks">${taskList(a.id)}</div>
@@ -115,11 +133,11 @@ export function renderSidebar(soft = false) {
       const f = new FormData(e.target);
       const btn = e.target.querySelector('button.primary');
       try {
-        btn.disabled = true; btn.textContent = 'Enviando…';
+        btn.disabled = true; btn.textContent = 'Sending…';
         const t = await api('/tasks', { method: 'POST', body: { agentId: a.id, title: f.get('title'), description: f.get('description'), modo: f.get('modo'), prazo: f.get('prazo'), model: f.get('model') } });
         e.target.reset();
         toast(`Task sent to ${a.name}${modeLabel(t)}`);
-      } catch (err) { toast(err.message, 'erro'); } finally { btn.disabled = false; btn.textContent = 'Atribuir tarefa'; }
+      } catch (err) { toast(err.message, 'erro'); } finally { btn.disabled = false; btn.textContent = 'Assign task'; }
     });
   }
 }
