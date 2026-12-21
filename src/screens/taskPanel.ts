@@ -1,5 +1,6 @@
 // Task in progress (Figma W05): panel on the right, with the office beside it showing the agent.
 // Shows the stage (instead of a percentage), the key moments, the delegated parts and a preview of the result.
+import { boardEmbed } from './board.ts';
 import { $, STATUS, api, ago, toast, md, escape } from '../ui/util.ts';
 import { ctx, agent, dept } from '../app/ctx.ts';
 import { scene } from '../app/scene.ts';
@@ -90,6 +91,7 @@ function html(t) {
       ${parts.length ? `<div class="text-label sub">Task parts</div><ul class="parts">${parts.map((p) => `<li><span>${escape(agent(p.agentId)?.name ?? '?')}: ${escape(p.title)}</span><span class="chip st-${p.status}">${escape(STATUS[p.status] ?? p.status)}</span></li>`).join('')}</ul>` : ''}
       <div class="text-label sub">Result preview</div>
       <div class="preview md">${previewText ? `${preview ? `<div class="text-mono sub">${escape(preview.path)}</div>` : ''}${md(previewText.slice(0, 1200))}` : '<span class="sub">The preview shows up once there is a saved draft.</span>'}</div>
+      ${boardEmbed(t, running)}
       <p class="sub">You get a notification when the deliverable is ready for review.</p>
     </div>
     <div class="task-panel-foot">

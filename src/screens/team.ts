@@ -80,6 +80,28 @@ export function groupOptions(d) {
     .map((g) => `<option value="${escape(g.id)}" ${g.id === currentOne ? 'selected' : ''}>${escape(g.nome)}</option>`).join('');
 }
 
+/** Department capabilities, instructions and connectors (V2 / H7 and H9). */
+function capabilitiesFields(d?) {
+  const caps = new Set(d?.capabilities ?? []);
+  const ticked = new Set(d?.connectors ?? []);
+  const list = ctx.state.capabilityList ?? [];
+  const conns = ctx.state.connectors ?? [];
+  const viaCap = (c) => c.capability && caps.has(c.capability);
+  return `
+    <fieldset class="caps"><legend class="f">What this department can do</legend>
+      ${list.map((c) => `<label class="cap"><input type="checkbox" name="capability" value="${escape(c.id)}" ${caps.has(c.id) ? 'checked' : ''}>
+        <span><b>${escape(c.label)}</b><span class="sub">${escape(c.hint)}</span></span></label>`).join('')}
+    </fieldset>
+    <label class="f" for="dept-instructions">Department instructions</label>
+    <textarea id="dept-instructions" name="instructions" rows="5" maxlength="4000" placeholder="How this department works: what to check, the format to deliver, what to avoid.">${escape(d?.instructions ?? '')}</textarea>
+    <div class="sub">Every agent in the department follows these, on top of their own role.</div>
+    <fieldset class="caps"><legend class="f">Connectors</legend>
+      ${conns.length ? conns.map((c) => `<label class="cap"><input type="checkbox" name="connector" value="${escape(c.id)}" ${ticked.has(c.id) || viaCap(c) ? 'checked' : ''} ${viaCap(c) ? 'disabled' : ''}>
+        <span><b>${escape(c.name)}</b><span class="sub">${viaCap(c) ? 'On through a capability above' : c.status === 'ok' ? `${c.tools?.length ?? 0} tools` : c.status === 'erro' ? 'Not connected' : 'Off'}</span></span></label>`).join('')
+        : '<div class="sub">No connectors yet. Add them in Connectors (menu).</div>'}
+    </fieldset>`;
+}
+
 export function deptModal(d?) {
   const color = d?.color ?? COLORS[ctx.state.departments.length % COLORS.length];
   modal({
@@ -91,6 +113,7 @@ export function deptModal(d?) {
       <label class="f">Color</label>${colorPicker(color)}
       <label class="f">Building (group)</label><select name="grupo">${groupOptions(d)}</select>
       <div class="sub">Each building has up to 3 floors; if the group's building is full, a new one opens.</div>
+      ${capabilitiesFields(d)}
       ${d ? `<label class="f">Rooms</label>
         ${ctx.state.rooms.filter((r) => r.departmentId === d.id).map((r) => `<div class="deptrow"><b>${escape(r.name)}</b>
           <span class="sub">${ctx.state.agents.filter((a) => a.roomId === r.id).map((a) => escape(a.name)).join(', ') || 'empty'}</span>
@@ -107,7 +130,10 @@ export function deptModal(d?) {
         return api(`/departments/${d.id}`, { method: 'DELETE' });
       }
       if (action === 'room') return setTimeout(() => roomModal(null, d.id), 50);
-      const body = { name: f.get('name'), description: f.get('description'), color: f.get('color') || color, grupo: f.get('grupo') || null };
+      const body = {
+        name: f.get('name'), description: f.get('description'), color: f.get('color') || color, grupo: f.get('grupo') || null,
+        capabilities: f.getAll('capability'), instructions: f.get('instructions') ?? '', connectors: f.getAll('connector'),
+      };
       const saved = d ? await api(`/departments/${d.id}`, { method: 'PATCH', body }) : await api('/departments', { method: 'POST', body });
       if (action === 'hire' || !d) setTimeout(() => agentModal(null, saved.id), 50);
     },

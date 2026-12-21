@@ -20,6 +20,8 @@ export interface Decision {
   pedidaEm: number;
   /** Text the agent had already written when it asked (only when the origin is the answer). */
   rascunho?: string;
+  /** Permission request for a connector tool (options: allow once, always allow, block). */
+  mcp?: { connector: string; tool: string; key: string };
 }
 
 /** Already answered decision (the task's `decisoes` field). */

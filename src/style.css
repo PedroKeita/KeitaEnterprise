@@ -642,3 +642,31 @@ body.home-open .scene-tools { left: calc(var(--trilho) + min(500px, calc(100vw -
 .fq-row[data-state='error'] .fq-state { color: var(--color-state-error-text); }
 .fq-row[data-state='waiting'] .fq-dot, .fq-row[data-state='pending'] .fq-dot, .fq-row[data-state='interrupted'] .fq-dot { background: var(--neutral-500); }
 body.view-panel #floor-queue, body.view-2d #floor-queue, body.fp #floor-queue { display: none; }
+
+/* ---- department capabilities (V2 / H7) ---- */
+fieldset.caps { border: 0; padding: 0; margin: 12px 0 0; display: grid; gap: 6px; }
+fieldset.caps legend { padding: 0; margin-bottom: 4px; }
+.cap { display: grid; grid-template-columns: 18px 1fr; gap: 8px; align-items: start; padding: 8px 10px; border: 1px solid var(--neutral-200); border-radius: 8px; cursor: pointer; }
+.cap:has(input:checked) { border-color: var(--green-500); background: var(--green-50, #eaf6f3); }
+.cap:has(input:disabled) { cursor: default; opacity: .85; }
+.cap input { margin-top: 3px; }
+.cap b { display: block; font-size: 13px; font-weight: 600; }
+.cap .sub { display: block; font-size: 12px; }
+
+/* ---- Connectors (V2 / H9) ---- */
+.conn-list { list-style: none; margin: 6px 0 16px; padding: 0; display: grid; gap: 8px; }
+.conn-card { display: flex; align-items: center; gap: 12px; padding: 12px; border: 1px solid var(--neutral-200); border-radius: 10px; background: var(--color-bg-surface); }
+.conn-main { flex: 1; min-width: 0; }
+.conn-main b { margin-right: 8px; }
+.conn-main .sub { overflow-wrap: anywhere; }
+.conn-error { color: var(--color-state-error-text); }
+.state-pill.conn-ok { background: var(--color-state-done-bg); color: var(--color-state-done-text); border-color: var(--color-state-done-border); }
+.state-pill.conn-erro { background: var(--color-state-error-bg); color: var(--color-state-error-text); border-color: var(--color-state-error-border); }
+.state-pill.conn-off { background: var(--neutral-100); color: var(--neutral-700); }
+.conn-tools { width: 100%; border-collapse: collapse; margin-top: 6px; }
+.conn-tools td { padding: 8px 6px; border-top: 1px solid var(--neutral-200); vertical-align: top; font-size: 13px; }
+.conn-tools td:last-child { width: 150px; }
+.conn-tools tr.conn-hidden { opacity: .45; }
+.task-board { margin-top: 12px; border: 1px solid var(--neutral-200); border-radius: 10px; overflow: hidden; }
+.task-board iframe { display: block; width: 100%; height: 340px; border: 0; background: #fff; }
+.task-board .board-head { display: flex; justify-content: space-between; align-items: center; padding: 6px 10px; font-size: 12px; background: var(--neutral-50); }

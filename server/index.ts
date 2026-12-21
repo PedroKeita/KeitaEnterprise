@@ -11,6 +11,8 @@ import { defaultStructure, state, changed, bus, publicState, id, findAgent, find
 import { chat, createTask, runTask, answerDecision, pauseTask, resumeTask, approveTask, requestAdjustment, taskBrain, listDeliverables, readDeliverable, beginMeeting, closeMeeting, speakInMeeting, refreshRadar, radarInfo, runRoutine, routinesInfo, startRoutines } from './team/agents.ts';
 import { agentChanges, revertChange, codeWriters } from './code/writer.ts';
 import { costKind, typicalMinutes } from './core/review.ts';
+import { cleanCapabilities, MAX_INSTRUCTIONS, DEFAULT_INSTRUCTIONS } from './team/capabilities.ts';
+import { connectors, findConnector, connectorFrom, refreshConnector, refreshAll, disconnect, publicConnector, PRESETS } from './core/mcp.ts';
 import { validModel, seconds, isValidName, isValidColor, isValidText, localGuard, readDeadline, modeWithDeadline } from './core/validation.ts';
 import { providers, refreshProviders, modelOptions, resolveModel, transcribe, testBrain, brainStatus, quotas, usageSamples } from './ai/providers.ts';
 
@@ -167,6 +169,14 @@ api.patch('/departments/:id', wrap((req, res) => {
   if (b.color !== undefined) newValue.color = isValidColor(b.color);
   if (b.description !== undefined) newValue.description = isValidText(b.description);
   if (b.grupo !== undefined) newValue.grupo = isValidGroup(b.grupo, dep.id);
+  // V2 / H7: capabilities, free-text instructions and the connectors the department uses
+  if (b.capabilities !== undefined) newValue.capabilities = cleanCapabilities(b.capabilities);
+  if (b.instructions !== undefined) {
+    const text = String(b.instructions ?? '').slice(0, MAX_INSTRUCTIONS);
+    if (text.trim() === (DEFAULT_INSTRUCTIONS[dep.id] ?? '').trim()) delete dep.instructions; // unchanged default: keep following it
+    else newValue.instructions = text;
+  }
+  if (b.connectors !== undefined) newValue.connectors = (Array.isArray(b.connectors) ? b.connectors : []).map(String).filter((c) => findConnector(c));
   Object.assign(dep, newValue);
   changed();
   res.json(dep);
@@ -387,6 +397,38 @@ api.post('/entregas/abrir', wrap((req, res) => {
 api.get('/entregas/arquivo', wrap((req, res) => res.type('text/plain').send(readDeliverable(String(req.query.path)))));
 
 // AI and tech radar (Research department)
+// ---------- connectors (V2 / H9) ----------
+api.get('/connectors', (req, res) => res.json({ connectors: connectors().map(publicConnector), presets: Object.entries(PRESETS).map(([id, p]) => ({ id, ...p, headers: undefined, env: p.env ? Object.fromEntries(Object.keys(p.env).map((k) => [k, ''])) : undefined })) }));
+api.post('/connectors', wrap(async (req, res) => {
+  const c = connectorFrom(req.body);
+  if (findConnector(c.id)) { let n = 2; while (findConnector(`${c.id}-${n}`)) n++; c.id = `${c.id}-${n}`; }
+  connectors().push(c);
+  changed();
+  res.json(publicConnector(await refreshConnector(c)));
+}));
+api.patch('/connectors/:id', wrap(async (req, res) => {
+  const current = findConnector(req.params.id);
+  if (!current) throw new Error('Connector not found');
+  const next = connectorFrom(req.body, current);
+  Object.assign(current, next);
+  changed();
+  // permissions alone don't need a reconnect
+  const onlyPermissions = Object.keys(req.body ?? {}).every((k) => ['permissions', 'defaultPermission'].includes(k));
+  res.json(publicConnector(onlyPermissions ? current : await refreshConnector(current)));
+}));
+api.post('/connectors/:id/refresh', wrap(async (req, res) => {
+  const c = findConnector(req.params.id);
+  if (!c) throw new Error('Connector not found');
+  res.json(publicConnector(await refreshConnector(c)));
+}));
+api.delete('/connectors/:id', wrap(async (req, res) => {
+  await disconnect(req.params.id);
+  state.connectors = connectors().filter((c) => c.id !== req.params.id);
+  for (const d of state.departments) if (Array.isArray(d.connectors)) d.connectors = d.connectors.filter((x) => x !== req.params.id);
+  changed();
+  res.json({ ok: true });
+}));
+
 api.get('/radar', (req, res) => res.json(radarInfo()));
 api.get('/rotinas', (req, res) => res.json(routinesInfo()));
 api.post('/rotinas/:chave', wrap((req, res) => res.json(runRoutine(req.params.chave, String(req.body?.foco ?? '').slice(0, 200)))));
@@ -412,6 +454,7 @@ app.listen(PORT, '127.0.0.1', () => {
   try { seedSkills(); } catch (e) { console.error('Skills:', e.message); }
   if (!process.env.KEITA_SAFE_MODE) startRoutines();
   startClaudeUsage(); // Claude bar like /usage (reads every 3 min)
+  if (!process.env.KEITA_SAFE_MODE) refreshAll().catch(() => {}); // connectors: read each one's tool list
   refreshProviders().then((p) => {
     console.log(p.ollama.online ? `💻 Ollama: ${p.ollama.models.map((m) => m.id).join(', ') || 'no models downloaded'}` : '💻 Ollama: not found');
     console.log(p.gemini.configured ? '✨ Gemini: configured' : '✨ Gemini: no GEMINI_API_KEY in .env');

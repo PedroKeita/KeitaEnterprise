@@ -10,6 +10,7 @@ import { listProject, readProject, searchProject, projectRoots } from '../code/p
 import { escapeRegex } from '../core/validation.ts';
 import { writeProjectFile, editFile, verifyProject, canWrite } from '../code/writer.ts';
 import type { Tool, Routine } from '../core/types.ts';
+import { DATA_DIR } from '../core/paths.ts';
 
 
 // ---------- deliverables ----------
@@ -47,9 +48,17 @@ export function readDeliverable(rel) {
   return fs.readFileSync(full, 'utf8');
 }
 
-// ---------- Obsidian ----------
+// ---------- notes (V2 / H8): a local folder by default; the Obsidian vault when set ----------
 export const vault = () => state.settings.obsidianVault || '';
 export const OBS_FOLDER = 'Escritório IA';
+const usingVault = () => !!vault() && fs.existsSync(vault());
+/** Where notes are read from: the Obsidian vault if it exists, else data/notas. */
+export function notesRoot() {
+  if (usingVault()) return vault();
+  const dir = path.join(DATA_DIR, 'notas');
+  fs.mkdirSync(dir, { recursive: true });
+  return dir;
+}
 
 export function walkNotes(dir, base = dir, out = []) {
   if (out.length > 8000) return out;
@@ -63,20 +72,20 @@ export function walkNotes(dir, base = dir, out = []) {
 }
 
 export function insideVault(rel) {
-  const root = path.resolve(vault());
+  const root = path.resolve(notesRoot());
   const full = path.resolve(root, rel);
-  if (!vault() || !(full === root || full.startsWith(root + path.sep))) throw new Error('Path outside the Obsidian vault');
+  if (!(full === root || full.startsWith(root + path.sep))) throw new Error('Path outside the notes folder');
   return full;
 }
 
 export function searchDocs(query) {
-  if (!vault() || !fs.existsSync(vault())) return 'Obsidian vault not found. Set the path in ⚙️.';
+  const root = notesRoot();
   const words = query.toLowerCase().split(/\s+/).filter((t) => t.length > 1);
   const res = [];
-  for (const rel of walkNotes(vault())) {
+  for (const rel of walkNotes(root)) {
     const nameText = rel.toLowerCase();
     let txt = '';
-    try { txt = fs.readFileSync(path.join(vault(), rel), 'utf8'); } catch { continue; }
+    try { txt = fs.readFileSync(path.join(root, rel), 'utf8'); } catch { continue; }
     const low = txt.toLowerCase();
     let score = 0;
     for (const t of words) {
@@ -101,10 +110,12 @@ export function readDoc(rel) {
 
 export function writeDoc(agent, rel, fileContent) {
   const clean = rel.replace(/^[/\\]+/, '').replace(new RegExp(`^${OBS_FOLDER}[/\\\\]`), '');
-  const full = insideVault(path.join(OBS_FOLDER, clean.endsWith('.md') ? clean : `${clean}.md`));
+  const file = clean.endsWith('.md') ? clean : `${clean}.md`;
+  // in the vault, the agents write inside their own folder; the local folder is theirs already
+  const full = insideVault(usingVault() ? path.join(OBS_FOLDER, file) : file);
   fs.mkdirSync(path.dirname(full), { recursive: true });
   fs.writeFileSync(full, fileContent, 'utf8');
-  const shown = path.relative(vault(), full);
-  emit({ type: 'toast', kind: 'ok', text: `🗂️ ${agent.name} wrote to Obsidian: ${shown}` });
+  const shown = path.relative(notesRoot(), full);
+  emit({ type: 'toast', kind: 'ok', text: `🗂️ ${agent.name} saved a note: ${shown}` });
   return `Note saved to ${shown}`;
 }

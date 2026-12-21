@@ -21,7 +21,20 @@ import { addStep, progressSummary } from '../core/checkpoint.ts';
 import { readDifficulty, classificationPrompt } from '../core/difficulty.ts';
 import { evaluateResponse } from '../core/response.ts';
 import type { NewTask } from '../core/types.ts';
-import { MAX_DEPTH, bump, rankOf, subordinates, actionablesOf, READERS, systemPrompt } from './hierarchy.ts';
+import { MAX_DEPTH, bump, rankOf, subordinates, actionablesOf, readsCode, systemPrompt } from './hierarchy.ts';
+import { hasCapability } from './capabilities.ts';
+import { isMcpTool, resolveTool, permissionOf, callMcpTool } from '../core/mcp.ts';
+
+/** Asking the owner before a connector tool runs (permission "ask"): becomes a Decision. */
+export function mcpPermissionDecision(agentId: string, connectorName: string, connectorId: string, tool: string, key: string, input: unknown): Decision {
+  const args = JSON.stringify(input ?? {});
+  return {
+    pergunta: `Allow ${findAgent(agentId)?.name ?? 'the agent'} to use "${tool}" from ${connectorName}?`,
+    contexto: `Arguments: ${args.length > 600 ? args.slice(0, 600) + '…' : args}`,
+    opcoes: [{ titulo: 'Allow this time' }, { titulo: 'Always allow', detalhe: `${tool} on ${connectorName}` }, { titulo: 'Block', detalhe: 'The agent continues without this tool' }],
+    recomendada: null, origem: 'agente', agentId, pedidaEm: Date.now(), mcp: { connector: connectorId, tool, key },
+  };
+}
 import { toolsFor, TOOL_ASK_OWNER } from './tools.ts';
 import { adjustmentFrom, adjustmentsSummary } from '../core/review.ts';
 import { decisionFromTool, decisionFromAnswer, ownerAnswer, decisionsSummary, type Decision } from '../core/decision.ts';
@@ -45,7 +58,7 @@ export function createTask({ agentId, title, description, parentId = null, creat
   return task;
 }
 
-export function log(task, text, extra: { tipo?: string; ia?: string; ms?: number } = {}) {
+export function log(task, text, extra: { tipo?: string; ia?: string; ms?: number; conector?: string } = {}) {
   task.log.push({ at: Date.now(), text, ...extra });
   task.updatedAt = Date.now();
 }
@@ -74,6 +87,13 @@ export function answerDecision(taskId: string, choice: unknown, freeText: unknow
   const { resposta, error } = ownerAnswer(d, choice, freeText);
   if (error) throw new Error(error);
   (task.decisoes ??= []).push({ pergunta: d.pergunta, resposta, rascunho: d.rascunho, em: Date.now() });
+  if (d.mcp) {
+    // connector permission: once (this task), always (connector setting) or block
+    const i = choice === null || choice === undefined || choice === '' ? -1 : Number(choice);
+    const c = resolveTool(d.mcp.key)?.connector;
+    if (i === 0) (task.mcpGrants ??= []).push(d.mcp.key);
+    if (c && (i === 1 || i === 2)) c.permissions = { ...(c.permissions ?? {}), [d.mcp.tool]: i === 1 ? 'allow' : 'block' };
+  }
   delete task.decisao;
   task.status = 'pendente';
   log(task, `You decided: ${resposta}`);
@@ -137,6 +157,9 @@ export function requestAdjustment(taskId: string, textValue: unknown) {
   return runTask(task.id);
 }
 
+/** "Search the web" capability (V2 / H7). */
+export const usesWeb = (agent) => hasCapability(findDept(agent.departmentId), 'web', state.settings);
+
 // deadline tasks use the local AI, which runs one at a time on the PC: they go into a queue
 export let localQueue = Promise.resolve();
 export function runTask(taskId, depth = 0) {
@@ -150,7 +173,7 @@ export function runTask(taskId, depth = 0) {
 
 /** Brain and effort according to the task mode. */
 export function taskBrain(agent, task) {
-  const research = agent.departmentId === 'dep_pesquisa'; // research needs Claude's web search
+  const research = usesWeb(agent); // web search needs Claude
   if (task.model) {
     // AI picked by hand on the task: overrides the urgency rule
     const free = /^(ollama|gemini):/.test(task.model);
@@ -171,7 +194,7 @@ const localModel = () => (providers.ollama.models.length ? `ollama:${process.env
  *  Left out: AI picked by hand, urgent/deadline, Research (needs the web) and whoever writes code. */
 async function cheapenIfEasy(task, agent, taskMode) {
   const local = localModel();
-  if (!local || task.model || task.modo !== 'normal' || agent.departmentId === 'dep_pesquisa' || canWrite(agent)) return taskMode;
+  if (!local || task.model || task.modo !== 'normal' || usesWeb(agent) || canWrite(agent)) return taskMode;
   if ((await resolveModel(taskMode.ag)).provider !== 'claude') return taskMode;
   if (!task.dificuldade) {
     try {
@@ -329,12 +352,24 @@ export async function commonTool(agent, name, input, task) {
   if (name === 'buscar_docs') return searchDocs(String(input.consulta ?? ''));
   if (name === 'ler_doc') return readDoc(String(input.caminho ?? ''));
   if (name === 'ler_skill') return readSkill(String(input.nome ?? ''));
+  if (isMcpTool(name)) {
+    const hit = resolveTool(name);
+    if (!hit || !hit.connector.enabled) return 'Erro: this connector is not available now.';
+    const perm = permissionOf(hit.connector, hit.tool.name);
+    if (perm === 'block') return `Erro: the owner blocked ${hit.tool.name} on ${hit.connector.name}.`;
+    if (perm === 'ask' && !task?.mcpGrants?.includes(name)) return `Erro: ${hit.tool.name} on ${hit.connector.name} needs the owner's permission. Create a task for it (the owner is asked before it runs).`;
+    try {
+      const r = await callMcpTool(hit.connector, hit.tool.name, input);
+      if (task) log(task, `${hit.connector.name}: ${hit.tool.name}`, { tipo: 'ferramenta', conector: hit.connector.id });
+      return r;
+    } catch (e) { return `Erro: ${hit.connector.name} did not answer (${e?.message ?? e}).`; }
+  }
   if (name === 'criar_skill') {
-    if (agent.departmentId !== 'dep_docs') return 'Only the Documentation department creates skills.';
+    if (!hasCapability(findDept(agent.departmentId), 'skills', state.settings)) return 'Your department cannot create skills (capability "Create skills").';
     return writeSkill(String(input.nome ?? 'skill'), String(input.conteudo ?? ''));
   }
   if (name === 'listar_projeto' || name === 'ler_projeto' || name === 'buscar_projeto') {
-    if (!READERS.includes(agent.departmentId) && !canWrite(agent)) return 'Only the UX, QA and Architecture departments and code writers read the projects\' code.';
+    if (!readsCode(agent)) return 'Your department cannot read the projects\' code (capability "Read project code").';
     if (name === 'listar_projeto') return listProject(String(input.caminho ?? ''));
     if (name === 'buscar_projeto') return searchProject(String(input.texto ?? ''), String(input.caminho ?? ''));
     return readProject(String(input.caminho ?? ''), input.de, input.ate);
@@ -351,7 +386,7 @@ export async function commonTool(agent, name, input, task) {
     } catch (e) { return `Erro: ${e.message}`; }
   }
   if (name === 'criar_doc') {
-    if (agent.departmentId !== 'dep_docs') return 'Only the Documentation department can write to Obsidian.';
+    if (!hasCapability(findDept(agent.departmentId), 'notes', state.settings)) return 'Your department cannot save notes (capability "Save notes").';
     return writeDoc(agent, String(input.caminho ?? 'nota.md'), String(input.conteudo ?? ''));
   }
   return null;
@@ -372,6 +407,15 @@ export async function realTask(task, agent, depth) {
   const onTool = async (name, input) => {
     if (task.pausar) return 'Stop now: the owner paused the task. Answer only "Paused."';
     if (asked) return 'Stop now: the question was already sent to the owner. Answer only "Waiting for the owner."';
+    if (isMcpTool(name)) {
+      const hit = resolveTool(name);
+      if (hit && permissionOf(hit.connector, hit.tool.name) === 'ask' && !task.mcpGrants?.includes(name)) {
+        if (!canAsk) return `Erro: ${hit.connector.name} / ${hit.tool.name} needs the owner's permission. Do without it and tell whoever asked that this tool needs permission.`;
+        asked = mcpPermissionDecision(agent.id, hit.connector.name, hit.connector.id, hit.tool.name, name, input);
+        log(task, `Asked permission for ${hit.connector.name} / ${hit.tool.name}`, { tipo: 'ferramenta' });
+        return 'Permission requested from the owner. Stop now and answer only "Waiting for the owner."; the task continues when they answer.';
+      }
+    }
     if (name === 'pedir_decisao' && canAsk) {
       const { decision, error } = decisionFromTool(input, agent.id);
       if (error) return `Erro: ${error}`;
@@ -393,7 +437,7 @@ export async function realTask(task, agent, depth) {
     agent: modeName.ag,
     system: systemPrompt(agent, 'task'),
     effort: modeName.effort, // high effort only in the final review
-    web: agent.departmentId === 'dep_pesquisa' && !modeName.semWeb, maxTurns: canWrite(agent) ? 40 : undefined,
+    web: usesWeb(agent) && !modeName.semWeb, maxTurns: canWrite(agent) ? 40 : undefined,
     messages,
     tools: canAsk ? [...toolsFor(agent, 'task'), TOOL_ASK_OWNER] : toolsFor(agent, 'task'),
     onTool,
@@ -460,7 +504,7 @@ export async function chat(agentId, text, { falado: spoken = false } = {}) {
         agent,
         system: systemPrompt(agent, 'chat'),
         effort: 'low', // chat: quick answer
-        web: agent.departmentId === 'dep_pesquisa', maxTurns: canWrite(agent) ? 40 : undefined,
+        web: usesWeb(agent), maxTurns: canWrite(agent) ? 40 : undefined,
         messages,
         tools: toolsFor(agent, 'chat'),
         onTool: async (name, input) => {

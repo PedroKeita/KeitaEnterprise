@@ -9,6 +9,10 @@ export interface AppState {
   settings: Record<string, any>;
   grupos?: any[];
   reuniao?: any;
+  /** V2 / H7 and H9 */
+  capabilityList?: { id: string; label: string; hint: string }[];
+  connectors?: any[];
+  connectorPresets?: any[];
 }
 /** Available brains (GET /api/models). */
 export interface Models {

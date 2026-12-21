@@ -13,6 +13,8 @@ import type { Tool, Routine } from '../core/types.ts';
 import { meetingMinutes } from './meeting.ts';
 import { radarText, todayStr } from './routines.ts';
 import { chat } from './agents.ts';
+import { capabilitiesOf, canReadCode, instructionsOf } from './capabilities.ts';
+import { connectorRules } from '../core/mcp.ts';
 
 export const MAX_DEPTH = 4; // director → chief → right hand → agent
 
@@ -79,9 +81,9 @@ export const ROLE_RULES = {
 - If information is missing, make the best reasonable assumption and say what it was.`,
 };
 
-export const READERS = ['dep_ux', 'dep_qa', 'dep_arquitetura']; // who can read project code (read-only)
+/** Who can read project code: departments with Read project code or Write code (V2 / H7). */
+export const readsCode = (agent) => canReadCode(findDept(agent.departmentId), state.settings);
 
-export const ARCHITECTURE_RULES = `You are in the Architecture department: you plan BEFORE any build. Read the real code and specs with listar_projeto and ler_projeto (to plan you only read; when the task asks you to IMPLEMENT and you have the code tools, then you write) and plan on top of what exists, citing real files, functions and constants. Do not invent functions. Split the work into small steps, each with a testable acceptance criterion, point out risks and say what still needs to be decided by the owner. Distrust your first draft: review it before delivering.`;
 export const CODE_WRITING_RULES = `You CAN write code (escrever_arquivo, editar_arquivo) and verify it (verificar_projeto). How to work:
 - Before changing anything, read the actual file (ler_projeto; for large files use de/ate) and find the exact spot with buscar_projeto. Never invent function or file names.
 - Make small, focused changes, one step at a time. Prefer editar_arquivo (replaces a snippet) over rewriting the whole file. Keep the style of the surrounding code.
@@ -89,8 +91,6 @@ export const CODE_WRITING_RULES = `You CAN write code (escrever_arquivo, editar_
 - Each write becomes an "agente: ..." commit and the owner can revert it. You do not touch secrets, data, dependencies (package.json), install scripts, desktop/ or the security files.
 - Changes in server/ only take effect after the owner restarts the app: say so in the report. In the final report list: changed files, what changed, the verification results and what is still pending. No inventing: only report what the tools confirmed.
 - Even as a chief, in this department you personally implement the hard parts; delegate only small, well-specified tasks that are easy to verify.`;
-export const UX_RULES = `You are in the UX / Design department: you improve the user experience of Keita Enterprise itself and of the owner's projects. Read the real code with listar_projeto and ler_projeto (you do NOT change files). Evaluate flows, text clarity, accessibility, visual consistency, user feedback and error/loading states. For each finding deliver: the problem, where it is (file), why it matters, the concrete suggestion, effort (S/M/L) and priority (high/medium/low). Do not claim anything about a file you have not read.`;
-export const QA_RULES = `You are in the QA / Quality department: you find flaws in Keita Enterprise itself and in the owner's projects. Read the real code with listar_projeto and ler_projeto (you do NOT change files). Look for likely bugs, edge cases, missing error handling, race conditions, basic security risks and missing tests. For each finding deliver: where (file and snippet), how to reproduce, severity (critical/high/medium/low), suggested fix and a test that would catch it. Do not claim anything about a file you have not read and say when something is only a suspicion.`;
 
 // ---------- system prompt ----------
 /** The agent's recent tasks (own and requested), so the chat remembers what was delivered and asked. */
@@ -119,11 +119,9 @@ export function systemPrompt(agent, mode) {
   const today = new Date().toLocaleDateString('en-US', { weekday: 'long', day: '2-digit', month: 'long', year: 'numeric' });
   const textLine = (a) => `- ${a.id} | ${a.name}: ${a.role} (${RANKS[rankOf(a)]?.label}, ${findDept(a.departmentId)?.name} / ${roomName(a)})`;
   const roomList = state.rooms.filter((r) => r.departmentId === agent.departmentId).map((r) => `- ${r.name}: ${r.description}`).join('\n');
-  const isDocs = agent.departmentId === 'dep_docs';
-  const isResearch = agent.departmentId === 'dep_pesquisa';
-  const isUx = agent.departmentId === 'dep_ux';
-  const isQa = agent.departmentId === 'dep_qa';
-  const isFile = agent.departmentId === 'dep_arquitetura';
+  const caps = capabilitiesOf(dept, state.settings);
+  const notes = caps.includes('notes'), skills = caps.includes('skills');
+  const instructions = instructionsOf(dept);
   return `You are ${agent.name}, ${agent.role} in the personal "company" of ${state.settings.ownerName}.
 This "company" organizes their life into departments and rooms, and the employees are AI agents like you.
 
@@ -147,8 +145,8 @@ General rules:
 - Always reply in the language the owner writes in (unless the task asks for another language), objectively.
 - Deliver concrete results (plans, lists, ready-made texts), not promises.
 - Documents worth keeping: use salvar_entrega.
-- You can consult the owner's documentation in Obsidian with buscar_docs and ler_doc.
-- Before doing something that resembles a skill on the list, read the skill with ler_skill and follow the steps.${isResearch ? '\n- You are in the Research department and can search the internet (WebSearch/WebFetch). Cover the general and the specific, always with date and source, separate confirmed fact from rumor and NEVER invent. At the end, say what this means in practice for the owner and what you RECOMMEND they do (study, try, adopt or ignore).' : ''}${isUx ? '\n- ' + UX_RULES : ''}${isQa ? '\n- ' + QA_RULES : ''}${isFile ? '\n- ' + ARCHITECTURE_RULES : ''}${canWrite(agent) ? '\n- ' + CODE_WRITING_RULES : ''}${isDocs ? '\n- You are in the Documentation department: you can create new notes in Obsidian with criar_doc (they go in the vault folder "Escritório IA") and new skills with criar_skill (short procedures in numbered steps).' : ''}
+- You can consult the owner's notes with buscar_docs and ler_doc.
+- Before doing something that resembles a skill on the list, read the skill with ler_skill and follow the steps.${caps.includes('web') ? '\n- Your department can search the internet (WebSearch/WebFetch).' : ''}${readsCode(agent) && !canWrite(agent) ? '\n- Your department can read the projects\' code (listar_projeto, ler_projeto, buscar_projeto), read-only.' : ''}${canWrite(agent) ? '\n- ' + CODE_WRITING_RULES : ''}${notes ? '\n- You can create notes with criar_doc (they go in the owner\'s notes folder).' : ''}${skills ? '\n- You can create new skills with criar_skill (short procedures in numbered steps).' : ''}${connectorRules(agent)}${instructions ? `\n\n# ${dept?.name} instructions\n${instructions}` : ''}
 ${mode === 'chat'
     ? `- You are talking with the owner. If they ask for real work, use criar_tarefa (for yourself${subs.length ? ' or someone on your team' : ''}) and say the task was created. If the owner message seems to answer questions or requests in the results of your recent tasks (e.g. "Rafa, 30%, yes"), treat it as the answer to them and continue the work (delegate or create the task), without asking for context again.`
     : '- You are executing a task. Your final answer (without tools) is the result delivered to whoever asked.\n- If you have the pedir_decisao tool and need an answer from the owner to continue (a choice, a confirmation, information only they have), use pedir_decisao with concrete options. Do not end your answer with a question to the owner: the task would stop as done.'}`;

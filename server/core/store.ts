@@ -1,5 +1,7 @@
 // The "company" state: departments, employees (agents), tasks and chats.
 // Everything is saved in data/empresa.json, so nothing is lost when the PC restarts.
+import { capabilitiesOf, instructionsOf, CAPABILITIES } from '../team/capabilities.ts';
+import { publicConnector, PRESETS } from './mcp.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import { EventEmitter } from 'node:events';
@@ -199,6 +201,7 @@ function load() {
       console.log(`📦 Campus: groups set for ${filled.length} department(s)`);
     }
     if (!Array.isArray(s.grupos) || !s.grupos.length) s.grupos = defaultGroups();
+    if (!Array.isArray(s.connectors)) s.connectors = []; // V2 / H9
     return s;
   } catch {
     return defaultState();
@@ -232,7 +235,11 @@ export function publicState() {
   return {
     settings: state.settings,
     grupos: state.grupos ?? [],
-    departments: state.departments,
+    // effective capabilities and instructions (seed departments keep their v1 powers until edited)
+    departments: state.departments.map((d) => ({ ...d, capabilities: capabilitiesOf(d, state.settings), instructions: instructionsOf(d), connectors: d.connectors ?? [] })),
+    capabilityList: CAPABILITIES,
+    connectors: (state.connectors ?? []).map(publicConnector),
+    connectorPresets: Object.entries(PRESETS).map(([id, p]) => ({ id, name: p.name, kind: p.kind, hint: p.hint, capability: p.capability ?? null })),
     rooms: state.rooms,
     agents: state.agents,
     // the list carries no log, result or checkpoint (they can be huge and went out on every event);

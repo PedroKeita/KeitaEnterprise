@@ -1,5 +1,6 @@
 // Deliverable review (Figma W06): the finished deliverable, what changed, how the agent got there and the checks.
 // The owner approves or asks for a change (the task goes back to the same agent, who starts from the previous deliverable).
+import { boardEmbed } from './board.ts';
 import { $, api, toast, md, escape } from '../ui/util.ts';
 import { modal } from '../ui/modal.ts';
 import { ctx, agent, dept } from '../app/ctx.ts';
@@ -55,7 +56,7 @@ export async function reviewModal(id: string) {
         <span class="text-mono sub">${escape(a?.name ?? '—')}${d ? ` / ${escape(d.name)}` : ''} · ${minutesBetween(started, t.updatedAt)} min${t.model ? ` · ${escape(t.model)}` : ''}${mainFile ? ` · ${escape(mainFile)}` : ''}</span>
       </div>
       <div class="review">
-        <article class="review-doc md">${body ? md(body) : '<span class="sub">No text.</span>'}</article>
+        <article class="review-doc md">${body ? md(body) : '<span class="sub">No text.</span>'}${boardEmbed(t, false)}</article>
         <aside class="review-side">
           <div class="text-label sub">What changed</div>
           ${ch.files.length || ch.code.length ? `<ul class="review-changes">

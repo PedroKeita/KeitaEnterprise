@@ -8,7 +8,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { PACKAGED, DATA_DIR } from '../core/paths.ts';
 import { spawn } from 'node:child_process';
-import { state } from '../core/store.ts';
+import { state, findDept } from '../core/store.ts';
+import { hasCapability } from '../team/capabilities.ts';
 
 import type { Recording, Output } from '../core/types.ts';
 const APP_ROOT = path.resolve('.');
@@ -20,12 +21,11 @@ const BLOCKED_FILES = /(^\.env)|(\.(pem|key|pfx|p12|crt|bat|cmd|vbs|ps1|sh|exe|d
 const GUARDED_FILES = new Set(['server/code/projects.ts', 'server/code/writer.ts', 'server/core/validation.ts', 'server/core/connections.ts', 'server/ai/claudeUsage.ts']);
 const EXTENSIONS = new Set(['.ts', '.js', '.mjs', '.cjs', '.css', '.html', '.md', '.json', '.txt']);
 
-/** Departments that can write code (settings.escritoresCodigo; default: Personal Projects and Architecture). */
+/** Departments with the "Write code" capability (V2 / H7). */
 export function codeWriters() {
-  const l = state.settings.escritoresCodigo;
-  return Array.isArray(l) ? l : ['dep_projetos', 'dep_arquitetura'];
+  return state.departments.filter((d) => hasCapability(d, 'write_code', state.settings)).map((d) => d.id);
 }
-export const canWrite = (agent) => state.settings.codeEditing === true && codeWriters().includes(agent.departmentId);
+export const canWrite = (agent) => state.settings.codeEditing === true && hasCapability(findDept(agent.departmentId), 'write_code', state.settings);
 
 let queue: Promise<unknown> = Promise.resolve();
 /** Runs one write at a time. */

@@ -10,7 +10,9 @@ import { listProject, readProject, searchProject, projectRoots } from '../code/p
 import { escapeRegex } from '../core/validation.ts';
 import { writeProjectFile, editFile, verifyProject, canWrite } from '../code/writer.ts';
 import type { Tool, Routine } from '../core/types.ts';
-import { actionablesOf, READERS } from './hierarchy.ts';
+import { actionablesOf, readsCode } from './hierarchy.ts';
+import { hasCapability } from './capabilities.ts';
+import { mcpToolsFor } from '../core/mcp.ts';
 import { chat } from './agents.ts';
 
 // ---------- tools ----------
@@ -155,10 +157,13 @@ export const TOOL_READ_PROJECT = {
 
 export function toolsFor(agent, mode) {
   const t: Tool[] = [TOOL_SAVE, TOOL_LIST, TOOL_READ, TOOL_SEARCH_DOCS, TOOL_READ_DOC, TOOL_READ_SKILL];
-  if (agent.departmentId === 'dep_docs') t.push(TOOL_CREATE_DOC, TOOL_CREATE_SKILL);
-  if (READERS.includes(agent.departmentId) || canWrite(agent)) t.push(TOOL_LIST_PROJECT, TOOL_READ_PROJECT, TOOL_SEARCH_PROJECT);
+  const dept = findDept(agent.departmentId);
+  if (hasCapability(dept, 'notes', state.settings)) t.push(TOOL_CREATE_DOC);
+  if (hasCapability(dept, 'skills', state.settings)) t.push(TOOL_CREATE_SKILL);
+  if (readsCode(agent)) t.push(TOOL_LIST_PROJECT, TOOL_READ_PROJECT, TOOL_SEARCH_PROJECT);
   if (canWrite(agent)) t.push(TOOL_EDIT, TOOL_WRITE, TOOL_VERIFY);
   if (actionablesOf(agent).length) t.push(mode === 'chat' ? TOOL_CREATE : TOOL_DELEGATE);
   else if (mode === 'chat') t.push(TOOL_CREATE);
+  t.push(...mcpToolsFor(agent)); // connectors (V2 / H9): the same text protocol for every AI
   return t;
 }

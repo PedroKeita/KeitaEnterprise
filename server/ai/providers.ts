@@ -12,6 +12,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { state, findDept } from '../core/store.ts';
+import { hasCapability, canReadCode } from '../team/capabilities.ts';
 
 import { APIS, API_IDS, isApi, apiState, refreshApis, buildHeaders, defaultModelFor, isConfigured } from './apis.ts';
 import { OLLAMA_URL, GEMINI_KEY, GEMINI_URL, GEMINI_DEFAULT, GEMINI_RIGHT_HAND, MAX_TURNS, CLI, providers, toolDefs, clean, pruneMsgs, postJson } from './common.ts';
@@ -87,11 +88,12 @@ export async function resolveModel(agent) {
     const copilot = providers.copilot.available ? 'copilot:default' : null;
     const agy = providers.agy.available ? 'agy:default' : null;
     const gem = (m) => (GEMINI_KEY ? `gemini:${m}` : null);
-    if (['dep_ux', 'dep_qa'].includes(agent.departmentId)) { spec = claude ?? gem(GEMINI_DEFAULT) ?? local ?? 'simulacao'; return resolveSpec(spec); } // UX and QA read code: Claude
-    if (agent.departmentId === 'dep_pesquisa') { spec = claude ?? 'simulacao'; return resolveSpec(spec); } // research: Claude only (its native web search)
+    const dept = findDept(agent.departmentId);
+    if (hasCapability(dept, 'web', state.settings)) { spec = claude ?? 'simulacao'; return resolveSpec(spec); } // web search: Claude only (its native web search)
+    if (canReadCode(dept, state.settings) && !hasCapability(dept, 'write_code', state.settings)) { spec = claude ?? gem(GEMINI_DEFAULT) ?? local ?? 'simulacao'; return resolveSpec(spec); } // code reviewers: Claude
     const sequence = {
       diretora: [claude, gem(GEMINI_DEFAULT), local],
-      chefe: agent.departmentId === 'dep_projetos' ? [copilot, claude, gem(GEMINI_DEFAULT), local] : [claude, gem(GEMINI_DEFAULT), local], // Personal Projects: the lead is Copilot
+      chefe: agent.departmentId === 'dep_projetos' ? [copilot, claude, gem(GEMINI_DEFAULT), local] /* model preference, not a power */ : [claude, gem(GEMINI_DEFAULT), local], // Personal Projects: the lead is Copilot
       braco: [gem(GEMINI_RIGHT_HAND), agy, local],
       agente: [local, gem(GEMINI_RIGHT_HAND), agy],
     }[rank] ?? [local, gem(GEMINI_RIGHT_HAND)];

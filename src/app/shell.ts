@@ -12,6 +12,7 @@ import { shortcutsModal } from './keys.ts';
 import { decisionsModal } from '../screens/decisions.ts';
 import { openHome, closeHome, isHomeOpen } from '../screens/home.ts';
 import { closeTaskPanel } from '../screens/taskPanel.ts';
+import { connectorsModal } from '../screens/connectors.ts';
 
 /** "AIs" meter at the top: one short bar per AI (the first window of each: Claude 5 h, Antigravity week,
  * Copilot month). The full numbers and each brain's state are in the tooltip; clicking opens the AIs screen. */
@@ -70,7 +71,7 @@ export function setScreen(screen) {
     if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
   });
 }
-const SCREEN_OF = { home: 'home', 'new-task-ctrl': undefined, decisions: 'decisions', office: 'office', tasks: 'tasks', deliverables: 'deliverables', team: 'team', routines: 'routines', quotas: 'ai', connections: 'ai', settings: 'settings', help: 'help', shortcuts: 'help' };
+const SCREEN_OF = { home: 'home', 'new-task-ctrl': undefined, decisions: 'decisions', office: 'office', tasks: 'tasks', deliverables: 'deliverables', team: 'team', routines: 'routines', quotas: 'ai', connections: 'ai', connectors: 'connectors', settings: 'settings', help: 'help', shortcuts: 'help' };
 /** Background screen when no window is open: Tasks if the board is open, otherwise Office. */
 export const baseScreen = () => (!$('#board').classList.contains('hidden') ? 'tasks' : isHomeOpen() ? 'home' : 'office');
 new MutationObserver(() => { if (!$('#modal-root').children.length) setScreen(baseScreen()); }).observe($('#modal-root'), { childList: true });
@@ -90,6 +91,7 @@ export function runAction(a: string) {
   if (a === 'shortcuts') shortcutsModal();
   if (a === 'help') helpModal().catch((e) => toast(e.message, 'erro'));
   if (a === 'connections') connectionsModal().catch((e) => toast(e.message, 'erro'));
+  if (a === 'connectors') connectorsModal();
   if (a === 'radar') runRoutine('radar');
   if (a === 'new-dept') deptModal();
   if (a === 'new-agent') agentModal();
