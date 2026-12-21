@@ -45,6 +45,7 @@ export const usePrefs = () => { applyPrefs(ctx.prefs); scene.setLowPower(ctx.pre
 usePrefs();
 export let buildingPanel; // building open in the panel (to redraw only when it changes)
 export function floorChanged(current, fp, locked, building = null) {
+  document.dispatchEvent(new Event('keita:floor')); // floor queue (src/screens/floorQueue.ts)
   if (building !== buildingPanel) return renderFloors(scene.floors ?? []);
   document.querySelectorAll<HTMLElement>('#floors [data-floor]').forEach((b) => b.classList.toggle('on', b.dataset.floor === String(current)));
   document.querySelectorAll<HTMLElement>('#floors [data-building]').forEach((b) => b.classList.toggle('on', !current && b.dataset.building === building));

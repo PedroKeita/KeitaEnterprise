@@ -57,14 +57,20 @@ button:disabled { opacity: .5; cursor: default; }
 
 /* ---- 3D labels ---- */
 .agent-label {
-  display: flex; align-items: center; gap: 5px; padding: 3px 9px; border-radius: 99px;
-  background: rgba(255,255,255,.92); box-shadow: 0 2px 8px rgba(0,0,0,.15); font-size: 12px;
-  white-space: nowrap; cursor: pointer; pointer-events: auto; user-select: none;
+  display: flex; align-items: center; gap: 5px; padding: 4px 10px; border-radius: 6px;
+  background: var(--green-800, #133531); color: #fff; box-shadow: var(--elevation-2, 0 2px 8px rgba(0,0,0,.18));
+  font: 500 12px/16px var(--font-ui); white-space: nowrap; cursor: pointer; pointer-events: auto; user-select: none;
 }
-.agent-label.selected { outline: 2px solid var(--accent); }
-.agent-label .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--neutral-400); }
-.agent-label .st { color: var(--muted); font-size: 11px; }
+.agent-label.selected { outline: 2px solid var(--color-brand-accent, var(--accent)); outline-offset: 1px; }
+.agent-label .dot { display: none; }
+.agent-label .nm { font-weight: 700; }
+.agent-label .st { color: inherit; font-size: 12px; }
+.agent-label .st::before { content: '·'; margin: 0 5px 0 1px; opacity: .8; }
 .agent-label .st:empty { display: none; }
+/* Figma 13.4: the label alone tells the state, even with animations off */
+.agent-label[data-state='needs-decision'] { background: var(--color-state-needs-decision-fill, #f6b837); color: var(--color-state-needs-decision-on-fill, #10302a); }
+.agent-label[data-state='error'] { background: var(--brick-600, #95261e); }
+.agent-label[data-state='error'] .st::after { content: ' ×'; }
 .bubble {
   max-width: 220px; padding: 7px 11px; border-radius: 12px; background: #fff; font-size: 12px;
   box-shadow: 0 4px 14px rgba(0,0,0,.18); position: relative; pointer-events: none; line-height: 1.35;
@@ -607,3 +613,32 @@ body:not(.view-2d) #floors [data-play],body:not(.view-2d) #floors [data-avatar]{
 /* with Home open, the office buttons move beside it */
 body.home-open .scene-tools { left: calc(var(--trilho) + min(500px, calc(100vw - var(--trilho) - 24px)) + 24px); }
 .modal .text-label { display: block; margin: var(--space-4) 0 var(--space-2); }
+
+/* ---- Floor queue beside the 3D scene (Figma 3D-M3 / 3D-M4) ---- */
+#floor-queue {
+  position: fixed; z-index: 5; top: calc(var(--topo) + 12px); right: 12px; width: 280px; max-height: calc(100vh - var(--topo) - var(--base) - 24px);
+  overflow-y: auto; background: var(--color-bg-surface); border: 1px solid var(--color-border-subtle, var(--neutral-200));
+  border-radius: var(--radius-lg, 14px); box-shadow: var(--elevation-2); padding: var(--space-4, 16px); display: flex; flex-direction: column; gap: var(--space-3, 12px);
+}
+#floor-queue.hidden { display: none; }
+.fq-crumbs { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; color: var(--neutral-600); }
+.fq-crumbs .link { font-weight: 500; color: var(--green-600); }
+.fq-crumbs [aria-current] { color: var(--color-text-primary, var(--neutral-900)); font-weight: 600; }
+.fq-head h3 { margin: 2px 0 0; font-size: 20px; line-height: 26px; }
+.fq-head .text-label { color: var(--green-600); }
+.fq-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; border-top: 1px solid var(--neutral-200); padding-top: 8px; }
+.fq-row { width: 100%; display: grid; grid-template-columns: 10px 1fr auto; align-items: center; gap: 8px; padding: 8px; border: 0; border-radius: 8px; background: transparent; text-align: left; font-size: 13px; cursor: pointer; }
+.fq-row:hover, .fq-row:focus-visible { background: var(--neutral-100); }
+.fq-row b { font-weight: 600; }
+.fq-state { color: var(--neutral-600); font-size: 12px; }
+.fq-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--neutral-400); }
+.fq-row[data-state='in-progress'] .fq-dot { background: var(--color-state-in-progress-border); }
+.fq-row[data-state='needs-decision'] { background: var(--color-state-needs-decision-bg); }
+.fq-row[data-state='needs-decision'] .fq-dot { background: var(--color-state-needs-decision-fill); }
+.fq-row[data-state='needs-decision'] .fq-state { color: var(--color-state-needs-decision-text); font-weight: 600; }
+.fq-row[data-state='ready-for-review'] .fq-dot { background: var(--color-state-ready-for-review-border); }
+.fq-row[data-state='done'] .fq-dot { background: var(--color-state-done-border); }
+.fq-row[data-state='error'] .fq-dot { background: var(--color-state-error-border); }
+.fq-row[data-state='error'] .fq-state { color: var(--color-state-error-text); }
+.fq-row[data-state='waiting'] .fq-dot, .fq-row[data-state='pending'] .fq-dot, .fq-row[data-state='interrupted'] .fq-dot { background: var(--neutral-500); }
+body.view-panel #floor-queue, body.view-2d #floor-queue, body.fp #floor-queue { display: none; }

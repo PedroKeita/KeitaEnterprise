@@ -63,6 +63,14 @@
   --color-state-interrupted-bg: var(--neutral-50); --color-state-interrupted-border: var(--neutral-500);
   --color-state-interrupted-text: var(--neutral-700); --color-state-interrupted-icon: var(--neutral-600);
 
+  /* ---- 3D office (Figma 13 / 3D Experience): desk rugs per state and the set's palette ---- */
+  --color-state-pending-rug: var(--neutral-200); --color-state-waiting-rug: var(--neutral-300);
+  --color-state-in-progress-rug: var(--blue-200); --color-state-needs-decision-rug: var(--amber-200);
+  --color-state-ready-for-review-rug: var(--teal-200); --color-state-done-rug: var(--moss-200);
+  --color-state-error-rug: var(--brick-200); --color-state-interrupted-rug: var(--neutral-300);
+  --scene-bg: #f3f0e9; --scene-floor: #ece6da; --scene-wood: #e2a564; --scene-wood-dark: #b8763e;
+  --scene-frame: #3f4f5c; --scene-glass: #bfd6d8; --scene-sofa: #6d6fc4; --scene-chair: #2f3b46;
+
   /* ---- typography ---- */
   --font-ui: 'Space Grotesk', 'Segoe UI', system-ui, sans-serif;
   --font-display: var(--font-ui);

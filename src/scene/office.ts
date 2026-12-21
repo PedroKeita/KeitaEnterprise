@@ -7,6 +7,8 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { Layout, GAP, FH, cellKey } from '../app/layout.ts';
 import type { SceneView, AgentPlan } from '../app/views.ts';
 import { planMeeting, planMeetingEnd, planVisit, planCoffee, type Step } from '../app/director.ts';
+import { deskState, deskStateColors, DESK_STATE_TEXT } from '../app/deskState.ts';
+import * as pieces from './pieces.ts';
 
 const MARGIN = 1; // thickness of the facade around the rooms
 const RANK_ICON = { diretora: '👑', chefe: '⭐', braco: '🤝', agente: '' };
@@ -18,9 +20,10 @@ const IDLE_FPS = 20;
 const MIN_FPS = 35;
 const MEASURE_WINDOW_S = 3;
 const SKIN = ['#f1c27d', '#e0ac69', '#c68642', '#8d5524', '#ffdbac', '#d4a373'];
+// shirt color per agent (Figma renders); the department shows on the room walls
+const SHIRTS = ['#3d73c9', '#1f9e8f', '#e0a321', '#5a9b3c', '#7a5cc4', '#c8553d', '#4a5a6a', '#2f8fb8'];
 const HAIR = ['#2b1d14', '#4a3222', '#0f0f0f', '#a0522d', '#d6b370', '#6b4f3a'];
 const STATUS_COLOR = { livre: '#9ca3af', trabalhando: '#22c55e', aguardando: '#f59e0b', pensando: '#3b82f6' };
-const STATUS_TEXT = { trabalhando: 'working', aguardando: 'waiting', pensando: 'thinking' }; // agent status values stay in Portuguese (stored data)
 
 // Performance: identical materials and geometries are shared (thousands of boxes become a few dozen materials).
 // Whatever needs to change color later (the employee's shirt) uses matProprio.
@@ -123,6 +126,8 @@ export class Office implements SceneView {
   declare activeCam: any;
   declare actors: Map<any, any>;
   declare buildings: any;
+  declare lastState: any;
+  declare rugs: Map<string, any>;
   declare camera: THREE.OrthographicCamera;
   declare campus: any;
   declare cells: Map<any, any>;
@@ -167,8 +172,10 @@ export class Office implements SceneView {
     this.selected = null;
 
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color('#dbeafe');
-    this.scene.fog = new THREE.Fog('#dbeafe', 160, 320);
+    // warm beige background and light, as in the Figma renders (page 13)
+    const look = pieces.palette();
+    this.scene.background = new THREE.Color(look.bg);
+    this.scene.fog = new THREE.Fog(look.bg, 180, 340);
 
     this.renderer = new THREE.WebGLRenderer({ antialias: true });
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5)); // 2x on a large screen is too heavy for the whole campus
@@ -197,14 +204,14 @@ export class Office implements SceneView {
     this.controls.maxZoom = 4;
     this.controls.screenSpacePanning = false;
 
-    this.scene.add(new THREE.HemisphereLight('#ffffff', '#b9a88f', 1.6));
-    this.sun = new THREE.DirectionalLight('#fff6e5', 2.2);
+    this.scene.add(new THREE.HemisphereLight('#fffaf0', '#c9b79a', 1.75));
+    this.sun = new THREE.DirectionalLight('#ffe9c7', 2.0);
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(2048, 2048);
     this.sun.shadow.bias = -0.0005;
     this.scene.add(this.sun, this.sun.target);
 
-    const ground = new THREE.Mesh(new THREE.CircleGeometry(140, 48), mat('#a7d08c'));
+    const ground = new THREE.Mesh(new THREE.CircleGeometry(140, 48), mat('#b5cc95'));
     ground.rotation.x = -Math.PI / 2;
     ground.position.y = -0.21;
     ground.receiveShadow = true;
@@ -336,13 +343,14 @@ export class Office implements SceneView {
   // ---------- building the set ----------
   /** Each agent's visible state (ring, label and desk screen). */
   update(state) {
+    this.lastState = state;
+    this.applyDeskStates();
     for (const a of state.agents) {
       const actor = this.actors.get(a.id);
       if (!actor) continue;
       actor.status = a.status;
       actor.ring.material.color.set(STATUS_COLOR[a.status] ?? '#9ca3af');
       actor.labelEl.querySelector('.dot').style.background = STATUS_COLOR[a.status] ?? '#9ca3af';
-      actor.labelEl.querySelector('.st').textContent = a.status === 'livre' ? '' : (STATUS_TEXT[a.status] ?? a.status);
       if (actor.screen) actor.screen.material.emissiveIntensity = a.status === 'trabalhando' ? 1.4 : 0.35;
     }
   }
@@ -438,8 +446,6 @@ export class Office implements SceneView {
         actor = this.buildAgent(a, cell.color);
         actor.group.position.copy(home);
         this.actors.set(a.id, actor);
-      } else if (actor.deptId !== a.departmentId) {
-        actor.shirt.material.color.set(cell.color);
       }
       actor.deptId = a.departmentId;
       if (actor.home && actor.home.distanceTo(home) > 0.05 && !actor.visiting && !actor.meeting) actor.queue = [{ walk: this.route(actor.group.position, home) }];
@@ -449,8 +455,36 @@ export class Office implements SceneView {
       actor.rankEl.textContent = RANK_ICON[a.rank] ?? '';
       if (!actor.meeting && !actor.queue.length && actor.group.position.distanceTo(home) > 0.05) actor.queue.push({ walk: this.route(actor.group.position, home) });
     }
+    this.applyDeskStates();
     this.applyVisibility();
     this.renderer.shadowMap.needsUpdate = true;
+  }
+
+  /**
+   * Desk states (Figma 13.4): colored rug under each desk and "Name · State" on the label,
+   * from the agent's tasks. Free agents get no rug and only their name.
+   */
+  applyDeskStates() {
+    const state = this.lastState;
+    if (!state) return;
+    const now = Date.now();
+    for (const a of state.agents ?? []) {
+      const ds = deskState(a, state.tasks ?? [], now);
+      const rug = this.rugs?.get(a.id);
+      if (rug) {
+        rug.group.visible = !!ds;
+        if (ds) {
+          const c = deskStateColors(ds);
+          rug.rug.material.color.set(c.rug);
+          rug.edge.material.color.set(c.edge);
+        }
+      }
+      const actor = this.actors.get(a.id);
+      if (!actor) continue;
+      actor.deskState = ds;
+      actor.labelEl.querySelector('.st').textContent = ds ? DESK_STATE_TEXT[ds] : '';
+      actor.labelEl.dataset.state = ds ?? 'free';
+    }
   }
 
   /** Stops the animation and releases the canvas (mode switch). */
@@ -472,7 +506,8 @@ export class Office implements SceneView {
   }
 
   /** A room's walls: back and left opaque, front and right glass; the door opens on the room's side. */
-  roomWalls(g, cell, color, wallColor = '#f8fafc') {
+  roomWalls(g, cell, color, wallColor = '#f4efe6') {
+    const frame = pieces.palette().frame;
     const C = this.C, H = 2.6, t = 0.18, gap = 1.8;
     const sides: Record<string, [number, number, boolean]> = { n: [C / 2, 0, true], s: [C / 2, C, true], w: [0, C / 2, false], e: [C, C / 2, false] };
     for (const [s, [px, pz, alongX]] of Object.entries(sides)) {
@@ -484,12 +519,12 @@ export class Office implements SceneView {
         if (solid) {
           g.add(box(w, H, d, wallColor, x, H / 2, z));
           g.add(box(alongX ? len : t + 0.04, 0.16, alongX ? t + 0.04 : len, color, x, H + 0.08, z)); // colored strip on top
-          g.add(box(alongX ? len : t + 0.06, 0.14, alongX ? t + 0.06 : len, '#cbd5e1', x, 0.07, z)); // baseboard
+          g.add(box(alongX ? len : t + 0.06, 0.14, alongX ? t + 0.06 : len, frame, x, 0.07, z)); // baseboard
         } else {
           const m = new THREE.Mesh(new THREE.BoxGeometry(w, H - 0.25, d), this.glass);
           m.position.set(x, (H - 0.25) / 2 + 0.13, z);
           g.add(m);
-          g.add(box(alongX ? len : t + 0.02, 0.13, alongX ? t + 0.02 : len, '#64748b', x, 0.065, z));
+          g.add(box(alongX ? len : t + 0.02, 0.13, alongX ? t + 0.02 : len, frame, x, 0.065, z));
           g.add(box(alongX ? len : t + 0.02, 0.1, alongX ? t + 0.02 : len, color, x, H - 0.05, z));
         }
         this.colliders.push({ y: cell.y, x0: cell.x + x - w / 2, x1: cell.x + x + w / 2, z0: cell.z + z - d / 2, z1: cell.z + z + d / 2 });
@@ -498,16 +533,18 @@ export class Office implements SceneView {
       if (s === cell.side) {
         for (const u of [-gap / 2, gap / 2]) {
           const [x, z] = alongX ? [px + u, pz] : [px, pz + u];
-          g.add(box(0.14, H, 0.3, '#475569', x, H / 2, z));
+          g.add(box(0.14, H, 0.3, frame, x, H / 2, z));
         }
-        g.add(box(alongX ? gap : 0.3, 0.2, alongX ? 0.3 : gap, '#475569', px, H - 0.1, pz));
+        g.add(box(alongX ? gap : 0.3, 0.2, alongX ? 0.3 : gap, frame, px, H - 0.1, pz));
       }
     }
   }
 
   roomFloor(g, color, base = 0.82) {
+    // warm beige floor with a hint of the department color (Figma renders)
     const C = this.C;
-    g.add(box(C, 0.12, C, tint(color, base).getStyle(), C / 2, 0.06, C / 2));
+    const floor = new THREE.Color(pieces.palette().floor).lerp(new THREE.Color(color), (1 - base) * 0.45);
+    g.add(box(C, 0.12, C, `#${floor.getHexString()}`, C / 2, 0.06, C / 2));
   }
 
   roomSign(g, cell, html, cls, onClick?: () => void) {
@@ -523,15 +560,12 @@ export class Office implements SceneView {
     g.position.copy(this.origin(cell));
     const C = this.C, color = cell.color;
     this.roomFloor(g, color);
-    const rug = box(C - 3, 0.03, C - 3.4, tint(color, 0.55).getStyle(), C / 2, 0.135, C / 2 + 0.2);
-    rug.castShadow = false;
-    g.add(rug);
     this.roomWalls(g, cell, color);
     // whiteboard on the back wall (avoids the door)
     const qx = cell.side === 'n' ? C - 2 : C / 2;
-    g.add(box(2.4, 1.1, 0.05, '#ffffff', qx, 1.55, 0.13));
-    g.add(box(2.2, 0.9, 0.02, tint(color, 0.3).getStyle(), qx, 1.55, 0.16));
-    for (let i = 0; i < 3; i++) g.add(box(0.5 + (i % 2) * 0.4, 0.06, 0.02, '#334155', qx - 0.6 + i * 0.1, 1.75 - i * 0.18, 0.18));
+    const wb = pieces.board(tint(color, 0.55).getStyle());
+    wb.position.set(qx, 1.55, 0.14);
+    g.add(wb);
     // bookshelf and plants
     g.add(this.shelf(cell.side === 'w' ? C - 0.35 : 0.35, cell.side === 'w' ? C - 1.6 : C / 2 + 1.4, cell.side === 'w' ? -Math.PI / 2 : Math.PI / 2, hash(cell.key)));
     g.add(this.plant(C - 0.7, C - 0.7), this.plant(0.7, C - 0.7), this.plant(C - 0.7, 0.7));
@@ -661,12 +695,10 @@ export class Office implements SceneView {
       g.add(tv);
       this.roomSign(g, cell, '📊 Meeting', 'dept-sign sala');
     } else {
-      g.add(box(3, 0.45, 1, '#6366f1', C / 2, 0.35, 1.2), box(3, 0.7, 0.3, '#4f46e5', C / 2, 0.6, 0.75));
-      g.add(box(1, 0.45, 2.4, '#6366f1', 1.1, 0.35, C / 2 + 0.6), box(0.3, 0.7, 2.4, '#4f46e5', 0.65, 0.6, C / 2 + 0.6));
-      g.add(box(1.6, 0.1, 1, '#fafaf9', C / 2, 0.5, C / 2 + 0.3), box(0.1, 0.4, 0.1, '#57534e', C / 2, 0.25, C / 2 + 0.3));
-      const rug = new THREE.Mesh(new THREE.CylinderGeometry(2.2, 2.2, 0.03, 16), mat(tint(cell.color, 0.5).getStyle()));
-      rug.position.set(C / 2, 0.135, C / 2 + 0.3);
-      g.add(rug);
+      // lounge: two sofas around a coffee table (Figma Research floor)
+      const lounge = pieces.loungeSet();
+      lounge.position.set(C / 2, 0.12, C / 2 + 0.3);
+      g.add(lounge);
       g.add(this.shelf(C - 0.35, C / 2, -Math.PI / 2, hash(cell.x + '' + cell.z + cell.y)));
       g.add(this.plant(C - 0.8, C - 0.8), this.plant(0.8, C - 0.8), this.plant(0.8, 0.8));
       this.roomSign(g, cell, kind === 'recepcao' ? '🛎️ Reception' : '🛋️ Lounge', kind === 'recepcao' ? 'dept-sign' : 'dept-sign sala');
@@ -1017,20 +1049,7 @@ export class Office implements SceneView {
   }
 
   shelf(x, z, rotation, seed) {
-    const g = new THREE.Group();
-    g.add(box(1.8, 2, 0.45, '#92400e', 0, 1, 0));
-    const colors = ['#ef4444', '#3b82f6', '#22c55e', '#eab308', '#a855f7', '#f97316', '#0ea5e9'];
-    for (let r = 0; r < 3; r++) {
-      g.add(box(1.7, 0.05, 0.42, '#78350f', 0, 0.35 + r * 0.6, 0.03));
-      let bx = -0.75;
-      for (let i = 0; bx < 0.7; i++) {
-        const w = 0.12 + ((seed >> (i + r)) % 3) * 0.04, h = 0.35 + ((seed >> (i * 2 + r)) % 3) * 0.06;
-        const b = box(w, h, 0.3, colors[(seed + i * 3 + r * 5) % colors.length], bx + w / 2, 0.38 + r * 0.6 + h / 2, 0.08);
-        b.castShadow = false;
-        g.add(b);
-        bx += w + 0.02;
-      }
-    }
+    const g = pieces.shelf(seed);
     g.position.set(x, 0, z);
     g.rotation.y = rotation;
     return g;
@@ -1073,12 +1092,7 @@ export class Office implements SceneView {
     this.panTo = { delta, t: 0, start: this.controls.target.clone(), cam: this.camera.position.clone(), zoom: [this.camera.zoom, zoom] };
   }
   plant(x, z) {
-    const g = new THREE.Group();
-    g.add(box(0.5, 0.5, 0.5, '#b45309', 0, 0.25, 0));
-    const leaves = new THREE.Mesh(new THREE.IcosahedronGeometry(0.55, 0), mat('#16a34a'));
-    leaves.position.y = 0.95;
-    leaves.castShadow = true;
-    g.add(leaves);
+    const g = pieces.plant();
     g.position.set(x, 0, z);
     return g;
   }
@@ -1099,17 +1113,17 @@ export class Office implements SceneView {
     const p = this.deskPos(cell, k);
     const g = new THREE.Group();
     g.position.copy(p);
-    g.add(box(2.2, 0.1, 1.1, '#d6a76c', 0, 0.78, 0));
-    for (const [x, z] of [[-1, -0.45], [1, -0.45], [-1, 0.45], [1, 0.45]]) g.add(box(0.08, 0.76, 0.08, '#57534e', x, 0.38, z));
-    g.add(box(0.12, 0.3, 0.12, '#374151', 0, 0.98, -0.3));
-    g.add(box(1.0, 0.6, 0.07, '#1f2937', 0, 1.32, -0.32));
-    const screen = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 0.5), new THREE.MeshStandardMaterial({ color: '#0f172a', emissive: color, emissiveIntensity: 0.35 }));
-    screen.position.set(0, 1.32, -0.28);
-    g.add(screen);
-    g.add(box(0.7, 0.04, 0.25, '#e5e7eb', 0, 0.85, 0.15));
-    g.add(box(0.15, 0.04, 0.2, '#e5e7eb', 0.55, 0.85, 0.15));
-    // cadeira
-    g.add(box(0.7, 0.1, 0.7, '#334155', 0, 0.5, 1.15), box(0.7, 0.8, 0.1, '#334155', 0, 0.95, 1.5), box(0.1, 0.45, 0.1, '#111827', 0, 0.25, 1.15));
+    const { group: deskGroup, screen } = pieces.desk(color);
+    g.add(deskGroup);
+    const ch = pieces.chair();
+    ch.position.set(0, 0, 1.15);
+    g.add(ch);
+    // state rug under desk and chair (Figma 13.4)
+    const rug = pieces.stateRug(3.0, 2.7);
+    rug.group.position.set(0, 0, 0.6);
+    rug.group.visible = false;
+    g.add(rug.group);
+    (this.rugs ??= new Map()).set(agentId, rug);
     g.userData.buildingId = this.buildingOf(g.position)?.id ?? null;
     this.world.add(g);
     this.desks?.push(g);
@@ -1119,33 +1133,9 @@ export class Office implements SceneView {
   buildAgent(a, color) {
     const h = hash(a.id);
     const g = new THREE.Group();
-    const body = new THREE.Group();
+    // blocky character in the style of the Figma renders
+    const { body, legs, arms, head, mouth, shirt } = pieces.character(SHIRTS[(h >>> 5) % SHIRTS.length], SKIN[h % SKIN.length], HAIR[(h >>> 3) % HAIR.length]);
     g.add(body);
-    const legs = [box(0.16, 0.5, 0.18, '#1e293b', -0.1, 0.25, 0), box(0.16, 0.5, 0.18, '#1e293b', 0.1, 0.25, 0)];
-    body.add(...legs);
-    const shirt = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.3, 0.62, 7), ownMaterial(color));
-    shirt.position.y = 0.8;
-    shirt.castShadow = true;
-    body.add(shirt);
-    const arms = [box(0.12, 0.5, 0.14, color, -0.33, 0.82, 0), box(0.12, 0.5, 0.14, color, 0.33, 0.82, 0)];
-    arms.forEach((m) => (m.material = shirt.material));
-    body.add(...arms);
-    const head = new THREE.Mesh(new THREE.IcosahedronGeometry(0.26, 1), mat(SKIN[h % SKIN.length]));
-    head.position.y = 1.36;
-    head.castShadow = true;
-    body.add(head);
-    const hair = new THREE.Mesh(new THREE.SphereGeometry(0.28, 8, 5, 0, Math.PI * 2, 0, Math.PI / 2), mat(HAIR[(h >>> 3) % HAIR.length]));
-    hair.position.y = 1.4;
-    hair.rotation.x = -0.25;
-    body.add(hair);
-    for (const x of [-0.09, 0.09]) {
-      const eye = box(0.05, 0.07, 0.02, '#111827', x, 1.38, 0.25);
-      eye.castShadow = false;
-      body.add(eye);
-    }
-    const mouth = box(0.13, 0.035, 0.03, '#7f1d1d', 0, 1.255, 0.235);
-    mouth.castShadow = false;
-    body.add(mouth);
     const ring = new THREE.Mesh(new THREE.RingGeometry(0.4, 0.52, 24), new THREE.MeshBasicMaterial({ color: '#9ca3af', transparent: true, opacity: 0.9 }));
     ring.rotation.x = -Math.PI / 2;
     ring.position.y = 0.03;
@@ -1206,6 +1196,15 @@ export class Office implements SceneView {
     const zoom = Math.max(this.camera.zoom, (1.35 * this.span) / (this.towerSpan ?? this.span));
     const delta = a.group.position.clone().sub(this.controls.target);
     this.panTo = { delta, t: 0, start: this.controls.target.clone(), cam: this.camera.position.clone(), zoom: [this.camera.zoom, zoom] };
+  }
+  /** Agents whose desk is on a floor (Figma "Floor queue"), in desk order. */
+  agentsOnFloor(key) {
+    const f = this.floors?.find((x) => x.key === key);
+    if (!f) return [];
+    return [...this.actors.values()]
+      .filter((a) => a.home && Math.abs(a.home.y - f.y) < 1 && this.buildingOf(a.home)?.id === f.b)
+      .sort((x, y) => x.home.z - y.home.z || x.home.x - y.home.x)
+      .map((a) => a.id);
   }
   /** Mouth moving while the employee's voice plays. */
   setSpeaking(agentId, on) {
@@ -1562,6 +1561,14 @@ export class Office implements SceneView {
     a.arms[0].rotation.x = -sw;
     a.arms[1].rotation.x = sw;
     a.body.position.y = Math.abs(Math.sin(t * 10 + a.phase)) * 0.06 * a.walking;
+    // seated at the desk when home and still (Figma: working agents sit at the computer)
+    const seated = !moving && !a.meeting && a.home && pos.distanceTo(a.home) < 0.12;
+    a.sit = (a.sit ?? 0) + ((seated ? 1 : 0) - (a.sit ?? 0)) * Math.min(1, dt * 8);
+    if (a.sit > 0.01) {
+      a.body.position.y -= 0.12 * a.sit;
+      a.legs[0].rotation.x = a.legs[0].rotation.x * (1 - a.sit) - 1.45 * a.sit;
+      a.legs[1].rotation.x = a.legs[1].rotation.x * (1 - a.sit) - 1.45 * a.sit;
+    }
     const typing = a.status === 'trabalhando' && !moving;
     a.head.rotation.x = typing ? Math.sin(t * 3 + a.phase) * 0.08 + 0.15 : 0;
     if (typing) {

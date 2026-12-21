@@ -69,6 +69,7 @@ export class SceneHost {
   // ---------- pass-throughs to the current scene ----------
   select(id: string | null) { this.selected = id; this.view.select(id); }
   focus(id: string) { this.view.focus(id); }
+  agentsOnFloor(key: string): string[] { return this.view.agentsOnFloor?.(key) ?? []; }
   setThinking(id: string, on: boolean) { this.view.setThinking(id, on); }
   setSpeaking(id: string, on: boolean) { this.view.setSpeaking(id, on); }
   pulseMouth(id: string) { this.view.pulseMouth(id); }

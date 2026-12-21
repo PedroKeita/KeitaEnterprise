@@ -39,6 +39,8 @@ export interface SceneView extends SceneEvents {
   focusBuilding(id: string): void;
   setLowPower(on: boolean): void;
   setReduceMotion(on: boolean): void;
+  /** Agents seated on a floor (3D only). */
+  agentsOnFloor?(key: string): string[];
   readonly floors?: any[];
   readonly buildings?: any[];
   readonly currentFloor?: any;

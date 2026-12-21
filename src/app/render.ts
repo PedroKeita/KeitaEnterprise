@@ -9,6 +9,7 @@ import { renderDecisionCount } from '../screens/decisions.ts';
 import { renderBell } from './notifications.ts';
 import { renderHome } from '../screens/home.ts';
 import { refreshTaskPanel } from '../screens/taskPanel.ts';
+import { renderFloorQueue } from '../screens/floorQueue.ts';
 
 // The server sends the whole state on every change (sometimes several per second during a task):
 // redraw at most once per frame.
@@ -29,6 +30,7 @@ export function render() {
   renderBell();
   renderHome();
   refreshTaskPanel();
+  renderFloorQueue();
   if (ctx.selectedAgent) {
     if (!agent(ctx.selectedAgent)) closeSidebar();
     else renderSidebar(true);
