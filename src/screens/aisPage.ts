@@ -16,12 +16,12 @@ let conns: any = null;
 
 const resets = (ms: number) => { const d = new Date(ms); const today = new Date(); return d.toDateString() === today.toDateString() ? `at ${clock(ms)}` : shortDate(ms); };
 export function paceOf(c) {
-  if (c.estado === 'sem_cota') { const back = c.janelas.find((j) => j.volta)?.volta; return [`Out of quota${back ? ` until ${resets(back)}` : ''}`, 'error']; }
+  if (c.estado === 'sem_cota') { const back = c.janelas.find((j) => j.volta)?.volta; return [`Out of quota${back ? ` until ${resets(back).replace(/^at /, '')}` : ''}`, 'error']; }
   const runOut = c.janelas.find((j) => j.acabaEm);
   if (runOut) return [`At the current pace, runs out ${resets(runOut.acabaEm)}`, 'warn'];
   const first = c.janelas[0];
   if (!first || first.pct == null) return ['No reading yet', ''];
-  return [first.volta ? `On track until ${resets(first.volta)}` : 'On track', ''];
+  return [first.volta ? `On track until ${resets(first.volta).replace(/^at /, '')}` : 'On track', ''];
 }
 const level = (p) => (p >= 90 ? 'high' : p >= 70 ? 'warn' : 'ok');
 

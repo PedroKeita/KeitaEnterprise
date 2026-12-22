@@ -28,7 +28,7 @@ export function render() {
   const active = ctx.state.tasks.filter((t) => ['pendente', 'em_andamento', 'aguardando'].includes(t.status)).length;
   $('#task-count').textContent = active || '';
   renderDecisionCount();
-  if (!document.querySelector('#decisions')?.contains(document.activeElement)) drawDecisions();
+  if (!document.activeElement?.matches('#decisions textarea, #decisions input')) drawDecisions(); // not while the answer is being typed
   renderBell();
   renderHome();
   refreshTaskPanel();
