@@ -1,4 +1,5 @@
 import { emptyState } from '../ui/empty.ts';
+import { confirmDialog, confirmOrStop } from '../ui/confirm.ts';
 import { $, STATUS, api, ago, toast, md, escape } from '../ui/util.ts';
 import { modal } from '../ui/modal.ts';
 import { decisionsModal } from './decisions.ts';
@@ -62,7 +63,7 @@ $('#board').addEventListener('click', async (e) => {
   if (act === 'clear-done') {
     const n = ctx.state.tasks.filter((t) => t.status === 'concluida').length;
     if (!n) return toast('There are no finished tasks to clear');
-    if (!confirm(`Delete ${n} finished task(s)? Delivered files are kept.`)) return;
+    if (!(await confirmDialog({ title: 'Clear completed tasks?', text: `${n} finished task${n === 1 ? '' : 's'} and their history will be deleted. Approved files stay in your folder. This cannot be undone.`, confirm: 'Clear completed', cancel: 'Keep tasks' }))) return;
     try { const r = await api('/tasks/clear-done', { method: 'POST' }); toast(`${r.removidas ?? n} task(s) removed`); } catch (err) { toast(err.message, 'erro'); }
   }
   if (act === 'new-task') newTaskModal();
@@ -102,6 +103,7 @@ export function newTaskModal() {
   let attachments: { name: string; text: string }[] = [];
   let rec = null;
   modal({
+    keepsDraft: true,
     title: 'New task',
     body: `<p class="sub">Ctrl + N opens it from any screen. Esc closes it and keeps your draft.</p>
       <label class="text-label sub" for="nt-text">What needs to be done?</label>
@@ -265,7 +267,7 @@ export async function taskModal(id, updating = false) {
       <button type="submit" value="ok" class="primary">Close</button>`,
     onSubmit: async (f, action) => {
       if (action === 'delete') {
-        if (!confirm(`Delete the task "${t.title}"${t.subtasks.length ? ` and its ${t.subtasks.length} collaborations` : ''}?`)) throw new Error('Deletion canceled');
+        await confirmOrStop({ title: 'Delete this task?', text: `"${t.title}"${t.subtasks.length ? ` and its ${t.subtasks.length} parts` : ''} and its history will be deleted. Files already approved stay in your folder. This cannot be undone.`, confirm: 'Delete task', cancel: 'Keep task' });
         await api(`/tasks/${id}`, { method: 'DELETE' });
         toast('Task deleted');
       }

@@ -1,5 +1,6 @@
 // First-run wizard: name → connect an AI → team template → suggested first task.
 import { $, api, toast } from './util.ts';
+import { confirmDialog } from './confirm.ts';
 import { modal } from './modal.ts';
 import { escape } from '../scene/office.ts';
 
@@ -66,7 +67,7 @@ export function onboardingModal(settings, openConnections: () => void, onDone: (
         } else if (t.matches('[data-back]')) { step--; show(); }
         else if (t.matches('[data-conn]')) openConnections();
         else if (t.matches('[data-skip]')) {
-          if (!confirm('Skip the initial setup? You can adjust everything later in Settings.')) return;
+          if (!(await confirmDialog({ title: 'Skip the setup?', text: 'You can set everything up later in Settings.', confirm: 'Skip setup', cancel: 'Keep setting up' }))) return;
           try { await api('/onboarding', { method: 'POST', body: { skip: true } }); close(); onDone(); } catch (err) { toast(err.message, 'erro'); }
         }
       });

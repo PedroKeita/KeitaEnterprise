@@ -1,6 +1,6 @@
 // Stuck task (V2 / O9, idea from Orca's hang watchdog): running, but nothing new in its timeline for a while.
 // An AI that is thinking long still writes steps; ten quiet minutes usually means a frozen call or a lost process.
-export const STALL_MINUTES = 10;
+export const STALL_MINUTES = 6;
 
 export function stalledTasks(tasks: any[], now: number, minutes = STALL_MINUTES) {
   return tasks

@@ -31,11 +31,24 @@ export const ago = (ts) => {
 };
 
 
-export function toast(text, kind = '') {
+export interface ToastAction { label: string; run: () => unknown }
+/** Durations (V2 handoff 15.1): 5 s to confirm what was done, 10 s when it can be undone; errors 12 s. */
+export const TOAST_MS = { plain: 5000, undo: 10000, error: 12000 };
+
+/** Notice at the bottom. `action` adds one button (Undo, View, Open…); Undo keeps it on screen for 10 s. */
+export function toast(text, kind = '', action?: ToastAction) {
   const el = document.createElement('div');
   el.className = 'toast ' + kind;
   el.setAttribute('role', kind === 'erro' ? 'alert' : 'status');
-  el.textContent = String(text).replace(/^[\p{Extended_Pictographic}\uFE0F\u200D\s]+/u, '');
+  const span = document.createElement('span');
+  span.textContent = String(text).replace(/^[\p{Extended_Pictographic}\uFE0F\u200D\s]+/u, '');
+  el.append(span);
+  if (action) {
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'toast-act'; b.textContent = action.label;
+    b.addEventListener('click', () => { el.remove(); Promise.resolve(action.run()).catch((e) => toast(e?.message ?? String(e), 'erro')); });
+    el.append(b);
+  }
   // errors stay longer and can be dismissed
   if (kind === 'erro') {
     const x = document.createElement('button');
@@ -44,7 +57,7 @@ export function toast(text, kind = '') {
     el.append(x);
   }
   $('#toasts').append(el);
-  setTimeout(() => el.remove(), kind === 'erro' ? 12000 : 5000);
+  setTimeout(() => el.remove(), kind === 'erro' ? TOAST_MS.error : action && /^undo$/i.test(action.label) ? TOAST_MS.undo : TOAST_MS.plain);
 }
 
 /** Simple markdown (headings, lists, tables, bold, code). */

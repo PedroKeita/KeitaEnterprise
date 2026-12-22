@@ -1,4 +1,5 @@
 import { $, COLORS, RANKS, api, toast, escape } from '../ui/util.ts';
+import { confirmOrStop } from '../ui/confirm.ts';
 import { modal } from '../ui/modal.ts';
 import { ctx, dept, agent, room } from '../app/ctx.ts';
 import { scene } from '../app/scene.ts';
@@ -123,7 +124,7 @@ export function deptModal(d?) {
     }),
     onSubmit: async (f, action) => {
       if (action === 'delete') {
-        if (!confirm(`Delete "${d.name}" and all its employees?`)) throw new Error('Canceled');
+        await confirmOrStop({ title: 'Delete this department?', text: `"${d.name}" and all its employees will be deleted. Their deliverables stay. This cannot be undone.`, confirm: 'Delete department', cancel: 'Keep department' });
         return api(`/departments/${d.id}`, { method: 'DELETE' });
       }
       if (action === 'room') return setTimeout(() => roomModal(null, d.id), 50);
@@ -149,7 +150,7 @@ export function roomModal(r, presetDept?) {
     foot: `${r ? '<button type="submit" value="delete" class="danger" formnovalidate style="margin-right:auto">Delete room</button>' : ''}<button type="submit" value="hire">＋ Hire for this room</button><button class="primary" value="save">Save</button>`,
     onSubmit: async (f, action) => {
       if (action === 'delete') {
-        if (!confirm(`Delete the room "${r.name}"? Whoever works in it goes back to Management.`)) throw new Error('Canceled');
+        await confirmOrStop({ title: 'Delete this room?', text: `Whoever works in "${r.name}" goes back to Management.`, confirm: 'Delete room', cancel: 'Keep room' });
         return api(`/rooms/${r.id}`, { method: 'DELETE' });
       }
       const body = { name: f.get('name'), description: f.get('description'), departmentId: dep };
@@ -190,7 +191,7 @@ export function agentModal(a?, presetDept?, presetRoom?) {
     foot: `${a ? '<button type="submit" value="delete" class="danger" formnovalidate style="margin-right:auto">Fire</button>' : ''}<button class="primary" value="save">${a ? 'Save' : 'Hire'}</button>`,
     onSubmit: async (f, action) => {
       if (action === 'delete') {
-        if (!confirm(`Fire ${a.name}?`)) throw new Error('Canceled');
+        await confirmOrStop({ title: `Remove ${a.name} from the team?`, text: 'Their tasks in progress stop, and the chat and memory are deleted. Deliverables stay. This cannot be undone.', confirm: 'Remove from team', cancel: `Keep ${a.name}` });
         await api(`/agents/${a.id}`, { method: 'DELETE' });
         return closeSidebar();
       }

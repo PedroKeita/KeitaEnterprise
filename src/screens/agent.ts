@@ -1,4 +1,5 @@
 import { voiceState } from '../voice.ts';
+import { confirmDialog } from '../ui/confirm.ts';
 import { $, RANKS, api, toast, md, escape } from '../ui/util.ts';
 import { ctx, dept, agent, room } from '../app/ctx.ts';
 import { scene } from '../app/scene.ts';
@@ -76,8 +77,8 @@ export function renderSidebar(soft = false) {
       <div class="panel-body"><div class="msgs"></div></div>
       <div class="panel-foot">
         <form class="chat-form">
-          <textarea placeholder="Talk to ${escape(a.name)}… (Enter sends · Ctrl+M microphone)"></textarea>
-          <button type="button" class="mic${mic.on ? ' rec' : ''}" data-act="mic" title="Speak through the microphone (Ctrl+M)" aria-label="Microphone (Ctrl+M)" aria-pressed="${mic.on}">Mic</button>
+          <textarea placeholder="Talk to ${escape(a.name)}… (Enter sends · hold Ctrl+Space to dictate)"></textarea>
+          <button type="button" class="mic${mic.on ? ' rec' : ''}" data-act="mic" title="Dictate (hold Ctrl+Space)" aria-label="Dictate (hold Ctrl+Space)" aria-pressed="${mic.on}">Mic</button>
           <button class="primary">Send</button>
         </form>
         <div class="chat-tools">
@@ -182,7 +183,7 @@ $('#sidebar').addEventListener('click', async (e) => {
   if (act === 'close') closeSidebar();
   if (act === 'equipe') teamModal();
   if (act === 'edit') agentModal(agent(ctx.selectedAgent));
-  if (act === 'clear-chat' && confirm('Delete this chat history?')) {
+  if (act === 'clear-chat' && await confirmDialog({ title: 'Clear this conversation?', text: 'The messages are deleted. What the employee remembers stays. This cannot be undone.', confirm: 'Clear conversation', cancel: 'Keep conversation' })) {
     await api(`/agents/${ctx.selectedAgent}/chat`, { method: 'DELETE' });
     chatCache[ctx.selectedAgent] = [];
     renderMsgs();
@@ -207,3 +208,4 @@ $('#sidebar').addEventListener('change', async (e) => {
   if ((e.target as any).name !== 'cerebro-agente' || !ctx.selectedAgent) return;
   try { await switchBrain(ctx.selectedAgent, (e.target as any).value); renderSidebar(true); } catch (err) { toast(err.message, 'erro'); }
 });
+

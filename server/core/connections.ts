@@ -127,19 +127,36 @@ export const SUBSCRIPTIONS = {
 } as const;
 export type Subscription = keyof typeof SUBSCRIPTIONS;
 
-type Session = { pty: any; saida: string; ouvintes: Set<(t: string) => void>; fim: boolean; provedor: Subscription };
+type Session = { pty: any; saida: string; ouvintes: Set<(t: string) => void>; fim: boolean; provedor: Subscription | 'ollama' };
+
+/** Terminal programs an AI can continue a conversation in (V2 / O14): the subscription CLIs and the local AI. */
+export const TERMINAL_AIS = ['claude', 'copilot', 'agy', 'ollama'] as const;
+export type TerminalAi = (typeof TERMINAL_AIS)[number];
+
+export interface TerminalOptions {
+  /** Ollama model to run (must be downloaded). */
+  model?: string;
+  /** Typed into the program once it is up (the hand-off prompt). */
+  initialInput?: string;
+  /** Short hint shown above the terminal. */
+  hint?: string;
+}
 const sessions = new Map<string, Session>();
 const MAX_OUTPUT = 200_000, MAX_SESSIONS = 3;
 
-export async function openTerminal(providerId: unknown, cols = 100, rows = 30) {
-  if (typeof providerId !== 'string' || !Object.hasOwn(SUBSCRIPTIONS, providerId)) throw new Error('Unknown provider');
+export async function openTerminal(providerId: unknown, cols = 100, rows = 30, opts: TerminalOptions = {}) {
+  const isOllama = providerId === 'ollama';
+  if (typeof providerId !== 'string' || (!isOllama && !Object.hasOwn(SUBSCRIPTIONS, providerId))) throw new Error('Unknown provider');
   if ([...sessions.values()].filter((s) => !s.fim).length >= MAX_SESSIONS) throw new Error('Close a terminal before opening another');
+  const model = isOllama ? String(opts.model ?? providers.ollama.models[0]?.id ?? '') : '';
+  if (isOllama && !providers.ollama.models.some((m) => m.id === model)) throw new Error('This local model is not downloaded in Ollama');
   const { spawn } = await import('@lydell/node-pty');
-  const p = providerId as Subscription;
-  // only the subscription program, never a free shell
+  const p = providerId as Subscription | 'ollama';
+  // only the AI's own program, never a free shell; the model name comes from Ollama's own list
+  const command = isOllama ? `ollama run ${model}` : SUBSCRIPTIONS[p as Subscription].cmd;
   const [fileName, args] = process.platform === 'win32'
-    ? ['cmd.exe', ['/d', '/c', SUBSCRIPTIONS[p].cmd]]
-    : [SUBSCRIPTIONS[p].cmd, []];
+    ? ['cmd.exe', ['/d', '/c', command]]
+    : isOllama ? ['ollama', ['run', model]] : [command, []];
   const pty = spawn(fileName, args, { name: 'xterm-256color', cols: clamp(cols, 20, 300), rows: clamp(rows, 5, 100), cwd: process.cwd(), env: process.env as any });
   const id = randomUUID();
   const s: Session = { pty, saida: '', ouvintes: new Set(), fim: false, provedor: p };
@@ -150,14 +167,30 @@ export async function openTerminal(providerId: unknown, cols = 100, rows = 30) {
   pty.onExit(() => {
     s.fim = true;
     for (const f of s.ouvintes) f('\r\n[the program ended; close this window]\r\n');
-    const c = providers[p] as any;
-    c.available = false; c.checkedAt = 0; // recheck the login on the next check
+    if (!isOllama && !opts.initialInput) { const c = providers[p] as any; c.available = false; c.checkedAt = 0; } // a login: recheck it
   });
   sessions.set(id, s);
-  return { id, dica: SUBSCRIPTIONS[p].dica };
+  if (opts.initialInput) typeWhenReady(s, opts.initialInput);
+  return { id, dica: opts.hint ?? (isOllama ? `Local AI (${model})` : SUBSCRIPTIONS[p as Subscription].dica) };
 }
 
 const clamp = (n: unknown, a: number, b: number) => Math.max(a, Math.min(b, Math.floor(Number(n)) || a));
+
+/** Types the hand-off prompt once the program has shown something and gone quiet for a moment (or after 8 s). */
+function typeWhenReady(s: Session, text: string) {
+  const started = Date.now();
+  let lastLen = -1, quietSince = Date.now(), sent = false;
+  const timer = setInterval(() => {
+    if (s.fim || sent) return clearInterval(timer);
+    if (s.saida.length !== lastLen) { lastLen = s.saida.length; quietSince = Date.now(); }
+    const ready = (s.saida.length > 0 && Date.now() - quietSince > 1200) || Date.now() - started > 8000;
+    if (!ready) return;
+    sent = true;
+    clearInterval(timer);
+    s.pty.write(text.replace(/\r?\n/g, ' '));
+    setTimeout(() => { if (!s.fim) s.pty.write('\r'); }, 150);
+  }, 300);
+}
 const session = (id: string) => {
   const s = sessions.get(id);
   if (!s) throw new Error('Terminal not found');

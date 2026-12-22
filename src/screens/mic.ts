@@ -49,11 +49,17 @@ export async function stopMic(discard = false) {
     toast(err.message, 'erro');
   }
 }
+// Ctrl + Space dictates while held (V2 handoff 15.1); letting go of either key sends what was said
+let holding = false;
 addEventListener('keydown', (e) => {
-  if (e.ctrlKey && e.key.toLowerCase() === 'm' && (ctx.selectedAgent || ctx.meetingOpen)) {
+  if (e.ctrlKey && e.code === 'Space' && (ctx.selectedAgent || ctx.meetingOpen)) {
     e.preventDefault();
-    mic.on ? stopMic() : startMic();
+    if (!e.repeat && !holding && !mic.on) { holding = true; startMic(); }
   } else if (e.key === 'Escape' && voiceState.atual) {
     voiceState.parar();
   }
 });
+addEventListener('keyup', (e) => {
+  if (holding && (e.code === 'Space' || e.key === 'Control')) { holding = false; if (mic.on) stopMic(); }
+});
+addEventListener('blur', () => { if (holding) { holding = false; if (mic.on) stopMic(); } });

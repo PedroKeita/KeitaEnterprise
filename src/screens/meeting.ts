@@ -1,4 +1,5 @@
 import { voiceState } from '../voice.ts';
+import { confirmDialog } from '../ui/confirm.ts';
 import { $, api, toast, escape } from '../ui/util.ts';
 import { ctx, dept, agent } from '../app/ctx.ts';
 import { scene } from '../app/scene.ts';
@@ -108,8 +109,8 @@ export function renderMeeting(soft = false) {
     <div class="panel-body"><div class="msgs">${msgs || empty}</div></div>
     <div class="panel-foot">
       <form class="chat-form">
-        <textarea placeholder="Talk to the company… (Enter sends · Ctrl+M microphone)"></textarea>
-        <button type="button" class="mic${mic.on ? ' rec' : ''}" data-act="mic" title="Speak through the microphone (Ctrl+M)" aria-label="Microphone (Ctrl+M)" aria-pressed="${mic.on}">Mic</button>
+        <textarea placeholder="Talk to the company… (Enter sends · hold Ctrl+Space to dictate)"></textarea>
+        <button type="button" class="mic${mic.on ? ' rec' : ''}" data-act="mic" title="Dictate (hold Ctrl+Space)" aria-label="Dictate (hold Ctrl+Space)" aria-pressed="${mic.on}">Mic</button>
         <button class="primary">Speak</button>
       </form>
       <div class="chat-tools">
@@ -150,7 +151,7 @@ $('#meeting').addEventListener('click', async (e) => {
   if (mt === 'ver') scene.goToMeeting(false);
   if (mt === 'palco') scene.goToMeeting(true);
   if (mt === 'encerrar') {
-    if (!confirm('End the meeting? Everyone goes back to their desk (what was said is kept as minutes).')) return;
+    if (!(await confirmDialog({ title: 'End the meeting?', text: 'Everyone goes back to their desk. What was said is kept as minutes.', confirm: 'End meeting', cancel: 'Keep meeting' }))) return;
     try { await api('/reuniao/encerrar', { method: 'POST' }); } catch (err) { return toast(`Could not end it: ${err.message}`, 'erro'); }
     closeMeetingPanel();
     toast('Meeting ended. Everyone is going back to work.');
@@ -169,7 +170,7 @@ export function meetingBar() {
     el.addEventListener('click', async (e) => {
       const b = (e.target as any).closest('[data-rb]')?.dataset.rb;
       if (b === 'voltar') openMeeting();
-      if (b === 'encerrar' && confirm('End the meeting? Everyone goes back to their desk.')) {
+      if (b === 'encerrar' && await confirmDialog({ title: 'End the meeting?', text: 'Everyone goes back to their desk. What was said is kept as minutes.', confirm: 'End meeting', cancel: 'Keep meeting' })) {
         try { await api('/reuniao/encerrar', { method: 'POST' }); toast('Meeting ended.'); } catch (err) { toast(err.message, 'erro'); }
       }
     });

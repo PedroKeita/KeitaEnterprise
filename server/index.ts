@@ -14,7 +14,8 @@ import { costKind, typicalMinutes } from './core/review.ts';
 import { workspaceDiff, discardWorkspaces } from './code/worktrees.ts';
 import { readMemory, writeMemory } from './core/memory.ts';
 import { cleanCapabilities, MAX_INSTRUCTIONS, DEFAULT_INSTRUCTIONS } from './team/capabilities.ts';
-import { connectors, findConnector, connectorFrom, refreshConnector, refreshAll, disconnect, publicConnector, PRESETS } from './core/mcp.ts';
+import { connectors, findConnector, connectorFrom, refreshConnector, refreshAll, disconnect, publicConnector, PRESETS, finishSignIn } from './core/mcp.ts';
+import { connectorOfState, forgetTokens } from './core/mcpAuth.ts';
 import { validModel, seconds, isValidName, isValidColor, isValidText, localGuard, readDeadline, modeWithDeadline } from './core/validation.ts';
 import { providers, refreshProviders, modelOptions, resolveModel, transcribe, testBrain, brainStatus, quotas, usageSamples } from './ai/providers.ts';
 
@@ -462,6 +463,36 @@ api.post('/connectors/:id/refresh', wrap(async (req, res) => {
   const c = findConnector(req.params.id);
   if (!c) throw new Error('Connector not found');
   res.json(publicConnector(await refreshConnector(c)));
+}));
+// "Sign in" for hosted connectors (Notion, Figma): returns the provider's page; the browser comes back to the callback
+api.post('/connectors/:id/entrar', wrap(async (req, res) => {
+  const c = findConnector(req.params.id);
+  if (!c || c.auth !== 'oauth') throw new Error('This connector does not use sign-in');
+  forgetTokens(c);
+  await disconnect(c.id);
+  await refreshConnector(c);
+  const out = publicConnector(c);
+  if (c.status !== 'ok' && !out.signInUrl) throw new Error(c.error || 'The server did not offer a sign-in page');
+  res.json(out);
+}));
+api.post('/connectors/:id/sair', wrap(async (req, res) => {
+  const c = findConnector(req.params.id);
+  if (!c) throw new Error('Connector not found');
+  forgetTokens(c);
+  await disconnect(c.id);
+  c.status = 'auth'; c.error = 'Sign in to connect.'; c.tools = [];
+  res.json(publicConnector(c));
+}));
+api.get('/connectors/oauth/callback', wrap(async (req, res) => {
+  const page = (title: string, text: string) => res.type('html').send(`<!doctype html><meta charset="utf-8"><title>${title}</title><body style="font:16px system-ui;padding:48px;max-width:560px;margin:auto"><h1 style="font-size:22px">${title}</h1><p>${text}</p></body>`);
+  const id = connectorOfState(String(req.query.state ?? ''));
+  const c = id ? findConnector(id) : null;
+  if (!c) return page('Sign-in expired', 'Go back to Keita and press “Sign in” again.');
+  if (req.query.error) return page('Sign-in canceled', `${String(req.query.error_description ?? req.query.error).replace(/[<>&"]/g, '')}. You can close this tab.`);
+  try {
+    const r = await finishSignIn(c, String(req.query.code ?? ''));
+    page(r.status === 'ok' ? `${r.name} connected` : `${r.name}: signed in`, r.status === 'ok' ? `${r.tools.length} tools ready. You can close this tab and go back to Keita.` : `Signed in, but the connection failed: ${String(r.error ?? '').replace(/[<>&"]/g, '')}`);
+  } catch (e) { page('Sign-in failed', String(e?.message ?? e).replace(/[<>&"]/g, '')); }
 }));
 api.delete('/connectors/:id', wrap(async (req, res) => {
   await disconnect(req.params.id);

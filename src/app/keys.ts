@@ -11,7 +11,7 @@ export function shortcutsModal() {
   modal({
     title: 'Keyboard shortcuts',
     body: `<p class="sub">Shortcuts with <kbd>Alt</kbd> or <kbd>Ctrl</kbd> work even while you type. Tab and Shift + Tab move between buttons; Enter or Space presses them.</p>${shortcutsTable(escape, ctx.prefs.singleKeys)}`,
-    foot: '<button class="primary">Fechar</button>',
+    foot: '<button class="primary">Close</button>',
   });
 }
 
@@ -28,7 +28,7 @@ export function cycleRegion(back: boolean) {
   target.focus();
 }
 
-/** Shortcut 'view-3d' / 'view-2d' / 'view-panel' to the scene mode ('3d', '2d', 'painel'). */
+/** Shortcut 'view-3d' / 'view-panel' to the scene mode ('3d', 'painel'). */
 const viewOf = (id: string) => ({ 'view-panel': 'painel' })[id] ?? id.slice(5);
 
 export function runShortcut(id: string) {

@@ -9,6 +9,8 @@ import { StdioClientTransport, getDefaultEnvironment } from '@modelcontextprotoc
 import { state, changed, findDept } from './store.ts';
 import { hasCapability, type Capability } from '../team/capabilities.ts';
 import { sealAll, unsealAll, isSealed } from './secrets.ts';
+import { UnauthorizedError } from '@modelcontextprotocol/sdk/client/auth.js';
+import { oauthProvider } from './mcpAuth.ts';
 
 export type Permission = 'allow' | 'ask' | 'block';
 export interface ConnectorTool { name: string; description: string; input_schema: any }
@@ -30,10 +32,13 @@ export interface Connector {
   only?: string[];
   /** One session per task (LousIA: one board per task, `?board=<task>`). */
   perTask?: boolean;
+  /** "oauth": the owner signs in on the provider's page (Notion, Figma…); tokens kept sealed in `oauth`. */
+  auth?: 'oauth';
+  oauth?: { client?: string; tokens?: string; verifier?: string; pendingUrl?: string };
   defaultPermission: Permission;
   permissions: Record<string, Permission>;
   tools: ConnectorTool[];
-  status: 'off' | 'ok' | 'erro';
+  status: 'off' | 'ok' | 'erro' | 'auth';
   error?: string;
   checkedAt?: number;
 }
@@ -46,7 +51,11 @@ export const PRESETS: Record<string, Omit<Connector, 'id' | 'enabled' | 'permiss
     hint: 'Live Excalidraw board. Start LousIA on this computer; departments with "Draw diagrams" use it.',
   },
   figma: {
-    name: 'Figma', preset: 'figma', kind: 'http', url: 'http://127.0.0.1:3845/mcp', defaultPermission: 'ask',
+    name: 'Figma', preset: 'figma', kind: 'http', url: 'https://mcp.figma.com/mcp', auth: 'oauth', defaultPermission: 'ask',
+    hint: 'Sign in with your Figma account. If Figma refuses the sign-in, use "Figma (desktop app)".',
+  },
+  'figma-desktop': {
+    name: 'Figma (desktop app)', preset: 'figma-desktop', kind: 'http', url: 'http://127.0.0.1:3845/mcp', defaultPermission: 'ask',
     hint: 'Figma desktop app → Preferences → Enable Dev Mode MCP server.',
   },
   github: {
@@ -54,7 +63,11 @@ export const PRESETS: Record<string, Omit<Connector, 'id' | 'enabled' | 'permiss
     hint: 'Paste a GitHub personal access token after "Bearer ".',
   },
   notion: {
-    name: 'Notion', preset: 'notion', kind: 'stdio', command: 'npx', args: ['-y', '@notionhq/notion-mcp-server'], env: { NOTION_TOKEN: '' }, defaultPermission: 'ask',
+    name: 'Notion', preset: 'notion', kind: 'http', url: 'https://mcp.notion.com/mcp', auth: 'oauth', defaultPermission: 'ask',
+    hint: 'Sign in with your Notion account and pick the pages Keita can use.',
+  },
+  'notion-token': {
+    name: 'Notion (integration token)', preset: 'notion-token', kind: 'stdio', command: 'npx', args: ['-y', '@notionhq/notion-mcp-server'], env: { NOTION_TOKEN: '' }, defaultPermission: 'ask',
     hint: 'Create an internal integration in Notion and paste its token in NOTION_TOKEN.',
   },
   obsidian: {
@@ -135,12 +148,14 @@ async function open(c: Connector, board: string | null = null): Promise<Client> 
   if (!c.url) throw new Error('No address set');
   const url = new URL(addressFor(c, board));
   const headers = Object.fromEntries(Object.entries(unsealAll(c.headers ?? {})).filter(([, v]) => String(v).trim() && !/^Bearer\s*$/.test(String(v))));
+  const authProvider = c.auth === 'oauth' ? oauthProvider(c) : undefined;
   try {
-    await client.connect(new StreamableHTTPClientTransport(url, { requestInit: { headers } }));
+    await client.connect(new StreamableHTTPClientTransport(url, { requestInit: { headers }, authProvider }));
   } catch (e) {
+    if (e instanceof UnauthorizedError) throw e; // needs the owner to sign in (refreshConnector shows it)
     // older servers only speak SSE
     const legacy = new Client({ name: 'keita-enterprise', version: '2.0.0' });
-    try { await legacy.connect(new SSEClientTransport(url, { requestInit: { headers } })); return legacy; } catch { throw e; }
+    try { await legacy.connect(new SSEClientTransport(url, { requestInit: { headers }, authProvider })); return legacy; } catch { throw e; }
   }
   return client;
 }
@@ -180,8 +195,9 @@ export async function refreshConnector(c: Connector) {
     c.status = 'ok';
     c.error = undefined;
   } catch (e) {
-    c.status = 'erro';
-    c.error = String(e?.message ?? e).slice(0, 300);
+    const needsSignIn = e instanceof UnauthorizedError || (c.auth === 'oauth' && !!c.oauth?.pendingUrl && !c.oauth?.tokens);
+    c.status = needsSignIn ? 'auth' : 'erro';
+    c.error = needsSignIn ? 'Sign in to connect.' : String(e?.message ?? e).slice(0, 300);
   }
   c.checkedAt = Date.now();
   changed();
@@ -228,8 +244,16 @@ export async function callMcpTool(c: Connector, tool: string, input: any, board:
 const mask = (o?: Record<string, string>) => Object.fromEntries(Object.entries(o ?? {}).map(([k, v]) => [k, String(v).replace(/^Bearer\s*$/, '').length ? '••••' : '']));
 /** What the screen sees: no secrets. */
 export function publicConnector(c: Connector) {
-  const { headers, env, ...rest } = c;
-  return { ...rest, headers: mask(headers), env: mask(env), hint: c.preset ? PRESETS[c.preset]?.hint : undefined };
+  const { headers, env, oauth, ...rest } = c;
+  return { ...rest, headers: mask(headers), env: mask(env), hint: c.preset && PRESETS[c.preset]?.kind === c.kind ? PRESETS[c.preset].hint : undefined,
+    signedIn: c.auth === 'oauth' ? !!oauth?.tokens : undefined, signInUrl: c.auth === 'oauth' && !oauth?.tokens ? oauth?.pendingUrl : undefined };
+}
+
+/** Finishes a sign-in: the provider sent the code back to Keita's local address. */
+export async function finishSignIn(c: Connector, code: string) {
+  const transport = new StreamableHTTPClientTransport(new URL(addressFor(c, null)), { authProvider: oauthProvider(c) });
+  await transport.finishAuth(code);
+  return refreshConnector(c);
 }
 
 /** Builds or updates a connector from the screen. Masked secrets ("••••") keep the stored value. */
@@ -259,6 +283,7 @@ export function connectorFrom(body: any, current?: Connector): Connector {
     headers: sealAll(keepSecrets(body?.headers, base.headers)),
     env: sealAll(keepSecrets(body?.env, base.env)),
     enabled: body?.enabled === undefined ? base.enabled !== false : !!body.enabled,
+    auth: body?.auth === 'oauth' || body?.auth === '' ? (body.auth || undefined) : base.auth,
     perTask: base.perTask ?? (body?.preset === 'lousia' ? true : undefined),
     defaultPermission: ['allow', 'ask', 'block'].includes(body?.defaultPermission) ? body.defaultPermission : base.defaultPermission ?? 'ask',
     permissions: { ...(base.permissions ?? {}) },

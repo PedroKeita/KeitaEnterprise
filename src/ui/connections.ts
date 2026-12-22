@@ -1,5 +1,6 @@
 // Connections screen: Gemini key, local Ollama and subscription logins in an embedded terminal.
 import { Terminal } from '@xterm/xterm';
+import { confirmDialog } from './confirm.ts';
 import { FitAddon } from '@xterm/addon-fit';
 import '@xterm/xterm/css/xterm.css';
 import { $, api, toast } from './util.ts';
@@ -94,7 +95,7 @@ export async function connectionsModal() {
             field.value = '';
             toast(`Gemini connected (${r.modelos} models)`);
           }
-          if (action === 'gemini-remover' && confirm('Remove the Gemini key from this PC?')) await api('/conexoes/gemini', { method: 'DELETE' });
+          if (action === 'gemini-remover' && await confirmDialog({ title: 'Disconnect Gemini?', text: 'The key is removed from this computer. Agents that use Gemini switch to another AI.', confirm: 'Disconnect', cancel: 'Keep connected' })) await api('/conexoes/gemini', { method: 'DELETE' });
           if (action === 'ollama-baixar') {
             const modelId = (form.elements.namedItem('modelo') as HTMLInputElement).value.trim();
             if (!modelId) throw new Error('Say which model to download');
@@ -108,7 +109,7 @@ export async function connectionsModal() {
             inputField.value = '';
             toast(`Connected (${r.modelos} models)`);
           }
-          if (action === 'api-remover' && confirm('Remove this key from this PC?')) await api(`/conexoes/api/${prov}`, { method: 'DELETE' });
+          if (action === 'api-remover' && await confirmDialog({ title: 'Disconnect this AI?', text: 'The key is removed from this computer. Agents that use it switch to another AI.', confirm: 'Disconnect', cancel: 'Keep connected' })) await api(`/conexoes/api/${prov}`, { method: 'DELETE' });
           if (action === 'login') openTerminal(prov);
           if (action === 'testar') await runTest(prov);
           await redraw();
@@ -128,12 +129,17 @@ async function runTest(prov: string) {
 }
 
 /** Window with a real terminal running the subscription login. */
-async function openTerminal(prov: string) {
+function openTerminal(prov: string) {
+  return terminalWindow(`Login · ${prov}`, (cols, rows) => api('/terminal', { method: 'POST', body: { provedor: prov, cols, rows } }));
+}
+
+/** A real terminal in a window (logins, and continuing a chat in an AI's own program, V2 / O14). */
+export async function terminalWindow(title: string, start: (cols: number, rows: number) => Promise<{ id: string; dica?: string }>) {
   const box = document.createElement('div');
   box.className = 'term-janela';
   box.setAttribute('role', 'dialog');
-  box.setAttribute('aria-label', 'Login terminal');
-  box.innerHTML = `<div class="term-topo"><b>Login · ${escape(prov)}</b><span class="sub" data-dica></span><button type="button" class="ghost" data-fechar aria-label="Close terminal">Close</button></div><div class="term-area"></div>`;
+  box.setAttribute('aria-label', title);
+  box.innerHTML = `<div class="term-topo"><b>${escape(title)}</b><span class="sub" data-dica></span><button type="button" class="ghost" data-fechar aria-label="Close terminal">Close</button></div><div class="term-area"></div>`;
   document.body.append(box);
   const term = new Terminal({ fontSize: 13, cursorBlink: true, convertEol: false, theme: { background: '#0f172a' } });
   const fit = new FitAddon();
@@ -150,9 +156,9 @@ async function openTerminal(prov: string) {
   $('[data-fechar]', box).addEventListener('click', closeWindow);
   addEventListener('resize', adjust);
   try {
-    const r = await api('/terminal', { method: 'POST', body: { provedor: prov, cols: term.cols, rows: term.rows } });
+    const r = await start(term.cols, term.rows);
     id = r.id;
-    $('[data-dica]', box).textContent = r.dica;
+    $('[data-dica]', box).textContent = r.dica ?? '';
   } catch (err) { toast(err.message, 'erro'); return closeWindow(); }
   source = new EventSource(`/api/terminal/${id}/saida`);
   source.onmessage = (ev) => term.write(JSON.parse(ev.data));

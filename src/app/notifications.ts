@@ -63,7 +63,7 @@ $('#bell-list').addEventListener('click', (e) => {
   else taskModal(b.dataset.task);
 });
 document.addEventListener('click', (e) => { if (!(e.target as HTMLElement).closest('#bell-list')) toggleList(false); });
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('#bell-list').hidden) toggleList(false); });
+$('#bell-list').addEventListener('popover-close', () => { toggleList(false); $('#bell').focus(); });
 
 /** System notification (Windows tray) when a decision arrives. Clicking brings the app up and opens the question. */
 const recent = new Map<string, number>();

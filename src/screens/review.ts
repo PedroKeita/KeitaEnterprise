@@ -1,6 +1,7 @@
 // Deliverable review (Figma W06): the finished deliverable, what changed, how the agent got there and the checks.
 // The owner approves or asks for a change (the task goes back to the same agent, who starts from the previous deliverable).
 import { boardEmbed } from './board.ts';
+import { confirmOrStop } from '../ui/confirm.ts';
 import { $, api, toast, md, escape } from '../ui/util.ts';
 import { modal } from '../ui/modal.ts';
 import { ctx, agent, dept } from '../app/ctx.ts';
@@ -128,7 +129,7 @@ export async function reviewModal(id: string) {
     onSubmit: async (f, action) => {
       if (action === 'approve') { await api(`/tasks/${id}/aprovar`, { method: 'POST' }); toast(hasCode ? 'Approved and merged into the project' : 'Deliverable approved', 'ok'); }
       if (action === 'discard') {
-        if (!confirm('Discard the code changes of this task? The project stays as it is.')) throw new Error('Canceled');
+        await confirmOrStop({ title: 'Undo the code changes?', text: 'The branch of this task is deleted and the project stays as it was. This cannot be undone.', confirm: 'Undo changes', cancel: 'Keep changes' });
         await api(`/tasks/${id}/descartar-codigo`, { method: 'POST' });
         toast('Code changes discarded', 'ok');
       }

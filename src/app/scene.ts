@@ -1,3 +1,4 @@
+import { FEATURES, allowedMode } from './features.ts';
 import { createScene, webglFailed } from '../scene/factory.ts';
 import { SceneHost } from './sceneHost.ts';
 import { $, toast, escape } from '../ui/util.ts';
@@ -17,7 +18,7 @@ export const scene = new SceneHost((mode) => createScene(mode, $('#scene')), {
   onSelectMeeting: () => openMeeting(),
   onQuality: (tier, fps) => toast(tier === 1 ? `3D was slow (${fps} FPS): lowered the sharpness` : `3D still slow (${fps} FPS): turned off shadows`),
   onFloorChange: (current, fp, locked, building) => floorChanged(current, fp, locked, building),
-}, ctx.prefs.sceneMode);
+}, allowedMode(ctx.prefs.sceneMode));
 (window as any).__scene = scene;
 /** Shows the current mode on the top buttons and hides what only matters in 3D (floors, hint, crosshair). */
 export function showMode() {
@@ -27,6 +28,7 @@ export function showMode() {
   document.body.classList.toggle('view-2d', mode === '2d');
 }
 export function setMode(mode) {
+  mode = allowedMode(mode);
   if (scene.fp.on) scene.exitFirstPerson();
   scene.switchTo(mode);
   ctx.prefs = { ...ctx.prefs, sceneMode: mode };
@@ -38,6 +40,7 @@ document.querySelector('.view-modes').addEventListener('click', (e) => {
   const b = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-view]');
   if (b && !b.disabled) setMode(b.dataset.view);
 });
+document.querySelectorAll<HTMLElement>('[data-view="2d"]').forEach((b) => (b.hidden = !FEATURES.view2d));
 showMode();
 if (webglFailed) setTimeout(() => toast('This computer could not open the 3D view. Showing the Panel.', 'erro'), 500);
 Object.defineProperty(window, '__office', { get: () => scene.view }); // auditRoutes() in the console
