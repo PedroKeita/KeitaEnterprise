@@ -40,7 +40,7 @@ test('writes go to the branch; approving merges them and closes the worktree', a
   assert.match(d.diff, /^\+two$/m);
   const merged = await wt.mergeWorkspaces(task);
   assert.equal(merged.length, 1);
-  assert.equal(fs.readFileSync(path.join(repo, 'a.md'), 'utf8'), 'two\n');
+  assert.equal(fs.readFileSync(path.join(repo, 'a.md'), 'utf8').replace(/\r\n/g, '\n'), 'two\n');
   assert.ok(fs.existsSync(path.join(repo, 'b.md')));
   assert.equal(task.workspaces, undefined);
   assert.doesNotMatch(g('branch'), /keita\//, 'the branch is deleted after merging');

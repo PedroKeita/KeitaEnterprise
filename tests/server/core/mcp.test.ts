@@ -30,7 +30,9 @@ const server = http.createServer(async (req, res) => {
 });
 await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()));
 const url = `http://127.0.0.1:${(server.address() as any).port}/mcp`;
-after(async () => { await mcp.disconnect('lousia'); server.close(); });
+after(async () => { for (const c of mcp.connectors()) await mcp.disconnect(c.id); await mcp.disconnect('lousia'); server.closeAllConnections(); await new Promise((r) => server.close(r));
+  await new Promise((r) => setTimeout(r, 300)); // let the sockets finish closing: force-exit during a close crashes libuv on Windows
+});
 
 test('connector from a preset: lists the tools, keeps secrets off the screen', async () => {
   const c = mcp.connectorFrom({ preset: 'lousia', url, headers: { Authorization: 'Bearer abc' } });
