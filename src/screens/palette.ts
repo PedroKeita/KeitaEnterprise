@@ -1,4 +1,6 @@
 // "Search or run" (V2 / M1), Ctrl+K: finds employees, departments, rooms, tasks and deliverables, and runs actions.
+import { go } from '../app/router.ts';
+import { setNewTaskText } from './tasks.ts';
 import { api, escape } from '../ui/util.ts';
 import { modal } from '../ui/modal.ts';
 import { ctx, dept, room } from '../app/ctx.ts';
@@ -14,11 +16,13 @@ let deliverables: { path: string }[] = [];
 
 function run(e: Entry) {
   if (e.kind === 'action') return runShortcut(e.id);
-  if (e.kind === 'agent') { scene.focus(e.id); return openAgent(e.id); }
+  // W30: a task opens its panel, a deliverable its review, an employee their profile, a room its floor
+  if (e.kind === 'agent') return go(`/team/${encodeURIComponent(e.id)}`);
   if (e.kind === 'dept') return deptModal(dept(e.id));
-  if (e.kind === 'room') return roomModal(room(e.id));
-  if (e.kind === 'task') return taskModal(e.id);
-  if (e.kind === 'deliverable') return deliverablesModal(e.id);
+  if (e.kind === 'room') { const r = room(e.id); const f = scene.floors?.find((x) => x.deptId === r?.departmentId); return f ? go(`/office/${encodeURIComponent(f.b)}/${encodeURIComponent(f.key)}`) : roomModal(r); }
+  if (e.kind === 'task') return go(`/tasks/${encodeURIComponent(e.id)}`);
+  if (e.kind === 'deliverable') return go('/deliverables');
+  if (e.kind === 'create') { setNewTaskText(e.id); return go('/tasks/new'); }
 }
 
 export function paletteModal() {
@@ -44,6 +48,8 @@ export function paletteModal() {
           return `${head}<li id="palette-${i}" role="option" aria-selected="${i === active}" class="palette-item${i === active ? ' on' : ''}" data-i="${i}">
             <span class="palette-label">${escape(e.label)}</span>${e.detail ? `<span class="sub">${escape(String(e.detail).slice(0, 80))}</span>` : ''}${e.keys ? `<kbd>${escape(e.keys)}</kbd>` : ''}</li>`;
         }).join('') || '<li class="sub" role="presentation">Nothing found.</li>';
+        // no results: offer to turn the text into a task (W30)
+        if (!results.length && input.value.trim()) { results = [{ kind: 'create' as any, id: input.value.trim(), label: `Create a task with "${input.value.trim().slice(0, 60)}"` }]; list.innerHTML += `<li id="palette-0" role="option" aria-selected="true" class="palette-item on" data-i="0"><span class="palette-label">${escape(results[0].label)}</span></li>`; }
         input.setAttribute('aria-activedescendant', results.length ? `palette-${active}` : '');
       };
       const choose = (i: number) => {

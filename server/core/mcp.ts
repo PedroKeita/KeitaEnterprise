@@ -70,6 +70,10 @@ export const PRESETS: Record<string, Omit<Connector, 'id' | 'enabled' | 'permiss
     name: 'Notion (integration token)', preset: 'notion-token', kind: 'stdio', command: 'npx', args: ['-y', '@notionhq/notion-mcp-server'], env: { NOTION_TOKEN: '' }, defaultPermission: 'ask',
     hint: 'Create an internal integration in Notion and paste its token in NOTION_TOKEN.',
   },
+  gdrive: {
+    name: 'Google Drive', preset: 'gdrive', kind: 'stdio', command: 'npx', args: ['-y', '@modelcontextprotocol/server-gdrive'], env: { GDRIVE_CREDENTIALS_PATH: '', GDRIVE_OAUTH_PATH: '' }, defaultPermission: 'ask',
+    hint: 'Docs, sheets and files. Create an OAuth client in Google Cloud and give the paths of its files here.',
+  },
   obsidian: {
     name: 'Obsidian', preset: 'obsidian', kind: 'stdio', command: '', args: [], defaultPermission: 'ask',
     hint: 'Optional: notes already work with a local folder or your vault (Settings). Add an Obsidian MCP server here for more.',
@@ -90,7 +94,16 @@ export function resolveTool(name: string): { connector: Connector; tool: Connect
   return null;
 }
 
-export const permissionOf = (c: Connector, tool: string): Permission => c.permissions?.[tool] ?? c.defaultPermission ?? 'ask';
+/** Default by what the tool does (W23): reading is always allowed, merging and deleting are blocked, the rest asks.
+ *  A connector that set "Always allow" for new tools (LousIA) keeps it. */
+export function defaultFor(c: Pick<Connector, 'defaultPermission'>, tool: string): Permission {
+  if (c.defaultPermission === 'allow' || c.defaultPermission === 'block') return c.defaultPermission;
+  const name = tool.toLowerCase();
+  if (/(^|_)(merge|delete|remove|destroy|drop|purge|archive|force)(_|$)/.test(name)) return 'block';
+  if (/(^|_)(get|list|read|search|find|view|fetch|query|describe|show|download)(_|$)/.test(name)) return 'allow';
+  return 'ask';
+}
+export const permissionOf = (c: Connector, tool: string): Permission => c.permissions?.[tool] ?? defaultFor(c, tool);
 
 /** Connectors a department uses: ticked for it, or tied to one of its capabilities. Enabled ones only. */
 export function connectorsForDept(dept: any): Connector[] {
@@ -246,6 +259,7 @@ const mask = (o?: Record<string, string>) => Object.fromEntries(Object.entries(o
 export function publicConnector(c: Connector) {
   const { headers, env, oauth, ...rest } = c;
   return { ...rest, headers: mask(headers), env: mask(env), hint: c.preset && PRESETS[c.preset]?.kind === c.kind ? PRESETS[c.preset].hint : undefined,
+    effective: Object.fromEntries((c.tools ?? []).map((t) => [t.name, permissionOf(c, t.name)])),
     signedIn: c.auth === 'oauth' ? !!oauth?.tokens : undefined, signInUrl: c.auth === 'oauth' && !oauth?.tokens ? oauth?.pendingUrl : undefined };
 }
 

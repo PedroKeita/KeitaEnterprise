@@ -85,6 +85,10 @@ export const titleFrom = (text: string) => {
   return first.length > 80 ? `${first.slice(0, 77).trimEnd()}…` : first;
 };
 const director = () => ctx.state.agents.find((a) => a.rank === 'diretora');
+/** Give a task (W15, W17): New task opens with this owner chosen. */
+export function setNewTaskOwner(agentId: string) { writeDraft({ ...(readDraft() ?? {}), agentId }); }
+/** Search with no results (W30): New task opens with that text. */
+export function setNewTaskText(description: string) { writeDraft({ ...(readDraft() ?? {}), description }); }
 
 function estimateHtml(e) {
   if (!e) return '<span class="sub">Calculating…</span>';

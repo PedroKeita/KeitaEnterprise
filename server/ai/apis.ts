@@ -1,7 +1,7 @@
 import '../core/paths.ts'; // loads .env before reading LMSTUDIO_URL
 // API-based AIs in the OpenAI-compatible format (/chat/completions and /models).
 // Each one uses the user's own key, saved to .env from the Connections screen.
-// No Anthropic here: Claude only comes in via the subscription (project rule).
+// Anthropic's API is allowed too (decision of 22/12); the subscription stays the main way to use Claude.
 
 export interface ApiCompat {
   nome: string;
@@ -10,6 +10,12 @@ export interface ApiCompat {
   site: string; // where to get the key
   filtro?: RegExp; // which models to list (drops embeddings, audio, image...)
   local?: boolean;
+  /** The owner gives the address (Azure OpenAI, a custom API); it is kept in <env>_URL. */
+  endereco?: boolean;
+  /** Extra headers some providers want next to the Bearer key. */
+  extra?: (key: string) => Record<string, string>;
+  /** Models to offer when the provider has no /models list. */
+  fixos?: string[];
 }
 
 const TEXT_ONLY = /^(?!.*(embed|whisper|tts|audio|image|dall|moderation|realtime|transcribe|search|vision-preview|guard)).*$/i;
@@ -27,13 +33,19 @@ export const APIS: Record<string, ApiCompat> = {
   nvidia: { nome: 'NVIDIA NIM (free tier)', url: 'https://integrate.api.nvidia.com/v1', env: 'NVIDIA_API_KEY', site: 'build.nvidia.com' },
   moonshot: { nome: 'Moonshot (Kimi)', url: 'https://api.moonshot.ai/v1', env: 'MOONSHOT_API_KEY', site: 'platform.moonshot.ai/console/api-keys' },
   qwen: { nome: 'Qwen (Alibaba Cloud)', url: 'https://dashscope-intl.aliyuncs.com/compatible-mode/v1', env: 'DASHSCOPE_API_KEY', site: 'modelstudio.console.alibabacloud.com', filtro: /^(qwen|qwq)/i },
+  anthropic: { nome: 'Anthropic API', url: 'https://api.anthropic.com/v1', env: 'ANTHROPIC_API_KEY', site: 'console.anthropic.com/settings/keys', extra: (k) => ({ 'x-api-key': k, 'anthropic-version': '2023-06-01' }), fixos: ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5'], filtro: /^claude/i },
+  cohere: { nome: 'Cohere', url: 'https://api.cohere.ai/compatibility/v1', env: 'COHERE_API_KEY', site: 'dashboard.cohere.com/api-keys', fixos: ['command-a-03-2025', 'command-r-plus', 'command-r'] },
+  azure: { nome: 'Azure OpenAI', url: '', env: 'AZURE_OPENAI_API_KEY', site: 'portal.azure.com', endereco: true, extra: (k) => ({ 'api-key': k }) },
+  custom: { nome: 'Custom API', url: '', env: 'CUSTOM_API_KEY', site: '', endereco: true },
   lmstudio: { nome: 'LM Studio (local, free)', url: (process.env.LMSTUDIO_URL || 'http://127.0.0.1:1234/v1').replace(/\/$/, ''), env: '', site: 'lmstudio.ai', local: true },
 };
 export const API_IDS = Object.keys(APIS);
 export const isApi = (p: string) => Object.hasOwn(APIS, p);
 
+/** The address of an API: fixed, or the one the owner gave (<env>_URL) for Azure and a custom API. */
+export const urlOf = (id: string) => (APIS[id]?.endereco ? String(process.env[`${APIS[id].env}_URL`] ?? '').replace(/\/$/, '') : APIS[id]?.url ?? '');
 export const keyOf = (id: string) => (APIS[id]?.env ? process.env[APIS[id].env] || '' : '');
-export const isConfigured = (id: string) => (APIS[id]?.local ? true : !!keyOf(id));
+export const isConfigured = (id: string) => (APIS[id]?.local ? true : !!keyOf(id) && !!urlOf(id));
 
 export const apiState: Record<string, { online: boolean; models: { id: string }[]; erro?: string }> =
   Object.fromEntries(API_IDS.map((id) => [id, { online: false, models: [] }]));
@@ -42,17 +54,20 @@ export const apiState: Record<string, { online: boolean; models: { id: string }[
 export function buildHeaders(id: string): Record<string, string> {
   const h: Record<string, string> = { 'Content-Type': 'application/json' };
   const k = keyOf(id);
-  if (k) h.Authorization = `Bearer ${k}`;
+  if (k) { h.Authorization = `Bearer ${k}`; Object.assign(h, APIS[id]?.extra?.(k) ?? {}); }
   if (id === 'openrouter') h['X-Title'] = 'Keita Enterprise';
   return h;
 }
 
 /** Lists the models; throws a clear error on a wrong key. */
-export async function listModels(id: string, apiKey = keyOf(id)): Promise<{ id: string }[]> {
+export async function listModels(id: string, apiKey = keyOf(id), url = urlOf(id)): Promise<{ id: string }[]> {
   const api = APIS[id];
-  const h: Record<string, string> = apiKey ? { Authorization: `Bearer ${apiKey}` } : {};
-  const r = await fetch(`${api.url}/models`, { headers: h, signal: AbortSignal.timeout(api.local ? 2500 : 10000) });
+  if (!url) throw new Error(`Give the address of ${api.nome}`);
+  const h: Record<string, string> = apiKey ? { Authorization: `Bearer ${apiKey}`, ...(api.extra?.(apiKey) ?? {}) } : {};
+  const r = await fetch(`${url}/models`, { headers: h, signal: AbortSignal.timeout(api.local ? 2500 : 10000) });
   if (r.status === 401 || r.status === 403) throw new Error(`${api.nome} rejected this key`);
+  // some providers have no model list: the key is checked by the request, the models are the known ones
+  if (r.status === 404 && api.fixos) return api.fixos.map((m) => ({ id: m }));
   if (!r.ok) throw new Error(`${api.nome} answered ${r.status}`);
   const j = await r.json();
   const filterRe = api.filtro ?? TEXT_ONLY;

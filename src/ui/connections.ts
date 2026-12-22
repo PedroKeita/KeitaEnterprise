@@ -120,7 +120,7 @@ export async function connectionsModal() {
   });
 }
 
-async function runTest(prov: string) {
+export async function runTest(prov: string) {
   const { options } = await api('/models');
   const spec = (options ?? []).find((o) => o.id.startsWith(`${prov}:`))?.id ?? `${prov}:`;
   const r = await api('/cerebro/testar', { method: 'POST', body: { spec } });
@@ -129,11 +129,11 @@ async function runTest(prov: string) {
 }
 
 /** Window with a real terminal running the subscription login. */
-function openTerminal(prov: string) {
+export function openTerminal(prov: string) {
   return terminalWindow(`Login · ${prov}`, (cols, rows) => api('/terminal', { method: 'POST', body: { provedor: prov, cols, rows } }));
 }
 
-/** A real terminal in a window (logins, and continuing a chat in an AI's own program, V2 / O14). */
+/** A real terminal in a window (the subscriptions sign in through their own program). */
 export async function terminalWindow(title: string, start: (cols: number, rows: number) => Promise<{ id: string; dica?: string }>) {
   const box = document.createElement('div');
   box.className = 'term-janela';

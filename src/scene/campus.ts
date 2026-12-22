@@ -69,7 +69,7 @@ const floorOfDept = (d) => ({ kind: 'dept', name: d.name, color: d.color, deptId
 function centralFloors(fixed, byId) {
   return fixed.flatMap((item) => {
     if (item === 'recepcao') return [{ kind: 'recepcao', name: 'Reception', color: RECEPTION_COLOR, deptId: null }];
-    if (item === 'reuniao') return [{ kind: 'reuniao', name: 'All-hands meeting', color: MEETING_COLOR, deptId: null }];
+    if (item === 'reuniao') return [{ kind: 'reuniao', name: 'General meeting', color: MEETING_COLOR, deptId: null }];
     const d = byId.get(item);
     return d ? [floorOfDept(d)] : [];
   });

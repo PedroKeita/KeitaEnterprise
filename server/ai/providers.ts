@@ -14,7 +14,7 @@ import { spawn } from 'node:child_process';
 import { state, findDept } from '../core/store.ts';
 import { hasCapability, canReadCode } from '../team/capabilities.ts';
 
-import { APIS, API_IDS, isApi, apiState, refreshApis, buildHeaders, defaultModelFor, isConfigured } from './apis.ts';
+import { APIS, API_IDS, isApi, apiState, refreshApis, buildHeaders, defaultModelFor, isConfigured, urlOf } from './apis.ts';
 import { OLLAMA_URL, GEMINI_KEY, GEMINI_URL, GEMINI_DEFAULT, GEMINI_RIGHT_HAND, MAX_TURNS, CLI, providers, toolDefs, clean, pruneMsgs, postJson } from './common.ts';
 import { Slots, DEFAULT_LIMITS } from './slots.ts';
 import { health, markLimit, markOk, outOfQuota, NAMES, alternative, noQuotaMessage, recordTaskUsage } from './quota.ts';
@@ -171,7 +171,7 @@ async function llmLoopRaw({ agent, system, messages, tools, onTool, effort, web 
     headers.Authorization = `Bearer ${GEMINI_KEY}`;
   } else if (isApi(r.provider)) {
     if (!isConfigured(r.provider)) throw new Error(`${APIS[r.provider].nome} has no key: connect it under Connections`);
-    url = `${APIS[r.provider].url}/chat/completions`;
+    url = `${urlOf(r.provider)}/chat/completions`;
     headers = buildHeaders(r.provider);
   } else {
     throw new Error(`Unknown brain: ${r.spec}`);

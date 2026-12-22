@@ -4,8 +4,9 @@ import { scene } from './scene.ts';
 import { renderQueue, applyCompanyName } from './shell.ts';
 import { closeSidebar, renderSidebar } from '../screens/agent.ts';
 import { syncMeeting, meetingBar } from '../screens/meeting.ts';
-import { renderBoard, updateOpenTask } from '../screens/tasks.ts';
-import { renderDecisionCount } from '../screens/decisions.ts';
+import { updateOpenTask } from '../screens/tasks.ts';
+import { refreshPage } from './pages.ts';
+import { renderDecisionCount, drawDecisions } from '../screens/decisions.ts';
 import { renderBell } from './notifications.ts';
 import { renderHome } from '../screens/home.ts';
 import { refreshTaskPanel } from '../screens/taskPanel.ts';
@@ -27,6 +28,7 @@ export function render() {
   const active = ctx.state.tasks.filter((t) => ['pendente', 'em_andamento', 'aguardando'].includes(t.status)).length;
   $('#task-count').textContent = active || '';
   renderDecisionCount();
+  if (!document.querySelector('#decisions')?.contains(document.activeElement)) drawDecisions();
   renderBell();
   renderHome();
   refreshTaskPanel();
@@ -35,7 +37,7 @@ export function render() {
     if (!agent(ctx.selectedAgent)) closeSidebar();
     else renderSidebar(true);
   }
-  if (!$('#board').classList.contains('hidden')) renderBoard();
+  refreshPage();
   syncMeeting();
   meetingBar();
 }

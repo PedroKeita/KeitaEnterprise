@@ -8,6 +8,7 @@
 //   🔧 agente    → does small, specific tasks in its room (local model)
 import fs from 'node:fs';
 import path from 'node:path';
+import os from 'node:os';
 import {
   state, changed, emit, id, findAgent, findDept, findRoom, slug, DELIVERABLES_DIR, RANKS,
 } from '../core/store.ts';
@@ -119,6 +120,8 @@ export function pauseTask(taskId: string) {
     log(task, 'You asked to pause: it stops after the current step');
   } else if (['pendente', 'aguardando'].includes(task.status)) {
     task.status = 'pausada';
+    task.pausadaEm = Date.now();
+    delete task.esperarAte;
     log(task, 'Paused by you before it started');
   } else throw new Error('Only a queued or running task can be paused');
   changed();
@@ -128,13 +131,52 @@ export function pauseTask(taskId: string) {
 export function resumeTask(taskId: string) {
   const task = state.tasks.find((t) => t.id === taskId);
   if (!task) throw new Error('Task not found');
-  if (!['pausada', 'interrompida'].includes(task.status)) throw new Error('This task is not paused');
+  if (!['pausada', 'interrompida'].includes(task.status) || task.cancelada) throw new Error('This task is not paused');
   delete task.pausar;
   task.status = 'pendente';
   log(task, 'You told it to continue');
   changed();
   return runTask(task.id);
 }
+
+/** Cancel task (W05c, asks first): a stopped task ends here; a running one stops after the current step. */
+export function cancelTask(taskId: string) {
+  const task = state.tasks.find((t) => t.id === taskId);
+  if (!task) throw new Error('Task not found');
+  if (task.status === 'concluida' || task.cancelada) throw new Error('This task has already ended');
+  if (task.status === 'em_andamento') { task.pausar = true; task.cancelar = true; log(task, 'You canceled it: it stops after the current step'); }
+  else { task.status = 'interrompida'; task.cancelada = true; delete task.esperarAte; delete task.decisao; log(task, 'Canceled by you'); }
+  changed();
+}
+
+/** Wait until (W10): the AI is out of quota; the task goes back to the queue and starts by itself at that time. */
+const waits = new Map<string, NodeJS.Timeout>();
+export function waitUntil(taskId: string, at: number) {
+  const task = state.tasks.find((t) => t.id === taskId);
+  if (!task) throw new Error('Task not found');
+  if (!['erro', 'pausada', 'interrompida'].includes(task.status)) throw new Error('Only a stopped task can wait');
+  if (!Number.isFinite(at) || at <= Date.now()) throw new Error('Choose a time in the future');
+  task.status = 'pendente';
+  task.esperarAte = at;
+  log(task, `Waiting until ${new Date(at).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: false })} to continue`);
+  changed();
+  scheduleWait(task);
+}
+function scheduleWait(task) {
+  clearTimeout(waits.get(task.id));
+  const ms = Math.max(0, task.esperarAte - Date.now());
+  // long waits are checked again later (timers over ~24 days overflow)
+  waits.set(task.id, setTimeout(() => {
+    const t = state.tasks.find((x) => x.id === task.id);
+    if (!t || t.status !== 'pendente' || !t.esperarAte) return;
+    if (t.esperarAte > Date.now()) return scheduleWait(t);
+    delete t.esperarAte;
+    log(t, 'Starting again, as you asked');
+    runTask(t.id).catch(() => {});
+  }, Math.min(ms, 6 * 3600e3)));
+}
+/** On startup: tasks that were waiting keep waiting (or start, if the time passed while Keita was closed). */
+export function resumeWaits() { for (const t of state.tasks) if (t.status === 'pendente' && t.esperarAte) scheduleWait(t); }
 
 /** The owner approved the deliverable in review. */
 export async function approveTask(taskId: string) {
@@ -175,8 +217,17 @@ export async function saveBoardFile(task) {
 }
 
 /** Copies an approved task's deliverable files to the folder chosen in Settings (none set = nothing). */
+/** Where approved deliverables go (W27, Files): the folder set in Settings, or Documents/Keita/Deliverables. */
+export function deliverablesDestination(): string {
+  const set = String(state.settings.destinoEntregas ?? '').trim();
+  if (set) return set;
+  // tests and safe mode never write into the person's Documents
+  if (process.env.NODE_TEST_CONTEXT || process.env.KEITA_SAFE_MODE) return '';
+  return path.join(os.homedir(), 'Documents', 'Keita', 'Deliverables');
+}
+
 export function copyApproved(task): number {
-  const dest = String(state.settings.destinoEntregas ?? '').trim();
+  const dest = deliverablesDestination();
   if (!dest || !path.isAbsolute(dest)) return 0;
   let n = 0;
   for (const rel of task.files ?? []) {
@@ -346,7 +397,9 @@ export async function runTaskNow(taskId, depth = 0) {
   } catch (e) {
     if (e instanceof TaskPaused) {
       delete task.pausar;
+      if (task.cancelar) { delete task.cancelar; task.status = 'interrompida'; task.cancelada = true; log(task, 'Canceled by you'); return task.result; }
       task.status = 'pausada';
+      task.pausadaEm = Date.now();
       log(task, 'Paused: progress is kept to continue later', { tipo: 'espera' });
       return task.result;
     }
@@ -355,8 +408,8 @@ export async function runTaskNow(taskId, depth = 0) {
       return `The task stopped waiting for an owner decision: ${e.decision.pergunta}`;
     }
     task.status = 'erro';
-    task.result = `Erro: ${e.message}`;
-    log(task, `Erro: ${e.message}`);
+    task.result = `Error: ${e.message}`;
+    log(task, `Error: ${e.message}`);
     emit({ type: 'toast', kind: 'erro', text: `⚠️ ${agent.name}: ${e.message}` });
   } finally {
     task.updatedAt = Date.now();
@@ -681,5 +734,5 @@ export async function mockChat(agent, text) {
 export { subordinates, actionablesOf } from './hierarchy.ts';
 export { saveDeliverable, listDeliverables, readDeliverable, searchDocs, readDoc } from './documents.ts';
 export { beginMeeting, closeMeeting, speakInMeeting } from './meeting.ts';
-export { radarInfo, runRoutine, refreshRadar, routinesInfo, startRoutines, setTrigger, TRIGGERS } from './routines.ts';
+export { radarInfo, runRoutine, refreshRadar, routinesInfo, startRoutines, setTrigger, TRIGGERS, saveRoutine, deleteRoutine } from './routines.ts';
 import { fireEvent } from './routines.ts';

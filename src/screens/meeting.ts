@@ -34,7 +34,6 @@ export async function openMeeting() {
     toast('Everyone was called to the meeting room');
   }
   closeSidebar();
-  $('#board').classList.add('hidden');
   ctx.meetingOpen = true;
   if (!scene.fp.on) scene.goToMeeting(false);
   renderMeeting();
@@ -99,7 +98,7 @@ export function renderMeeting(soft = false) {
   const taskMode = meetingMode();
   el.innerHTML = `
     <div class="panel-head">
-      <div class="row"><h2>All-hands meeting</h2><button class="ghost" data-mt="fechar" title="Hide the panel (the meeting goes on)">✕</button></div>
+      <div class="row"><h2>General meeting</h2><button class="ghost" data-mt="fechar" title="Hide the panel (the meeting goes on)">✕</button></div>
       <div class="sub"><span class="presentes">${ctx.state.agents.length} present</span> · you speak as CEO</div>
       <div class="row" style="margin-top:8px;gap:6px">
         <button data-mt="ver">See the room</button>
@@ -152,9 +151,11 @@ $('#meeting').addEventListener('click', async (e) => {
   if (mt === 'palco') scene.goToMeeting(true);
   if (mt === 'encerrar') {
     if (!(await confirmDialog({ title: 'End the meeting?', text: 'Everyone goes back to their desk. What was said is kept as minutes.', confirm: 'End meeting', cancel: 'Keep meeting' }))) return;
-    try { await api('/reuniao/encerrar', { method: 'POST' }); } catch (err) { return toast(`Could not end it: ${err.message}`, 'erro'); }
+    let r;
+    try { r = await api('/reuniao/encerrar', { method: 'POST' }); } catch (err) { return toast(`Could not end it: ${err.message}`, 'erro'); }
     closeMeetingPanel();
-    toast('Meeting ended. Everyone is going back to work.');
+    // W36: the minutes are saved in Deliverables
+    toast(r?.ata ? 'Meeting ended. The minutes are in Deliverables.' : 'Meeting ended. Everyone is going back to work.', 'ok', r?.ata ? { label: 'Open', run: () => import('../app/router.ts').then((m) => m.go('/deliverables')) } : undefined);
   }
 });
 

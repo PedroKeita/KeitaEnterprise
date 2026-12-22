@@ -7,7 +7,7 @@ import { saveApiKey } from '../../../server/core/connections.ts';
 test('isApi rejects names inherited from the object', () => {
   assert.ok(isApi('openai'));
   assert.ok(!isApi('toString'));
-  assert.ok(!isApi('anthropic')); // Claude only via subscription
+  assert.ok(isApi('anthropic')); // the Anthropic API is allowed since 22/12
 });
 
 test('headers carry the user key only when it exists', () => {
@@ -24,13 +24,16 @@ test('headers carry the user key only when it exists', () => {
 test('specs of the new AIs pass validation; made-up ones do not', () => {
   for (const id of Object.keys(APIS)) assert.equal(validModel(`${id}:modelo-x`), `${id}:modelo-x`);
   assert.equal(validModel('openrouter:meta-llama/llama-4:free'), 'openrouter:meta-llama/llama-4:free');
-  assert.throws(() => validModel('anthropic:claude'), /Invalid brain/);
+  assert.throws(() => validModel('madeup:claude'), /Invalid brain/);
 });
 
 test('saveApiKey rejects unknown AI, local and malformed key before any network call', async () => {
   await assert.rejects(saveApiKey('toString', 'x'.repeat(30)), /Unknown AI/);
   await assert.rejects(saveApiKey('lmstudio', 'x'.repeat(30)), /Unknown AI/);
   await assert.rejects(saveApiKey('openai', 'with space with space with space'), /Invalid key/);
+  // Azure and a custom API need a safe address before anything is sent
+  await assert.rejects(saveApiKey('azure', 'k'.repeat(30), 'http://evil.example.com'), /full address/);
+  await assert.rejects(saveApiKey('custom', 'k'.repeat(30), ''), /full address/);
 });
 
 test('new AIs pass brain validation and reject odd names', async () => {

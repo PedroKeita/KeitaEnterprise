@@ -1,5 +1,6 @@
 // Notifications: the bell at the top lists what needs your attention (decisions, finished and failed tasks)
 // and Windows notifies you when an agent stops waiting for your decision, even with the app minimized.
+import { go } from './router.ts';
 import { shouldNotify, attentionTitle } from './notifyGate.ts';
 import { $, ago, escape, STATUS } from '../ui/util.ts';
 import { ctx, agent } from './ctx.ts';
@@ -58,9 +59,8 @@ $('#bell-list').addEventListener('click', (e) => {
   const b = (e.target as HTMLElement).closest<HTMLElement>('[data-task]');
   if (!b) return;
   toggleList(false);
-  if (b.dataset.kind === 'decision') decisionsModal(b.dataset.task);
-  else if (b.dataset.kind === 'review') reviewModal(b.dataset.task);
-  else taskModal(b.dataset.task);
+  const id = encodeURIComponent(b.dataset.task);
+  go(b.dataset.kind === 'decision' ? `/decisions/${id}` : b.dataset.kind === 'review' ? `/deliverables/${id}` : `/tasks/${id}`);
 });
 document.addEventListener('click', (e) => { if (!(e.target as HTMLElement).closest('#bell-list')) toggleList(false); });
 $('#bell-list').addEventListener('popover-close', () => { toggleList(false); $('#bell').focus(); });
@@ -74,7 +74,7 @@ export function notifyDecision(ev: { taskId: string; agentId: string; pergunta: 
   if (!shouldNotify(recent, `decisao-${ev.taskId}`, Date.now(), looking())) return;
   const show = () => {
     const n = new Notification(`${agent(ev.agentId)?.name ?? 'An agent'} needs a decision from you`, { body: ev.pergunta, tag: `decisao-${ev.taskId}` });
-    n.onclick = () => { window.focus(); decisionsModal(ev.taskId); };
+    n.onclick = () => { window.focus(); go(`/decisions/${encodeURIComponent(ev.taskId)}`); };
   };
   if (Notification.permission === 'granted') show();
   else if (Notification.permission !== 'denied') Notification.requestPermission().then((p) => p === 'granted' && show());

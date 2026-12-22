@@ -1,6 +1,6 @@
 // Keita Enterprise server: the agents' API + the 3D interface, all at http://localhost:5173
 import { PACKAGED, DIST_DIR, DATA_DIR } from './core/paths.ts';
-import { seedSkills } from './team/skills.ts';
+import { seedSkills, listSkills, readSkill } from './team/skills.ts';
 import express from 'express';
 import path from 'node:path';
 import fs from 'node:fs';
@@ -8,7 +8,7 @@ import { spawn } from 'node:child_process';
 import { applyTemplate } from './team/templates.ts';
 import { appVersion, diagnostics } from './core/diagnostics.ts';
 import { defaultStructure, state, changed, bus, publicState, id, findAgent, findDept, findRoom, RANKS, DELIVERABLES_DIR } from './core/store.ts';
-import { chat, createTask, runTask, answerDecision, pauseTask, resumeTask, approveTask, discardCode, requestAdjustment, taskBrain, listDeliverables, readDeliverable, beginMeeting, closeMeeting, speakInMeeting, refreshRadar, radarInfo, runRoutine, routinesInfo, startRoutines, setTrigger } from './team/agents.ts';
+import { chat, createTask, runTask, answerDecision, pauseTask, resumeTask, cancelTask, waitUntil, resumeWaits, approveTask, discardCode, requestAdjustment, taskBrain, listDeliverables, readDeliverable, beginMeeting, closeMeeting, speakInMeeting, refreshRadar, radarInfo, runRoutine, routinesInfo, startRoutines, setTrigger, saveRoutine, deleteRoutine, deliverablesDestination } from './team/agents.ts';
 import { agentChanges, revertChange, codeWriters } from './code/writer.ts';
 import { costKind, typicalMinutes } from './core/review.ts';
 import { workspaceDiff, discardWorkspaces } from './code/worktrees.ts';
@@ -51,7 +51,9 @@ api.post('/cerebro/testar', async (req, res) => {
 // Connections: Gemini key, Ollama and the subscriptions' login terminal
 api.get('/conexoes', async (req, res) => { await refreshProviders(); res.json(connectionsState()); });
 api.put('/conexoes/gemini', wrap(async (req, res) => { const r = await saveGeminiKey(req.body?.chave); await refreshProviders(); res.json(r); }));
-api.put('/conexoes/api/:id', wrap(async (req, res) => res.json(await saveApiKey(req.params.id, req.body?.chave))));
+api.put('/conexoes/api/:id', wrap(async (req, res) => res.json(await saveApiKey(req.params.id, req.body?.chave, req.body?.endereco))));
+// Test key (W21c): checks the key without saving it
+api.post('/conexoes/api/:id/testar', wrap(async (req, res) => res.json(await saveApiKey(req.params.id, req.body?.chave, req.body?.endereco, false))));
 api.delete('/conexoes/api/:id', wrap(async (req, res) => res.json(await removeApiKey(req.params.id))));
 api.delete('/conexoes/gemini', (req, res) => res.json(removeGeminiKey()));
 api.post('/conexoes/ollama/baixar', wrap((req, res) => res.json(downloadModel(req.body?.modelo))));
@@ -301,7 +303,7 @@ api.delete('/agents/:id', wrap((req, res) => {
 
 // All-hands meeting with the CEO
 api.post('/reuniao/iniciar', (req, res) => { beginMeeting(); res.json({ ok: true }); });
-api.post('/reuniao/encerrar', (req, res) => { closeMeeting(); res.json({ ok: true }); });
+api.post('/reuniao/encerrar', (req, res) => { res.json({ ok: true, ata: closeMeeting() }); });
 api.post('/reuniao/falar', wrap(async (req, res) => {
   const b = req.body ?? {};
   const textValue = String(b.texto ?? '').trim();
@@ -383,6 +385,20 @@ api.post('/tasks/:id/decisao', wrap((req, res) => {
 // Pause and continue: running, it stops after the current step; queued, it stops right away. Continue resumes from the saved progress.
 api.post('/tasks/:id/pausar', wrap((req, res) => { pauseTask(req.params.id); res.json({ ok: true }); }));
 api.post('/tasks/:id/continuar', wrap((req, res) => { inBackground(resumeTask(req.params.id)); res.json({ ok: true }); }));
+api.post('/tasks/:id/cancelar', wrap((req, res) => { cancelTask(req.params.id); res.json({ ok: true }); }));
+api.post('/tasks/:id/esperar', wrap((req, res) => { waitUntil(req.params.id, Number(req.body?.ate)); res.json({ ok: true }); }));
+// Open in editor (W10): the task's code branch, or the project, in the default editor (VS Code when installed)
+api.post('/tasks/:id/editor', wrap((req, res) => {
+  const t = state.tasks.find((x) => x.id === req.params.id);
+  if (!t) throw new Error('Task not found');
+  const ws = Object.values(t.workspaces ?? {}) as any[];
+  const dir = ws[0]?.dir ?? Object.keys(t.workspaces ?? {})[0];
+  if (!dir || !fs.existsSync(dir)) throw new Error('This task has no code to open');
+  const child = spawn(process.platform === 'win32' ? 'code.cmd' : 'code', [dir], { detached: true, stdio: 'ignore', shell: process.platform === 'win32' });
+  child.on('error', () => spawn(process.platform === 'win32' ? 'explorer.exe' : process.platform === 'darwin' ? 'open' : 'xdg-open', [dir], { detached: true, stdio: 'ignore' }).on('error', () => {}).unref());
+  child.unref();
+  res.json({ ok: true });
+}));
 // Deliverable review: approve or ask for a change (goes back to the same agent with the request)
 api.post('/tasks/:id/aprovar', wrap(async (req, res) => { await approveTask(req.params.id); res.json({ ok: true }); }));
 api.post('/tasks/:id/descartar-codigo', wrap(async (req, res) => { await discardCode(req.params.id); res.json({ ok: true }); }));
@@ -408,6 +424,9 @@ api.post('/tasks/:id/retry', wrap((req, res) => {
     t.agentId = req.body.agentId;
   }
   if (req.body?.model !== undefined) t.model = validModel(req.body.model);
+  delete t.cancelada; delete t.esperarAte;
+  // Start over (W25): forget the saved steps and run from zero
+  if (req.body?.fresh) { delete t.checkpoint; t.log.push({ at: Date.now(), text: 'Started over from zero' }); }
   inBackground(runTask(t.id));
   res.json({ ok: true });
 }));
@@ -429,8 +448,18 @@ api.post('/tasks/clear-done', (req, res) => {
 
 // Deliverables (documents the agents saved)
 api.get('/entregas', (req, res) => res.json(listDeliverables()));
+// Where approved deliverables go (Settings, Files): the folder set, or the default one
+api.get('/entregas/pasta', (req, res) => res.json({ pasta: deliverablesDestination(), definida: !!String(state.settings.destinoEntregas ?? '').trim() }));
 // Opens the deliverable's folder in the file manager, with the file selected
 api.post('/entregas/abrir', wrap((req, res) => {
+  // no path: the folder itself (Open folder, W37): the approved folder when it exists, else the agents' folder
+  if (!req.body?.path) {
+    const approved = deliverablesDestination();
+    const dir = approved && fs.existsSync(approved) ? approved : DELIVERABLES_DIR;
+    fs.mkdirSync(dir, { recursive: true });
+    spawn(process.platform === 'win32' ? 'explorer.exe' : process.platform === 'darwin' ? 'open' : 'xdg-open', [dir], { detached: true, stdio: 'ignore' }).on('error', () => {}).unref();
+    return res.json({ ok: true, dir });
+  }
   readDeliverable(String(req.body?.path ?? '')); // validates the path (only inside the deliverables folder)
   const full = path.resolve(DELIVERABLES_DIR, String(req.body.path));
   const [cmd, args] = process.platform === 'win32' ? ['explorer.exe', [`/select,${full}`]] : process.platform === 'darwin' ? ['open', ['-R', full]] : ['xdg-open', [path.dirname(full)]];
@@ -502,8 +531,19 @@ api.delete('/connectors/:id', wrap(async (req, res) => {
   res.json({ ok: true });
 }));
 
+// Skills (shown inside Team): the procedures every agent can read
+api.get('/skills', (req, res) => res.json(listSkills()));
+api.get('/skills/:name', wrap((req, res) => {
+  const found = listSkills().find((x) => x.file === req.params.name);
+  if (!found) throw new Error('Skill not found');
+  res.json({ ...found, texto: readSkill(found.file) });
+}));
 api.get('/radar', (req, res) => res.json(radarInfo()));
 api.get('/rotinas', (req, res) => res.json(routinesInfo()));
+// W39: create, change or delete a routine (ready-made ones change schedule, who and on/off)
+api.post('/rotinas', wrap((req, res) => res.json({ chave: saveRoutine(null, req.body) })));
+api.put('/rotinas/:chave', wrap((req, res) => res.json({ chave: saveRoutine(req.params.chave, req.body) })));
+api.delete('/rotinas/:chave', wrap((req, res) => { deleteRoutine(req.params.chave); res.json({ ok: true }); }));
 api.post('/rotinas/:chave', wrap((req, res) => res.json(runRoutine(req.params.chave, String(req.body?.foco ?? '').slice(0, 200)))));
 api.put('/rotinas/:chave/gatilho', wrap((req, res) => { setTrigger(req.params.chave, String(req.body?.gatilho ?? '')); res.json({ ok: true }); }));
 api.post('/radar/atualizar', wrap((req, res) => res.json(refreshRadar(String(req.body?.foco ?? '').slice(0, 200)))));
@@ -527,6 +567,7 @@ app.listen(PORT, '127.0.0.1', () => {
   // safe mode (tests): no AI running on its own in the background
   try { seedSkills(); } catch (e) { console.error('Skills:', e.message); }
   if (!process.env.KEITA_SAFE_MODE) startRoutines();
+  resumeWaits();
   startClaudeUsage(); // Claude bar like /usage (reads every 3 min)
   if (!process.env.KEITA_SAFE_MODE) refreshAll().catch(() => {}); // connectors: read each one's tool list
   refreshProviders().then((p) => {

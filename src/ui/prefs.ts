@@ -24,7 +24,7 @@ export function cleanAvatar(a: any): Avatar {
 }
 
 const KEY = 'keita-prefs';
-const FONT_SCALES = [1, 1.15, 1.3];
+export const FONT_SCALES = [1, 1.15, 1.3];
 
 export function loadPrefs(): Prefs {
   const sysMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;

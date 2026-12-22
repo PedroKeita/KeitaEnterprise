@@ -12,16 +12,8 @@ import { shortcutsModal } from '../app/keys.ts';
 
 // First run: when Connections is opened mid-wizard, the wizard resumes at the next step once Connections closes.
 export function startOnboarding(step = 1) {
-  onboardingModal(ctx.state.settings, () => {
-    connectionsModal().catch((e) => toast(e.message, 'erro'));
-    const root = $('#modal-root');
-    const obs = new MutationObserver(() => {
-      if (root.innerHTML || ctx.state.settings.onboarded) return;
-      obs.disconnect();
-      startOnboarding(3);
-    });
-    setTimeout(() => obs.observe(root, { childList: true }), 0);
-  }, () => api('/state').then((s) => { ctx.state = s; render(); }), step);
+  onboardingModal(ctx.state.settings, (id) => { import('./aisPage.ts').then((m) => m.connectAiModal(id)).catch((e) => toast(e.message, 'erro')); },
+    () => api('/state').then((s) => { ctx.state = s; render(); import('../app/router.ts').then((m) => m.go('/office')); setTimeout(() => document.dispatchEvent(new CustomEvent('keita:tour')), 800); }), step);
 }
 
 export async function helpModal() {
@@ -46,7 +38,7 @@ export async function helpModal() {
 }
 
 /** Crops the image to a centered square and turns it into a 256 px PNG (SVG included, so no script reaches the server). */
-async function squareLogo(file: File): Promise<Blob> {
+export async function squareLogo(file: File): Promise<Blob> {
   if (file.size > 5 * 1024 * 1024) throw new Error('The image is larger than 5 MB');
   const url = URL.createObjectURL(file);
   try {

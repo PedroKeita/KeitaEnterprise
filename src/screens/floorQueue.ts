@@ -63,7 +63,7 @@ panel()?.addEventListener('click', (e) => {
 /** Esc steps out: floor → building → campus (only when no window or panel is open). */
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape' || scene.mode !== '3d' || scene.fp.on) return;
-  if (document.querySelector('#modal-root .modal') || document.querySelector('#task-panel:not(.hidden), #home:not(.hidden), #sidebar:not(.hidden)')) return;
+  if (document.querySelector('#modal-root .modal') || document.querySelector('#task-panel:not(.hidden), #home:not(.hidden), #sidebar:not(.hidden), #meeting:not(.hidden), #page:not(.hidden)')) return;
   if ((e.target as HTMLElement)?.closest?.('input, textarea, select')) return;
   if (scene.currentFloor && scene.currentBuilding) scene.focusBuilding(scene.currentBuilding);
   else if (scene.currentBuilding) scene.focusFloor(null);

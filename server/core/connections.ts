@@ -63,12 +63,20 @@ function validApi(id: unknown): string {
   return id;
 }
 
-export async function saveApiKey(rawId: unknown, keyName: unknown) {
+/** Tests the key (and, for Azure or a custom API, the address); saves both only when `save`. */
+export async function saveApiKey(rawId: unknown, keyName: unknown, rawUrl: unknown = undefined, save = true) {
   const id = validApi(rawId);
   if (!isValidKey(keyName)) throw new Error('Invalid key format');
-  const modelArr = await listModels(id, keyName);
+  let url: string | undefined;
+  if (APIS[id].endereco) {
+    url = String(rawUrl ?? '').trim().replace(/\/$/, '');
+    if (!/^https:\/\/[^\s/]+(\/\S*)?$/i.test(url) && !/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/\S*)?$/i.test(url)) throw new Error('Give the full address, starting with https://');
+  }
+  const modelArr = await listModels(id, keyName, url);
+  if (!save) return { ok: true, modelos: modelArr.length };
   writeEnv(APIS[id].env, keyName);
   process.env[APIS[id].env] = keyName;
+  if (url) { writeEnv(`${APIS[id].env}_URL`, url); process.env[`${APIS[id].env}_URL`] = url; }
   await refreshApis();
   return { ok: true, modelos: modelArr.length, mascara: mask(keyName) };
 }
@@ -227,7 +235,7 @@ export function connectionsState() {
   return {
     gemini: { configurada: !!GEMINI_KEY, mascara: mask(GEMINI_KEY), modelos: providers.gemini.models.length },
     apis: API_IDS.map((id) => ({
-      id, nome: APIS[id].nome, site: APIS[id].site, local: !!APIS[id].local,
+      id, nome: APIS[id].nome, site: APIS[id].site, local: !!APIS[id].local, endereco: !!APIS[id].endereco,
       configurada: APIS[id].local ? apiState[id].online : !!keyOf(id), mascara: mask(keyOf(id)),
       online: apiState[id].online, modelos: apiState[id].models.length, erro: apiState[id].erro ?? '',
     })),

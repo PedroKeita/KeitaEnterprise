@@ -10,6 +10,9 @@ const STATUS = { ok: 'Connected', erro: 'Not connected', off: 'Off', auth: 'Sign
 
 async function load() { return api('/connectors') as Promise<{ connectors: any[]; presets: any[] }>; }
 
+/** The Connectors page (src/screens/connectorsPage.ts) redraws when a connector changes. */
+export const connectorsChanged = () => document.dispatchEvent(new Event('keita:connectors'));
+
 export async function connectorsModal() {
   let data: { connectors: any[]; presets: any[] };
   try { data = await load(); } catch (e) { return toast(`Could not load the connectors: ${e.message}`, 'erro'); }
@@ -51,24 +54,38 @@ export async function connectorsModal() {
   });
 }
 
-/** OAuth sign-in (Notion, Figma…): the provider's page opens in the browser; Keita gets the answer on its own
- *  local address and the connector turns "Connected" by itself (we watch for it for a few minutes). */
+/** Connector sign-in (W22b): the provider opens in the browser; this window waits and closes by itself when you
+ *  approve, then the connector's permissions open (W23). Cancel stops waiting. */
 export async function signIn(id: string) {
   let r;
   try { r = await api(`/connectors/${encodeURIComponent(id)}/entrar`, { method: 'POST' }); } catch (e) { return toast(e.message, 'erro'); }
-  if (r.status === 'ok') { toast(`${r.name} connected: ${r.tools.length} tools`, 'ok'); return setTimeout(connectorsModal, 30); }
+  if (r.status === 'ok') { toast(`${r.name} connected: ${r.tools.length} tools`, 'ok'); return setTimeout(connectorsChanged, 30); }
   window.open(r.signInUrl, '_blank', 'noopener');
-  toast(`Finish signing in to ${r.name} in the browser.`, 'ok');
+  let watch = 0;
+  const closeModal = modal({
+    title: `Connect ${escape(r.name)}`,
+    body: `<p class="sub">${escape(r.name)} opens in your browser. Choose what Keita can see and come back.</p>
+      <div class="task-notice"><b>Waiting for ${escape(r.name)}</b><span>This closes by itself when you approve. Then you choose the departments that can use it.</span></div>
+      <p class="page-note">Writing and deleting ask you first, until you change it.</p>`,
+    foot: '<button type="submit" value="cancel" formnovalidate>Cancel</button><button type="submit" value="again" formnovalidate>Open the browser again</button>',
+    onSubmit: (_f, action) => {
+      if (action === 'again') { window.open(r.signInUrl, '_blank', 'noopener'); throw new Error('Canceled'); }
+      clearInterval(watch);
+    },
+  });
   const started = Date.now();
-  const watch = window.setInterval(async () => {
-    if (Date.now() - started > 5 * 60_000) return clearInterval(watch);
+  watch = window.setInterval(async () => {
+    if (!document.querySelector('#modal-root .modal') || Date.now() - started > 10 * 60_000) return clearInterval(watch);
     try {
       const { connectors } = await load();
       const now = connectors.find((c) => c.id === id);
       if (now?.signedIn) {
         clearInterval(watch);
+        closeModal();
         toast(now.status === 'ok' ? `${now.name} connected: ${now.tools.length} tools` : `${now.name}: ${now.error ?? 'signed in'}`, now.status === 'ok' ? 'ok' : 'erro');
-        if (document.querySelector('.conn-list')) { (document.querySelector('dialog[open]') as HTMLDialogElement | null)?.close(); setTimeout(connectorsModal, 30); }
+        connectorsChanged();
+        const { go } = await import('../app/router.ts');
+        go(`/connectors/${encodeURIComponent(id)}`);
       }
     } catch { /* server restarting */ }
   }, 2000);
@@ -85,7 +102,7 @@ function parsePairs(text: string) {
 }
 
 /** Add or manage one connector: address or command, secrets, and the permission of each tool. */
-function editConnector(c: any | null, preset: any | null) {
+export function editConnector(c: any | null, preset: any | null) {
   const src = c ?? preset ?? { kind: 'http' };
   const kind = src.kind ?? 'http';
   const tools = c?.tools ?? [];
@@ -112,6 +129,7 @@ function editConnector(c: any | null, preset: any | null) {
         <label class="f">Environment (one per line, NAME=value)</label><textarea name="env" rows="2">${escape(pairs(c?.env ?? preset?.env))}</textarea>
       </div>
       <div class="sub">Secrets stay on this computer and are never shown again (they appear as ••••).${(c ?? preset)?.auth === 'oauth' ? ' This one uses “Sign in” with your account: no token needed.' : ''}</div>
+      ${!c && !preset ? '<label class="check trust"><input type="checkbox" name="trust" data-trust> I trust this connector. It runs on this computer, or talks to this address, with what I allow.</label>' : ''}
       <label class="f">New tools start as</label>
       <select name="defaultPermission">${PERMS.map(([v, l]) => `<option value="${v}" ${(src.defaultPermission ?? 'ask') === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
       ${c ? `<label class="cap" style="margin-top:12px"><input type="checkbox" name="enabled" ${c.enabled ? 'checked' : ''}><span><b>On</b><span class="sub">Off keeps the settings but no agent uses it.</span></span></label>` : ''}
@@ -119,11 +137,12 @@ function editConnector(c: any | null, preset: any | null) {
         ${c.status === 'erro' ? `<div class="sub conn-error">${escape(c.error ?? 'Not connected')}</div>` : ''}
         <table class="conn-tools"><tbody>${tools.map((t) => `<tr ${only.size && !only.has(t.name) ? 'class="conn-hidden" title="Not exposed by this connector"' : ''}>
           <td><b>${escape(t.name)}</b><div class="sub">${escape(String(t.description ?? '').slice(0, 140))}</div></td>
-          <td><select name="perm:${escape(t.name)}" aria-label="Permission for ${escape(t.name)}">${PERMS.map(([v, l]) => `<option value="${v}" ${(c.permissions?.[t.name] ?? c.defaultPermission) === v ? 'selected' : ''}>${l}</option>`).join('')}</select></td>
+          <td><select name="perm:${escape(t.name)}" aria-label="Permission for ${escape(t.name)}">${PERMS.map(([v, l]) => `<option value="${v}" ${(c.effective?.[t.name] ?? c.permissions?.[t.name] ?? c.defaultPermission) === v ? 'selected' : ''}>${l}</option>`).join('')}</select></td>
         </tr>`).join('') || '<tr><td class="sub">No tools read yet. Use “Test connection”.</td></tr>'}</tbody></table>` : ''}`,
-    foot: `${c ? '<button type="submit" value="delete" class="danger" formnovalidate style="margin-right:auto">Remove</button><button type="submit" value="refresh" formnovalidate>Test connection</button>' : ''}${c?.auth === 'oauth' ? `<button type="submit" value="${c.signedIn ? 'signout' : 'signin'}" formnovalidate>${c.signedIn ? 'Sign out' : 'Sign in'}</button>` : ''}<button type="submit" value="save" class="primary">${c ? 'Save' : 'Add and connect'}</button>`,
+    foot: `${c ? '<button type="submit" value="delete" class="danger" formnovalidate style="margin-right:auto">Remove</button><button type="submit" value="refresh" formnovalidate>Test connection</button>' : ''}${c?.auth === 'oauth' ? `<button type="submit" value="${c.signedIn ? 'signout' : 'signin'}" formnovalidate>${c.signedIn ? 'Sign out' : 'Sign in'}</button>` : ''}<button type="submit" value="save" class="primary" ${!c && !preset ? 'data-trust-gate disabled' : ''}>${c ? 'Save' : preset ? 'Add and connect' : 'Add connector'}</button>`,
     onOpen: (form) => form.addEventListener('change', (e) => {
       const t = e.target as HTMLInputElement;
+      if (t.matches('[data-trust]')) { (form.querySelector('[data-trust-gate]') as HTMLButtonElement).disabled = !t.checked; return; }
       if (t.name !== 'kind') return;
       (form.querySelector('.conn-http') as HTMLElement).hidden = t.value !== 'http';
       (form.querySelector('.conn-stdio') as HTMLElement).hidden = t.value !== 'stdio';
@@ -132,13 +151,13 @@ function editConnector(c: any | null, preset: any | null) {
       if (action === 'delete') {
         await confirmOrStop({ title: `Disconnect ${c.name}?`, text: 'The departments stop using it and its permissions are forgotten.', confirm: 'Disconnect', cancel: 'Keep connected' });
         await api(`/connectors/${encodeURIComponent(c.id)}`, { method: 'DELETE' });
-        return setTimeout(connectorsModal, 30);
+        return setTimeout(connectorsChanged, 30);
       }
       if (action === 'signin') return void setTimeout(() => signIn(c.id), 30);
       if (action === 'signout') {
         await api(`/connectors/${encodeURIComponent(c.id)}/sair`, { method: 'POST' });
         toast(`Signed out of ${c.name}.`, 'ok');
-        return setTimeout(connectorsModal, 30);
+        return setTimeout(connectorsChanged, 30);
       }
       if (action === 'refresh') {
         const r = await api(`/connectors/${encodeURIComponent(c.id)}/refresh`, { method: 'POST' });
@@ -159,7 +178,7 @@ function editConnector(c: any | null, preset: any | null) {
         ? await api(`/connectors/${encodeURIComponent(c.id)}`, { method: 'PATCH', body })
         : await api('/connectors', { method: 'POST', body });
       toast(r.status === 'ok' ? `${r.name} connected: ${r.tools.length} tools` : `${r.name} saved, but not connected: ${r.error ?? ''}`, r.status === 'ok' ? 'ok' : 'erro');
-      setTimeout(connectorsModal, 30);
+      setTimeout(connectorsChanged, 30);
     },
   });
 }

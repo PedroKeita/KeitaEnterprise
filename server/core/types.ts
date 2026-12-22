@@ -84,6 +84,17 @@ export interface Routine {
   manual?: boolean;
   /** Event that also starts it (V2 / O11); the owner changes it on the Routines screen. */
   gatilho?: RoutineTrigger;
+  /** Shown on the Routines page (W26): one line on what it does, and its icon. */
+  descricao?: string;
+  icone?: string;
+  /** Default schedule (the owner changes it in W39). Routines without one run every `horas`. */
+  agenda?: { repete: 'dia' | 'semana' | 'mes'; dia?: number; hora: string };
+  /** Keita's own reviews: run on their own, not listed for the owner. */
+  interno?: boolean;
+  /** Who does it: the department chief (default) or the director. */
+  quem?: 'chefe' | 'diretora';
+  /** Runs here, with no AI (Backup); returns a short summary. */
+  local?: () => string;
 }
 
 export type RoutineTrigger = 'code_merged' | 'deliverable_approved';

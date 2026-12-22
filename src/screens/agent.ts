@@ -22,7 +22,6 @@ export async function openAgent(id) {
   ctx.selectedAgent = id;
   scene.select(id);
   scene.focus(id);
-  $('#board').classList.add('hidden');
   if (!chatCache[id]) {
     try { chatCache[id] = await api(`/agents/${id}/chat`); } catch (err) { chatCache[id] = []; toast(`Could not load the chat: ${err.message}`, 'erro'); }
   }
@@ -48,7 +47,7 @@ export function renderSidebar(soft = false) {
         <div class="avatar" style="background:${d?.color}">${escape(a.name[0])}</div>
         <div style="flex:1">
           <h2>${escape(a.name)}</h2>
-          <div class="sub">${RANKS[a.rank] ?? ''} · ${escape(a.role)} · <span class="chip">${a.status}</span></div>
+          <div class="sub">${RANKS[a.rank] ?? ''} · ${escape(a.role)} · <span class="chip">${escape(({ livre: 'free', trabalhando: 'working', pensando: 'thinking', falando: 'talking', aguardando: 'waiting for a colleague', reuniao: 'in a meeting' })[a.status] ?? a.status ?? '')}</span></div>
           <div class="sub" style="font-size:12px">${escape(d?.name)} · ${escape(room(a.roomId)?.name ?? 'Management')} · ${escape(whereIs(a))}</div>
           <div class="sub cerebro" style="font-size:12px">${modelSelect(a.model ?? '', 'cerebro-agente')} <span title="AI in use now">${escape(ctx.models.brains[a.id] ?? '…')}</span></div>
         </div>

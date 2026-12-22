@@ -15,7 +15,10 @@ import { renderSidebar } from './screens/agent.ts';
 import { meetingEvent } from './screens/meeting.ts';
 import { startOnboarding } from './screens/settings.ts';
 import { notifyDecision } from './app/notifications.ts';
-import { runAction } from './app/shell.ts';
+import { runAction, startOffice } from './app/shell.ts';
+import { startAt, lastRoute, initialHash } from './app/router.ts';
+import { startRoute } from './app/routes.ts';
+import { changedSinceLastVisit } from './screens/home.ts';
 
 // ---------- live events ----------
 export function connect() {
@@ -38,8 +41,10 @@ export async function init() {
   await loadModels();
   render();
   connect();
-  // the app opens on Home ("since you left"); the office sits beside it
-  if (ctx.state.settings?.onboarded) runAction('home');
+  // where the app opens (page 07): a notification's address, Home when something changed, else the last place
+  const last = lastRoute();
+  startOffice(last);
+  startAt(startRoute({ onboarded: !!ctx.state.settings?.onboarded, hash: initialHash, changed: changedSinceLastVisit(), last }));
   setSimulationActions(runAction);
   renderSimulationBand();
   setTimeout(() => maybeStartTour(), 1200); // first visit after onboarding: 3-step tour

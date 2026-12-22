@@ -17,7 +17,7 @@ export function shortcutsModal() {
 
 /** Screen areas for F6: top, menu, scene/panel and the open side panel. */
 export function cycleRegion(back: boolean) {
-  const regions = ['.topbar', '.rail', '.scene-tools', '#scene', '#sidebar', '#meeting', '#board', '.base']
+  const regions = ['.topbar', '.rail', '.scene-tools', '#scene', '#sidebar', '#meeting', '#page', '.base']
     .map((s) => document.querySelector<HTMLElement>(s))
     .filter((el) => el && !el.classList.contains('hidden') && el.offsetParent !== null);
   if (!regions.length) return;

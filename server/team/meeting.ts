@@ -12,6 +12,7 @@ import { writeProjectFile, editFile, verifyProject, canWrite } from '../code/wri
 import type { Tool, Routine } from '../core/types.ts';
 import { rankOf, systemPrompt } from './hierarchy.ts';
 import { chat, sleep } from './agents.ts';
+import { saveDeliverable } from './documents.ts';
 
 // ---------- all-hands meeting with the CEO ----------
 export const CEO = () => `${state.settings.ownerName || 'CEO'} (CEO)`;
@@ -33,12 +34,21 @@ export function beginMeeting() {
   emit({ type: 'reuniao', acao: 'inicio' });
 }
 
-export function closeMeeting() {
+/** End meeting (W36): the minutes go to Deliverables, with who said what. Returns the file, if anything was said. */
+export function closeMeeting(): string | null {
   const r = meeting();
   r.ativa = false;
   r.fim = Date.now();
+  let rel: string | null = null;
+  if (r.mensagens?.length) {
+    const lead = state.agents.find((a) => rankOf(a) === 'diretora') ?? state.agents[0];
+    const when = new Date(r.inicio ?? r.mensagens[0].at);
+    const lines = r.mensagens.map((m) => `- **${nameOf(m)}:** ${String(m.text ?? '').trim()}`);
+    try { rel = saveDeliverable(lead, `Meeting minutes ${when.toISOString().slice(0, 16).replace(/[:T]/g, '-')}.md`, `# General meeting, ${when.toLocaleString('en-US')}\n\n${lines.join('\n')}\n`); } catch (e) { console.error('Minutes:', e.message); }
+  }
   changed();
   emit({ type: 'reuniao', acao: 'fim' });
+  return rel;
 }
 
 export const stripAccents = (t) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();

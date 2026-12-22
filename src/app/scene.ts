@@ -34,6 +34,7 @@ export function setMode(mode) {
   ctx.prefs = { ...ctx.prefs, sceneMode: mode };
   savePrefs(ctx.prefs);
   showMode();
+  document.dispatchEvent(new Event('keita:mode'));
   renderFloors(scene.floors);
 }
 document.querySelector('.view-modes').addEventListener('click', (e) => {

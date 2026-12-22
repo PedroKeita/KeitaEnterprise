@@ -7,7 +7,9 @@ import { ctx, agent, dept } from '../app/ctx.ts';
 import { pendingDecisions, decisionsModal } from './decisions.ts';
 import { pendingReviews, reviewModal } from './review.ts';
 import { openTaskPanel } from './taskPanel.ts';
-import { toggleBoard } from './tasks.ts';
+import { tasksFiltered } from './tasksPage.ts';
+import { go } from '../app/router.ts';
+import { retryModal } from './retry.ts';
 
 const VISIT_KEY = 'keita.home.lastVisit';
 const DAY = 86400000;
@@ -24,6 +26,14 @@ const time = (at: number) => new Date(at).toLocaleTimeString('en-US', { hour: '2
 const initials = (name = '') => name.split(/\s+/).map((w) => w[0]).slice(0, 2).join('').toUpperCase() || '?';
 const period = (ms: number) => (ms < 2 * 3600000 ? 'in the last hour' : ms < DAY * 2 ? `in the last ${Math.round(ms / 3600000)} hours` : `in the last ${Math.round(ms / DAY)} days`);
 const who = (t) => { const a = agent(t.agentId); return `${escape(a?.name ?? 'Someone')}${dept(a?.departmentId) ? ` · ${escape(dept(a.departmentId).name)}` : ''}`; };
+
+/** Home opens by itself only when something changed since the last visit (W01): a task moved, or something waits. */
+export function changedSinceLastVisit() {
+  const prev = lastVisit();
+  if (!prev) return true;
+  if (pendingDecisions().length || pendingReviews().length) return true;
+  return ctx.state.tasks.some((t) => !t.parentId && (t.updatedAt ?? 0) > prev && ['concluida', 'erro'].includes(t.status));
+}
 
 export const isHomeOpen = () => !panel().classList.contains('hidden');
 
@@ -72,10 +82,10 @@ export function renderHome() {
       <button type="button" class="ghost" data-act="close" aria-label="Close Home">✕</button>
     </div>
     <dl class="home-stats">
-      <div><dt>Done</dt><dd>${done.length}</dd></div>
-      <div><dt>Deliverables</dt><dd>${files}</dd></div>
-      <div class="${failed.length ? 'bad' : ''}"><dt>${failed.length === 1 ? 'Failure' : 'Failures'}</dt><dd>${failed.length}</dd></div>
-      <div><dt>${quota ? `${escape(quota.nome.split(' ')[0])} quota` : 'Quota'}</dt><dd>${quota?.pct != null ? `${quota.pct}%` : '—'}</dd></div>
+      <div><button type="button" data-act="stat-done"><dt>Done</dt><dd>${done.length}</dd></button></div>
+      <div><button type="button" data-act="stat-deliverables"><dt>Deliverables</dt><dd>${files}</dd></button></div>
+      <div class="${failed.length ? 'bad' : ''}"><button type="button" data-act="stat-failed"><dt>${failed.length === 1 ? 'Failure' : 'Failures'}</dt><dd>${failed.length}</dd></button></div>
+      <div><button type="button" data-act="stat-quota"><dt>${quota ? `${escape(quota.nome.split(' ')[0])} quota` : 'Quota'}</dt><dd>${quota?.pct != null ? `${quota.pct}%` : '—'}</dd></button></div>
     </dl>
     <h3 class="home-title">Needs you ${needs.length ? `<span class="count-badge">${needs.length}</span>` : ''}</h3>
     ${needs.length ? `<ul class="home-needs">${needs.slice(0, 5).map(({ t, label, act, button, cls }) => `<li>
@@ -101,12 +111,16 @@ panel().addEventListener('click', async (e) => {
   const id = b.dataset.task;
   try {
     if (b.dataset.act === 'close') closeHome();
-    if (b.dataset.act === 'decide') decisionsModal(id);
-    if (b.dataset.act === 'review') reviewModal(id);
-    if (b.dataset.act === 'open') openTaskPanel(id);
-    if (b.dataset.act === 'board') { closeHome(); toggleBoard(); }
+    if (b.dataset.act === 'decide') go(`/decisions/${encodeURIComponent(id)}`);
+    if (b.dataset.act === 'review') go(`/deliverables/${encodeURIComponent(id)}`);
+    if (b.dataset.act === 'open') go(`/tasks/${encodeURIComponent(id)}`);
+    if (b.dataset.act === 'board') tasksFiltered('done');
+    if (b.dataset.act === 'stat-done') tasksFiltered('done');
+    if (b.dataset.act === 'stat-failed') tasksFiltered('failed');
+    if (b.dataset.act === 'stat-deliverables') go('/deliverables');
+    if (b.dataset.act === 'stat-quota') go('/ais/quotas');
     if (b.dataset.act === 'pause') { await api(`/tasks/${id}/pausar`, { method: 'POST' }); toast('Pause requested'); }
-    if (b.dataset.act === 'retry') { await api(`/tasks/${id}/retry`, { method: 'POST', body: {} }); toast('Trying again'); }
+    if (b.dataset.act === 'retry') { const t = ctx.state.tasks.find((x) => x.id === id); if (t) retryModal(t); }
   } catch (err) { toast(err.message, 'erro'); }
 });
 

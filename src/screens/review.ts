@@ -3,7 +3,8 @@
 import { boardEmbed } from './board.ts';
 import { confirmOrStop } from '../ui/confirm.ts';
 import { $, api, toast, md, escape } from '../ui/util.ts';
-import { modal } from '../ui/modal.ts';
+import { pageForm, registerPage } from '../app/pages.ts';
+import { previousRoute } from '../app/router.ts';
 import { ctx, agent, dept } from '../app/ctx.ts';
 import { parseUnified, notesText, type DiffFile } from '../app/diff.ts';
 import { treeUsage, usageText } from '../app/usage.ts';
@@ -59,7 +60,10 @@ function howItWent(t) {
 /** Code checks (QA) recorded in the timeline. */
 const checks = (t) => t.log.filter((l) => l.tipo === 'qa' || /^QA: /.test(l.text)).map((l) => l.text.replace(/^QA: /, ''));
 
+/** Review (W06 a document, W29 code): a page at /deliverables/:id; the kind of deliverable decides what shows. */
+let fromDecisions = false;
 export async function reviewModal(id: string) {
+  fromDecisions = previousRoute()?.def.screen === 'decisions';
   let t;
   try { t = await api(`/tasks/${id}`); } catch (err) { return toast(`Could not open the deliverable: ${err.message}`, 'erro'); }
   const a = agent(t.agentId), d = dept(a?.departmentId);
@@ -74,9 +78,9 @@ export async function reviewModal(id: string) {
   if (t.workspaces) { try { branches = await api(`/tasks/${id}/diff`); } catch { /* the review still opens without the diff */ } }
   const hasCode = !!t.workspaces && !approved;
   const notes: Note[] = [];
-  modal({
+  const failedCheck = qa.find((q) => /fail|falh|error|erro/i.test(q));
+  pageForm({
     title: escape(t.title),
-    wide: true,
     body: `
       <div class="review-meta">
         <span class="state-pill ${approved ? 'st-concluida' : 'st-pronto'}">${approved ? 'Approved' : 'Ready for review'}</span>
@@ -103,7 +107,8 @@ export async function reviewModal(id: string) {
       ${diffSection(branches, hasCode)}`,
     foot: `${mainFile ? `<button type="button" data-open="${escape(mainFile)}" style="margin-right:auto">Open in Explorer</button>` : '<span style="margin-right:auto"></span>'}
       ${hasCode ? '<button type="submit" value="discard" class="danger" formnovalidate>Discard code</button>' : ''}
-      ${approved ? '<button type="submit" value="close" class="primary">Close</button>' : `<button type="submit" value="adjust">Ask for a change</button><button type="submit" value="approve" class="primary">${hasCode ? 'Approve and merge' : 'Approve'}</button>`}`,
+      ${failedCheck && hasCode ? `<span class="sub text-error">A check failed: ${escape(failedCheck.slice(0, 80))}</span>` : approved ? '' : '<span class="sub">Approving saves to your deliverables folder.</span>'}
+      ${approved ? '' : `<button type="submit" value="adjust">Ask for a change</button><button type="submit" value="approve" class="primary" ${failedCheck && hasCode ? 'disabled data-off' : ''}>${hasCode ? 'Approve and merge' : 'Approve'}</button>`}`,
     onOpen: (form) => form.addEventListener('click', async (e) => {
       const row = (e.target as HTMLElement).closest<HTMLElement>('tr[data-line]');
       if (row && !(e.target as HTMLElement).closest('.diff-note')) {
@@ -126,6 +131,13 @@ export async function reviewModal(id: string) {
       e.preventDefault();
       try { await api('/entregas/abrir', { method: 'POST', body: { path: file } }); } catch (err) { toast(err.message, 'erro'); }
     }),
+    onDone: async (action) => {
+      const { go } = await import('../app/router.ts');
+      if (action === 'adjust') return go(`/tasks/${encodeURIComponent(id)}`);
+      // coming from Decisions, the next one opens; otherwise back to Deliverables
+      const next = ctx.state.tasks.find((x) => x.status === 'precisa_dono' && x.decisao);
+      go(action === 'approve' && fromDecisions && next ? `/decisions/${encodeURIComponent(next.id)}` : '/deliverables');
+    },
     onSubmit: async (f, action) => {
       if (action === 'approve') { await api(`/tasks/${id}/aprovar`, { method: 'POST' }); toast(hasCode ? 'Approved and merged into the project' : 'Deliverable approved', 'ok'); }
       if (action === 'discard') {
@@ -142,3 +154,6 @@ export async function reviewModal(id: string) {
     },
   });
 }
+
+// the review is a page (W06/W29)
+registerPage('deliverable', { render: (_el, params) => reviewModal(params.id), refresh() { /* a review is not redrawn under the person reading it */ } });
