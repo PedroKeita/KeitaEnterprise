@@ -9,3 +9,6 @@ release/
 
 # Python cache
 __pycache__/
+
+# regression test output (.claude/skills/keita-regression)
+regression-report/

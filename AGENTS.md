@@ -14,6 +14,7 @@ Read this before changing code here. It applies to Claude Code, Copilot and the 
 - Tests live in `tests/`, mirroring the code: the test of `server/core/mcp.ts` is `tests/server/core/mcp.test.ts`.
 - `npm run build`: builds the interface into `dist/`.
 - `python scripts/restart.py --no-build`: restarts the local server. Changes in `server/` only take effect after a restart.
+- `python .claude/skills/keita-regression/scripts/run_all.py`: the full regression suite (types, tests, builds, business rules, interface). The rules it protects are in `.claude/skills/keita-regression/references/business-rules.md`.
 - Single test file: `node --test tests/server/core/mcp.test.ts`.
 
 ## Naming
