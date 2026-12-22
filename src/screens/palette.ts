@@ -30,6 +30,7 @@ export function paletteModal() {
   let active = 0;
   const all = () => entriesFrom(ctx.state, deliverables);
   modal({
+    keepsDraft: true, // a search is not work to lose: Esc just closes it
     title: 'Search or run',
     body: `<label class="sr-only" for="palette-q">Search employees, tasks, deliverables or actions</label>
       <input id="palette-q" name="q" autocomplete="off" placeholder="Type a name, a task, a file or an action (e.g. new task)" role="combobox" aria-expanded="true" aria-controls="palette-list">

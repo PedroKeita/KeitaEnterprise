@@ -1,4 +1,5 @@
 import { voiceState } from '../voice.ts';
+import { ic } from '../ui/kit.ts';
 import { confirmDialog } from '../ui/confirm.ts';
 import { $, RANKS, api, toast, md, escape } from '../ui/util.ts';
 import { ctx, dept, agent, room } from '../app/ctx.ts';
@@ -52,7 +53,7 @@ export function renderSidebar(soft = false) {
           <div class="sub cerebro" style="font-size:12px">${modelSelect(a.model ?? '', 'cerebro-agente')} <span title="AI in use now">${escape(ctx.models.brains[a.id] ?? '…')}</span></div>
         </div>
         <button class="ghost" data-act="edit" title="Edit" aria-label="Edit employee">Edit</button>
-        <button class="ghost" data-act="close" title="Close" aria-label="Close panel">✕</button>
+        <button class="ghost" data-act="close" title="Close" aria-label="Close panel">${ic('x')}</button>
       </div>
     </div>
     <div class="tabs">

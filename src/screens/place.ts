@@ -62,3 +62,27 @@ const setExpanded = (on: boolean) => { document.body.classList.toggle('expanded'
 expand.addEventListener('click', () => setExpanded(!document.body.classList.contains('expanded')));
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && document.body.classList.contains('expanded')) { setExpanded(false); e.stopPropagation(); } }, true);
 document.addEventListener('keita:floor', renderPlace);
+
+// Zoom (W41): the buttons and the mouse wheel do the same
+const level = document.querySelector<HTMLElement>('[data-zoom-level]');
+document.querySelector('.scene-zoom')?.addEventListener('click', (e) => {
+  const z = (e.target as HTMLElement).closest<HTMLElement>('[data-zoom]')?.dataset.zoom;
+  if (!z) return;
+  const now = scene.zoomBy(z === 'in' ? 1.2 : 1 / 1.2);
+  if (level) level.textContent = `${Math.round(now * 100)}%`;
+});
+
+// General meeting and Walk (W41): at the bottom left on the campus, beside the view selector with a building, a floor
+// or the board open (W42, W34, W33), and back to the bottom when a panel needs the space
+const actions = document.querySelector<HTMLElement>('.scene-actions')!;
+const tools = document.querySelector<HTMLElement>('.scene-tools')!;
+const PANELS = '#task-panel:not(.hidden), #sidebar:not(.hidden), #home:not(.hidden), #meeting:not(.hidden), #decisions:not(.hidden)';
+function placeActions() {
+  const inline = (scene.mode === 'painel' || !!scene.currentBuilding) && !document.querySelector(PANELS);
+  const home = inline ? tools : document.body;
+  if (actions.parentElement === home) return;
+  if (inline) tools.append(actions); else tools.after(actions);
+}
+for (const name of ['keita:floor', 'keita:mode']) document.addEventListener(name, placeActions);
+const watch = new MutationObserver(placeActions);
+for (const id of ['task-panel', 'sidebar', 'home', 'meeting', 'decisions']) watch.observe($(`#${id}`), { attributes: true, attributeFilter: ['class'] });

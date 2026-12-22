@@ -1,4 +1,5 @@
 import { emptyState } from '../ui/empty.ts';
+import { ic } from '../ui/kit.ts';
 import { confirmDialog, confirmOrStop } from '../ui/confirm.ts';
 import { $, STATUS, api, ago, toast, md, escape } from '../ui/util.ts';
 import { modal } from '../ui/modal.ts';
@@ -47,7 +48,7 @@ export function renderBoard() {
       <h2>Task board</h2>
       <button data-act="new-task" class="primary">＋ New task</button>
       <button data-act="clear-done">Clear finished</button>
-      <button class="ghost" data-act="close">✕</button>
+      <button class="ghost" data-act="close">${ic('x')}</button>
     </div></div>
     <div class="columns">${cols.map(([name, sts]) => {
       const ts = sorted.filter((t) => sts.includes(t.status));
@@ -114,9 +115,9 @@ export function newTaskModal() {
       <div class="nt-box">
         <textarea id="nt-text" name="description" required placeholder="E.g.: Document the payments module for newcomers to the project, with usage examples.">${escape(draft.description ?? '')}</textarea>
         <div class="nt-tools">
-          <label class="link nt-attach"><input type="file" multiple hidden data-attach>📎 Attach file</label>
+          <label class="link nt-attach"><input type="file" multiple hidden data-attach>${ic('clip')}Attach file</label>
           <span class="nt-files"></span>
-          <button type="button" class="link" data-dictate aria-pressed="false">🎙 Dictate by voice</button>
+          <button type="button" class="link" data-dictate aria-pressed="false">${ic('mic')}Dictate by voice</button>
         </div>
       </div>
       <div class="text-label sub">Assignee</div>
@@ -142,8 +143,8 @@ export function newTaskModal() {
         <label class="f">Which AI does it</label>${modelSelect(draft.model ?? '', 'model', 'Automatic (by urgency and role)')}
       </details>
       <div class="nt-estimate"><div class="text-label sub">Estimate before starting</div><div class="nt-estimate-body"></div>
-        <p class="nt-safe">🛡 Paid or sensitive actions need your approval.</p></div>`,
-    foot: '<button type="button" data-cancel style="margin-left:auto">Cancelar</button><button class="primary">Atribuir</button>',
+        <p class="nt-safe">${ic('shield')}Paid or sensitive actions need your approval.</p></div>`,
+    foot: '<button type="button" data-cancel style="margin-left:auto">Cancel</button><button class="primary">Assign</button>',
     onOpen: (form, close) => {
       const who = () => { const v = (form.querySelector('[name=who]:checked') as HTMLInputElement)?.value; return v === 'pick' ? (form.querySelector('[name=agentId]') as HTMLSelectElement).value : v; };
       const urgency = () => (form.querySelector('[name=urgencia]:checked') as HTMLInputElement)?.value ?? 'hoje';
@@ -187,7 +188,7 @@ export function newTaskModal() {
       // voice dictation: records until a pause and writes the text into the request
       const dictate = $('[data-dictate]', form);
       dictate.addEventListener('click', async () => {
-        if (rec) { dictate.textContent = 'Transcrevendo…'; const audio = await rec.stop(); rec = null; return transcribeInto(audio); }
+        if (rec) { dictate.textContent = 'Transcribing…'; const audio = await rec.stop(); rec = null; return transcribeInto(audio); }
         rec = new Recorder();
         try { await rec.start({ onSilence: () => dictate.click() }); } catch (err) { rec = null; return toast(`Could not use the microphone: ${err.message}`, 'erro'); }
         dictate.textContent = '■ Stop dictating';
@@ -203,7 +204,7 @@ export function newTaskModal() {
           area.value = `${area.value.trim()}${area.value.trim() ? ' ' : ''}${(j.texto || '').trim()}`;
           save();
         } catch (err) { toast(err.message, 'erro'); }
-        dictate.textContent = '🎙 Dictate by voice';
+        dictate.innerHTML = `${ic('mic')}Dictate by voice`;
       }
     },
     onSubmit: async (f) => {

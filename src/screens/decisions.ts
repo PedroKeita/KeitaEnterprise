@@ -25,14 +25,14 @@ function listItem(t, selected: boolean) {
   const icon = review ? 'eye' : t.decisao?.mcp ? 'shield' : 'file';
   return `<button type="button" class="decision-item${selected ? ' on' : ''}" data-${review ? 'review' : 'decision'}="${escape(t.id)}" aria-pressed="${selected}">
     <span class="decision-ic">${ic(icon)}</span>
-    <span class="cell-main"><b>${escape(review ? 'Deliverable ready for review' : t.decisao.pergunta)}</b><span class="sub">${escape(w.name)} · ${escape(ago(review ? t.updatedAt : t.decisao.pedidaEm))} ago</span></span>
+    <span class="cell-main"><b>${escape(review ? 'Deliverable ready for review' : t.decisao.pergunta)}</b><span class="sub">${escape(w.name)} · ${escape(ago(review ? t.updatedAt : t.decisao.pedidaEm).replace(/( min| h)$/, '$1 ago'))}</span></span>
   </button>`;
 }
 
 function detail(t) {
   const d = t.decisao, w = who(t);
   const head = `<div class="decision-head">${avatar(w.name, 'lg')}<div><div class="text-body-strong">${escape(w.name)}${w.dept ? ` · ${escape(w.dept)}` : ''}</div><div class="text-mono sub">${escape(t.title)}</div></div>
-      <button type="button" class="ghost" data-close aria-label="Close">✕</button></div>`;
+      <button type="button" class="ghost" data-close aria-label="Close">${ic('x')}</button></div>`;
   if (d.mcp) {
     return `${head}<div class="decision-body"><h3 class="decision-title">${escape(d.pergunta)}</h3>${d.contexto ? `<p class="decision-context">${escape(d.contexto)}</p>` : ''}
       <p class="sub">Always allow also changes this tool's permission in Connectors.</p></div>
@@ -71,7 +71,7 @@ export function drawDecisions() {
   const t = pendingDecisions().find((x) => x.id === current) ?? null;
   const typed = (panel().querySelector('#decision-text') as HTMLTextAreaElement | null)?.value ?? '';
   const choice = (panel().querySelector('[name=opcao]:checked') as HTMLInputElement | null)?.value;
-  panel().innerHTML = `<section class="dec-list" aria-label="Decisions"><div class="dec-list-head"><h2 tabindex="-1">Decisions</h2><button type="button" class="ghost" data-close aria-label="Close">✕</button></div>
+  panel().innerHTML = `<section class="dec-list" aria-label="Decisions"><div class="dec-list-head"><h2 tabindex="-1">Decisions</h2><button type="button" class="ghost" data-close aria-label="Close">${ic('x')}</button></div>
       ${all.length ? `<p class="sub">${all.length} waiting, oldest first.</p><div class="decision-list">${all.map((x) => listItem(x, x.id === current)).join('')}</div>`
         : `<div class="decision-empty"><span class="decision-empty-icon" aria-hidden="true">✓</span><h3>Nothing is waiting for you.</h3>
           <p class="sub">When an agent needs a choice from you, it shows up here and as a Windows notification.</p><button type="button" class="btn primary" data-back-office>Back to the office</button></div>`}

@@ -1,4 +1,5 @@
 import { treeUsage, usageText } from '../app/usage.ts';
+import { ic } from '../ui/kit.ts';
 // Task in progress (Figma W05): panel on the right, with the office beside it showing the agent.
 // Shows the stage (instead of a percentage), the key moments, the delegated parts and a preview of the result.
 import { boardEmbed } from './board.ts';
@@ -124,7 +125,7 @@ function html(t) {
   return `
     <div class="task-panel-head">
       ${statePill(t)}${stopped}
-      <button type="button" class="ghost" data-act="close" aria-label="Close">✕</button>
+      <button type="button" class="ghost" data-act="close" aria-label="Close">${ic('x')}</button>
     </div>
     <div class="task-panel-body">
       <h2 tabindex="-1">${escape(t.title)}</h2>
@@ -133,7 +134,7 @@ function html(t) {
         <span class="text-body-strong">${escape(a?.name ?? '—')}${d ? ` · ${escape(d.name)}` : ''}</span>
         <span class="task-panel-meta">${aiChip(brain)}<span class="text-mono sub">${usage ? `${escape(usage)} · ` : ''}${minutes((running ? Date.now() : t.updatedAt) - started)}</span></span>
       </div>
-      <ol class="stepper" aria-label="Stages">${stages(t).map((st) => `<li class="${st.state}" ${st.state === 'now' ? 'aria-current="step"' : ''}>${escape(st.label)}</li>`).join('')}</ol>
+      <ol class="stepper" aria-label="Stages">${stages(t).map((st) => `<li class="${st.state}" ${st.state === 'now' ? 'aria-current="step"' : ''}>${ic(st.state === 'done' ? 'circleCheck' : st.state === 'now' ? 'circleDot' : 'circleDashed')}${escape(st.label)}</li>`).join('')}</ol>
       ${notice(t, a, running)}
       ${parts.length ? `<div class="text-label sub">Who does what</div><ul class="parts">${parts.map((p) => `<li><button type="button" class="link-btn" data-part="${escape(p.id)}">${avatar(agent(p.agentId)?.name)}<span>${escape(p.title)}</span></button><span class="sub st-text-${p.status}">${escape(p.status === 'aguardando' ? `Waiting for ${agent(t.agentId)?.name ?? 'a colleague'}` : stateOf(p).label)}</span>${aiChip(p.model || ctx.models.brains?.[p.agentId] || '')}</li>`).join('')}</ul>` : ''}
       <div class="text-label sub">Timeline</div>

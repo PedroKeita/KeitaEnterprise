@@ -1,4 +1,5 @@
 import { voiceState } from '../voice.ts';
+import { ic } from '../ui/kit.ts';
 import { confirmDialog } from '../ui/confirm.ts';
 import { $, api, toast, escape } from '../ui/util.ts';
 import { ctx, dept, agent } from '../app/ctx.ts';
@@ -98,7 +99,7 @@ export function renderMeeting(soft = false) {
   const taskMode = meetingMode();
   el.innerHTML = `
     <div class="panel-head">
-      <div class="row"><h2>General meeting</h2><button class="ghost" data-mt="fechar" title="Hide the panel (the meeting goes on)">✕</button></div>
+      <div class="row"><h2>General meeting</h2><button class="ghost" data-mt="fechar" title="Hide the panel (the meeting goes on)">${ic('x')}</button></div>
       <div class="sub"><span class="presentes">${ctx.state.agents.length} present</span> · you speak as CEO</div>
       <div class="row" style="margin-top:8px;gap:6px">
         <button data-mt="ver">See the room</button>

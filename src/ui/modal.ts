@@ -1,5 +1,6 @@
 // Generic modal window (form with trapped focus, Esc closes).
 import { $, toast } from './util.ts';
+import { ic } from './kit.ts';
 import { confirmDialog, isConfirmOpen, cancelConfirm } from './confirm.ts';
 
 export interface ModalOptions {
@@ -20,7 +21,7 @@ export function modal({ title, body, foot = '', wide = false, onSubmit, onOpen, 
   const root = $('#modal-root');
   const before = document.activeElement;
   root.innerHTML = `<div class="modal-back"><form class="modal ${wide ? 'wide' : ''}" role="dialog" aria-modal="true" aria-labelledby="modal-titulo">
-    <div class="modal-head"><h2 id="modal-titulo">${title}</h2><button type="button" class="ghost" data-close aria-label="Close">✕</button></div>
+    <div class="modal-head"><h2 id="modal-titulo">${title}</h2><button type="button" class="ghost" data-close aria-label="Close">${ic('x')}</button></div>
     <div class="modal-body">${body}</div>
     ${foot ? `<div class="modal-foot">${foot}</div>` : ''}
   </form></div>`;

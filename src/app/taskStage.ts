@@ -6,11 +6,10 @@ export type StageKey = 'fila' | 'executando' | 'revisando' | 'verificando' | 'pr
 export interface Stage { key: StageKey; label: string; state: 'done' | 'now' | 'todo' }
 
 const ORDER: [StageKey, string][] = [
-  ['fila', 'Queued'],
-  ['executando', 'Doing'],
+  ['fila', 'Planning'],
+  ['executando', 'Running'],
   ['revisando', 'Reviewing'],
-  ['verificando', 'Checking'],
-  ['pronta', 'Ready'],
+  ['verificando', 'Checks'],
 ];
 
 /** Current stage from the timeline and the status. */
@@ -25,7 +24,7 @@ export function currentStage(task: { status: string; log?: { text: string }[] })
   return 'executando';
 }
 
-/** The five stages with each one's state (done, now, to do). */
+/** The four stages (W05) with each one's state (done, now, to do); a finished task has them all done. */
 export function stages(task: { status: string; log?: { text: string }[] }): Stage[] {
   const now = currentStage(task);
   const at = ORDER.findIndex(([k]) => k === now);

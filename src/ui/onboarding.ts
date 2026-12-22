@@ -1,6 +1,7 @@
 // First-run wizard: name → connect an AI → team template → suggested first task.
 import { $, api, toast } from './util.ts';
 import { confirmDialog } from './confirm.ts';
+import { brandSvg } from './brands.ts';
 import { escape } from '../scene/office.ts';
 
 const TEMPLATES = [
@@ -45,10 +46,10 @@ export function onboardingModal(settings, connectAi: (id: string) => void, onDon
     const card = (id, icon, name, text, on, rec = false) => `<div class="setup-ai${rec ? ' rec' : ''}"><span class="setup-ai-ic">${icon}</span><span class="cell-main"><b>${name}${rec ? ' <span class="tag-recommended">Recommended</span>' : ''}</b><span class="sub">${text}</span></span>
       <button type="button" class="btn${rec && !on ? ' primary' : ''}" data-ai="${id}" ${on ? 'disabled' : ''}>${on ? 'Connected' : 'Connect'}</button></div>`;
     return `<h1 tabindex="-1">Give your agents an AI</h1><p class="sub">Without an AI, the team only simulates work. You can switch providers later in AIs.</p>
-      ${oll ? card('ollama', '▭', 'Local AI with Ollama', 'Found on this computer: offline and at no cost.', true) : ''}
-      ${card('gemini', '✱', 'Gemini', 'Free with your Google account. A good place to start.', gem, true)}
-      ${oll ? '' : card('ollama', '▭', 'Local AI with Ollama', 'Runs on this computer, offline and at no cost. It can be slower.', false)}
-      ${card('openai', '&lt;/&gt;', 'Claude or ChatGPT', 'Use an API key or your subscription. Subscription sign-in opens a terminal here in the app.', subOk)}
+      ${oll ? card('ollama', brandSvg('ollama', 26) ?? '▭', 'Local AI with Ollama', 'Found on this computer: offline and at no cost.', true) : ''}
+      ${card('gemini', brandSvg('gemini', 26) ?? '✱', 'Gemini', 'Free with your Google account. A good place to start.', gem, true)}
+      ${oll ? '' : card('ollama', brandSvg('ollama', 26) ?? '▭', 'Local AI with Ollama', 'Runs on this computer, offline and at no cost. It can be slower.', false)}
+      ${card('openai', brandSvg('claude', 26) ?? '&lt;/&gt;', 'Claude or ChatGPT', 'Use an API key or your subscription. Subscription sign-in opens a terminal here in the app.', subOk)}
       <details class="setup-more"><summary>More options <span class="sub">LM Studio, Copilot, OpenAI, OpenRouter, Groq and more APIs</span></summary><button type="button" class="btn" data-ai="openrouter">Choose another AI</button></details>
       ${gem || oll || subOk ? '' : '<p class="setup-note">If you skip this step, the office opens in simulation. No task will actually run.</p>'}`;
   };

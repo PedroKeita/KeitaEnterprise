@@ -59,7 +59,7 @@ export function planVisit(layout: Layout, from: Point, targetHome: Point, text: 
     { face: targetHome },
     { say: text, secs: 4, who: 'self' },
     { wait: 2.5 },
-    { say: 'Pode deixar! 👍', secs: 3, who: 'target' },
+    { say: 'On it!', secs: 3, who: 'target' },
     { wait: 1.5 },
     { walkHome: true },
   ];

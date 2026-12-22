@@ -108,7 +108,7 @@ export function routineModal(r?: any, onDone?: () => void) {
 let wired: HTMLElement | null = null;
 registerPage('routines', {
   async render(el) {
-    if (list.length) draw(el);
+    draw(el);
     await load(el);
     if (wired === el) return;
     wired = el;

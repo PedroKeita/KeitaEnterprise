@@ -3,14 +3,16 @@ import { visibleState, type Visible } from '../app/director.ts';
 import type { Layout } from '../app/layout.ts';
 import type { AgentPlan, SceneView } from '../app/views.ts';
 import { escape } from '../scene/office.ts';
+import { deskState, DESK_STATE_TEXT } from '../app/deskState.ts';
+import { avatar, ic } from '../ui/kit.ts';
 
-const STATE_LABEL: Record<Visible, [string, string]> = {
-  livre: ['○', 'Free'],
-  trabalhando: ['⚙', 'Working'],
-  pensando: ['💭', 'Thinking'],
-  falando: ['💬', 'Talking'],
-  aguardando: ['⏳', 'Waiting for colleague'],
-  reuniao: ['👥', 'In a meeting'],
+const STATE_LABEL: Record<Visible, string> = {
+  livre: 'Free',
+  trabalhando: 'Working',
+  pensando: 'Thinking',
+  falando: 'Talking',
+  aguardando: 'Waiting for colleague',
+  reuniao: 'In a meeting',
 };
 const OPEN_TASK = new Set(['em_andamento', 'aguardando', 'pendente']);
 const TASK_ORDER = { em_andamento: 0, aguardando: 1, pendente: 2 };
@@ -74,10 +76,10 @@ export class PanelScene implements SceneView {
       byDept.set(d, [...(byDept.get(d) ?? []), p]);
     }
     this.root.innerHTML = this.state.departments.filter((d) => byDept.has(d.id)).map((d) => `
-      <article class="painel-dep" style="--dep:${escape(d.color)}">
-        <h2><button type="button" data-dept="${escape(d.id)}">${escape(d.name)}</button></h2>
+      <article class="painel-dep">
+        <h2><button type="button" data-dept="${escape(d.id)}">${escape(d.name)}</button><span class="sub">${byDept.get(d.id).length} agent${byDept.get(d.id).length === 1 ? '' : 's'}</span></h2>
         <ul>${byDept.get(d.id).map((p) => `<li><button type="button" class="painel-ag" data-agent="${escape(p.agent.id)}" aria-describedby="pa-${escape(p.agent.id)}"></button></li>`).join('')}</ul>
-      </article>`).join('') || '<p class="sub">No employees yet.</p>';
+      </article>`).join('') + `<button type="button" class="painel-new" data-empty-act="new-dept">${ic('plus')}New department</button>`;
     for (const p of this.plans) this.refreshAgent(p.agent.id, true);
   }
 
@@ -88,19 +90,18 @@ export class PanelScene implements SceneView {
     if (!btn || !agent) return;
     const f = this.flags.get(id) ?? {};
     const vis = visibleState({ status: agent.status, meeting: f.meeting, thinking: f.thinking, speaking: f.speaking });
-    const [icon, label] = STATE_LABEL[vis];
-    const plan = this.plans.find((p) => p.agent.id === id);
-    const room = plan && this.layout?.cells.get(plan.seat.cellKey)?.name;
-    const task = (this.state.tasks ?? []).filter((t) => t.agentId === id && OPEN_TASK.has(t.status))
-      .sort((a, b) => TASK_ORDER[a.status] - TASK_ORDER[b.status])[0];
-    const now = f.said ? `“${f.said}”` : task ? (task.status === 'em_andamento' ? 'Working on the task' : task.status === 'aguardando' ? 'Waiting for a colleague' : 'Task queued') : 'No task right now';
+    const label = STATE_LABEL[vis];
+    const desk = deskState(agent, this.state.tasks ?? [], Date.now());
+    const needs = desk === 'needs-decision', review = desk === 'ready-for-review';
+    const wanted = needs ? 'precisa_dono' : review ? 'concluida' : desk === 'error' ? 'erro' : null;
+    const task = (this.state.tasks ?? []).filter((t) => t.agentId === id && (wanted ? t.status === wanted : OPEN_TASK.has(t.status)))
+      .sort((a, b) => (TASK_ORDER[a.status] ?? 0) - (TASK_ORDER[b.status] ?? 0) || (b.updatedAt ?? 0) - (a.updatedAt ?? 0))[0];
+    const now = f.said ? `“${f.said}”` : needs ? (task?.decisao?.pergunta ?? 'Waiting for your answer') : review ? 'Finished, needs your review' : desk === 'error' ? 'Stopped: open to see why' : task ? (task.status === 'em_andamento' ? 'Working on the task' : task.status === 'aguardando' ? 'Waiting for a colleague' : 'Task queued') : 'Ready for work';
     btn.classList.toggle('on', this.selected === id);
     btn.dataset.estado = vis;
-    btn.innerHTML = `
-      <span class="pa-head"><b>${escape(agent.name)}</b><span class="pa-estado"><span aria-hidden="true">${icon}</span> ${label}</span></span>
-      <span class="pa-sub">${escape(agent.role ?? '')}${room ? ` · ${escape(room)}` : ''} · AI: ${escape(agent.model || 'Automatic')}</span>
-      <span class="pa-linha"><span class="pa-rot">Tarefa</span> ${task ? escape(task.title) : '—'}</span>
-      <span class="pa-linha" id="pa-${escape(id)}"><span class="pa-rot">Agora</span> ${escape(now)}</span>`;
+    btn.dataset.state = desk ?? 'free';
+    btn.innerHTML = `${avatar(agent.name)}<span class="pa-text"><b>${escape(agent.name)} · ${task ? escape(task.title) : 'No task'}</b>
+      <span class="pa-now" id="pa-${escape(id)}">${escape(now)}</span><span class="pa-state">${vis !== 'livre' || !desk ? label : DESK_STATE_TEXT[desk]}</span></span>`;
     if (!quiet && f.visible && f.visible !== vis) this.live.textContent = `${agent.name}: ${label}`;
     this.flags.set(id, { ...f, visible: vis });
   }
@@ -130,7 +131,7 @@ export class PanelScene implements SceneView {
   }
   visit(fromId: string, toId: string, text: string) {
     this.speech(fromId, text, 4);
-    setTimeout(() => this.speech(toId, 'Pode deixar! 👍', 3), 2500);
+    setTimeout(() => this.speech(toId, 'On it!', 3), 2500);
   }
   startMeeting(ids: string[]) { for (const id of ids) this.flag(id, { meeting: true }); }
   endMeeting() { for (const [id, f] of this.flags) if (f.meeting) this.flag(id, { meeting: false, thinking: false }); }

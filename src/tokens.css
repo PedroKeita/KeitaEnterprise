@@ -26,7 +26,7 @@
   --brick-500: #b83228; --brick-600: #95261e; --brick-700: #721c16; --brick-800: #50140f; --brick-900: #330c09;
 
   /* ---- roles ---- */
-  --color-bg-canvas: var(--neutral-100);
+  --color-bg-canvas: #f4f1ea;
   --color-bg-surface: var(--neutral-0);
   --color-bg-raised: var(--neutral-50);
   --color-bg-sunken: var(--neutral-200);
@@ -68,7 +68,7 @@
   --color-state-in-progress-rug: var(--blue-200); --color-state-needs-decision-rug: var(--amber-200);
   --color-state-ready-for-review-rug: var(--teal-200); --color-state-done-rug: var(--moss-200);
   --color-state-error-rug: var(--brick-200); --color-state-interrupted-rug: var(--neutral-300);
-  --scene-bg: #f3f0e9; --scene-floor: #ece6da; --scene-wood: #e2a564; --scene-wood-dark: #b8763e;
+  --scene-bg: var(--color-bg-canvas); --scene-floor: #ece6da; --scene-wood: #e2a564; --scene-wood-dark: #b8763e;
   --scene-frame: #3f4f5c; --scene-glass: #bfd6d8; --scene-sofa: #6d6fc4; --scene-chair: #2f3b46;
 
   /* ---- typography ---- */
@@ -89,7 +89,7 @@
 
   /* ---- spacing, radius, controls ---- */
   --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px; --space-5: 20px; --space-6: 24px; --space-8: 32px;
-  --radius-sm: 4px; --radius-md: 8px; --radius-lg: 12px; --radius-full: 999px;
+  --radius-sm: 4px; --radius-box: 6px; --radius-md: 8px; --radius-lg: 12px; --radius-full: 999px;
   --control-sm: 24px; --control-md: 32px; --control-lg: 40px;
 
   /* ---- elevation ---- */

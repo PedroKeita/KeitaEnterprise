@@ -11,7 +11,6 @@ import { deskState, deskStateColors, DESK_STATE_TEXT } from '../app/deskState.ts
 import * as pieces from './pieces.ts';
 
 const MARGIN = 1; // thickness of the facade around the rooms
-const RANK_ICON = { diretora: '👑', chefe: '⭐', braco: '🤝', agente: '' };
 const SPEED = 2.6;
 // Performance: with nobody moving the camera, the scene runs at 20 frames/s (the characters only type and breathe).
 const IDLE_MS = 1500;
@@ -252,9 +251,9 @@ export class Office implements SceneView {
     this.sun.shadow.bias = -0.0005;
     this.scene.add(this.sun, this.sun.target);
 
-    const ground = new THREE.Mesh(new THREE.CircleGeometry(140, 48), mat('#b5cc95'));
+    const ground = new THREE.Mesh(new THREE.CircleGeometry(140, 48), mat('#9cc27c'));
     ground.rotation.x = -Math.PI / 2;
-    ground.position.y = -0.21;
+    ground.position.y = -0.46;
     ground.receiveShadow = true;
     this.scene.add(ground);
     this.ground = ground;
@@ -285,6 +284,7 @@ export class Office implements SceneView {
     });
 
     this.onResize = () => this.resize();
+    new ResizeObserver(this.onResize).observe(container); // panels beside the office change its width
     addEventListener('resize', this.onResize);
     this.resize();
     this.timer = new THREE.Timer();
@@ -443,7 +443,7 @@ export class Office implements SceneView {
     else this.setCut(this.currentFloor, this.currentBuilding);
 
     // camera and shadows over the whole campus
-    const bbox = campus.bbox;
+    const bbox = this.land;
     const W = bbox.x1 - bbox.x0, Dz = bbox.z1 - bbox.z0;
     const center = V((bbox.x0 + bbox.x1) / 2, (this.grid.floors * FH) / 2 + 2, (bbox.z0 + bbox.z1) / 2);
     const { x: sx } = this.size;
@@ -494,7 +494,6 @@ export class Office implements SceneView {
       actor.home = home;
       actor.screen = this.screens.get(a.id);
       actor.nameEl.textContent = a.name;
-      actor.rankEl.textContent = RANK_ICON[a.rank] ?? '';
       if (!actor.meeting && !actor.queue.length && actor.group.position.distanceTo(home) > 0.05) actor.queue.push({ walk: this.route(actor.group.position, home) });
     }
     this.applyDeskStates();
@@ -651,7 +650,7 @@ export class Office implements SceneView {
     // sofa
     g.add(box(3.2, 0.5, 1, '#0ea5e9', 2.2, 0.4, C - 1.6), box(3.2, 0.8, 0.3, '#0284c7', 2.2, 0.65, C - 1));
     g.add(this.plant(0.7, C / 2), this.pendant(C / 2, C / 2, '#f59e0b'));
-    this.roomSign(g, cell, '☕ Copa', 'dept-sign copa');
+    this.roomSign(g, cell, 'Pantry', 'dept-sign copa');
     this.world.add(g);
   }
 
@@ -678,7 +677,7 @@ export class Office implements SceneView {
     for (let i = 0; i < 4; i++) g.add(box(0.5, 0.15 + i * 0.25, 0.02, ['#22c55e', '#eab308', '#ec4899', '#38bdf8'][i], C / 2 - 1.2 + i * 0.7, 1.6 + (0.15 + i * 0.25) / 2, 0.23));
     g.add(this.plant(0.7, 0.7), this.plant(C - 0.7, 0.7), this.plant(0.7, C - 0.7), this.plant(C - 0.7, C - 0.7));
     g.add(this.pendant(C / 2 - 2, C / 2 + 1, '#6366f1'), this.pendant(C / 2 + 2, C / 2 + 1, '#6366f1'));
-    this.roomSign(g, cell, '📣 All-hands Meeting', 'dept-sign sala', () => this.onSelectMeeting?.());
+    this.roomSign(g, cell, 'General meeting', 'dept-sign sala', () => this.onSelectMeeting?.());
     this.world.add(g);
     this.meetingCEO = V(cell.x + C / 2, cell.y, cell.z + 1.3);
   }
@@ -740,7 +739,7 @@ export class Office implements SceneView {
       const tv = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 1.4), new THREE.MeshStandardMaterial({ color: '#0f172a', emissive: cell.color, emissiveIntensity: 0.5 }));
       tv.position.set(tx, 1.6, 0.2);
       g.add(tv);
-      this.roomSign(g, cell, '📊 Meeting', 'dept-sign sala');
+      this.roomSign(g, cell, 'Meeting room', 'dept-sign sala');
     } else {
       // lounge: two sofas around a coffee table (Figma Research floor)
       const lounge = pieces.loungeSet();
@@ -748,7 +747,7 @@ export class Office implements SceneView {
       g.add(lounge);
       g.add(this.shelf(C - 0.35, C / 2, -Math.PI / 2, hash(cell.x + '' + cell.z + cell.y)));
       g.add(this.plant(C - 0.8, C - 0.8), this.plant(0.8, C - 0.8), this.plant(0.8, 0.8));
-      this.roomSign(g, cell, kind === 'recepcao' ? '🛎️ Reception' : '🛋️ Lounge', kind === 'recepcao' ? 'dept-sign' : 'dept-sign sala');
+      this.roomSign(g, cell, kind === 'recepcao' ? 'Reception' : 'Lounge', kind === 'recepcao' ? 'dept-sign' : 'dept-sign sala');
     }
     g.add(this.pendant(C / 2, C / 2, cell.color));
     this.world.add(g);
@@ -779,7 +778,7 @@ export class Office implements SceneView {
     g.add(box(0.08, 1, 3.6, '#475569', 1.95, 1.9, 2.2));
     // banheiros
     g.add(box(2.6, 2.6, 2.6, '#f1f5f9', C - 1.5, 1.3, 1.5));
-    const wc = label('🚻', 'floor-sign wc');
+    const wc = label('WC', 'floor-sign wc');
     wc.position.set(C - 1.5, 2.9, 2.9);
     wc.userData.decor = true;
     g.add(wc);
@@ -893,12 +892,12 @@ export class Office implements SceneView {
     const g = new THREE.Group();
     Object.assign(g.userData, { roof: true, floorY: top, slab: true, buildingId: b.id });
     g.position.set(b.ox, top, b.oz);
-    g.add(box(bw + 0.4, 0.5, bd + 0.4, '#94a3b8', cx, -0.2, cz));
-    g.add(box(bw - 0.4, 0.04, bd - 0.4, '#a8a29e', cx, 0.07, cz));
+    g.add(box(bw + 0.4, 0.5, bd + 0.4, '#f1ede4', cx, -0.2, cz));
+    g.add(box(bw - 0.4, 0.04, bd - 0.4, '#cfd4d8', cx, 0.07, cz));
     this.ceilingLights(g, -0.47);
     // platibanda
     for (const [w, d, x, z] of [[bw + 0.4, 0.4, cx, z0], [bw + 0.4, 0.4, cx, z1], [0.4, bd + 0.4, x0, cz], [0.4, bd + 0.4, x1, cz]]) {
-      g.add(box(w, 1, d, '#e2e8f0', x, 0.5, z), box(w + 0.1, 0.12, d + 0.1, '#475569', x, 1.05, z));
+      g.add(box(w, 1, d, '#f1ede4', x, 0.5, z), box(w + 0.1, 0.12, d + 0.1, '#f8f5ee', x, 1.05, z));
     }
     // placas solares
     for (let i = 0; i < 3; i++) for (let j = 0; j < 4; j++) {
@@ -944,7 +943,7 @@ export class Office implements SceneView {
       fan.position.set(ax, 1.18, az);
       g.add(fan);
     }
-    const roofSign = label(central ? '🏢 Keita Enterprise' : `🏢 ${escape(b.name)}`, 'floor-sign roof');
+    const roofSign = label(escape(b.name), 'floor-sign roof');
     roofSign.position.set(P + C / 2, central ? 7.6 : 4.2, P + C / 2);
     g.add(roofSign);
     this.world.add(g);
@@ -983,6 +982,11 @@ export class Office implements SceneView {
       const u = alongX ? p.x : p.z, v = alongX ? p.z : p.x;
       return u >= lo && u <= hi && Math.abs(v - c) <= w / 2;
     });
+  }
+  /** The block of land under the campus: the buildings, a margin of garden and the street on the south edge. */
+  get land() {
+    const bb = this.campus.bbox, pa = this.campus.patio;
+    return { x0: bb.x0 - 10, x1: bb.x1 + 10, z0: bb.z0 - 10, z1: Math.max(bb.z1 + 4, pa.cz + pa.size / 2 + 9 + 5.5) };
   }
   buildOutdoors() {
     const g = new THREE.Group();
@@ -1035,32 +1039,35 @@ export class Office implements SceneView {
       this.colliders.push({ y: 0, x0: d0.x + dx - 0.2, x1: d0.x + dx + 0.2, z0: d0.z + 3.1, z1: d0.z + 3.5 });
     }
     // street south of the courtyard
-    const ry = pa.cz + half + 9, rx = (bb.x0 + bb.x1) / 2, rw = bb.x1 - bb.x0 + 120;
+    const ry = pa.cz + half + 9;
+    const land = this.land, rx = (land.x0 + land.x1) / 2, rw = land.x1 - land.x0;
+    g.add(box(rw, 1.6, land.z1 - land.z0, '#a8744a', rx, -1.24, (land.z0 + land.z1) / 2), box(rw, 0.24, land.z1 - land.z0, '#9cc27c', rx, -0.33, (land.z0 + land.z1) / 2));
     sidewalk({ x: pa.cx, z: pa.cz + half }, { x: pa.cx, z: ry - 4.6 });
-    g.add(box(rw, 0.1, 9, '#374151', rx, -0.12, ry));
+    g.add(box(rw, 0.1, 9, '#5d6875', rx, -0.12, ry));
     g.add(box(rw, 0.25, 0.4, '#9ca3af', rx, -0.08, ry - 4.6), box(rw, 0.25, 0.4, '#9ca3af', rx, -0.08, ry + 4.6));
-    for (let x = -rw / 2; x < rw / 2; x += 5) { const d = box(2.4, 0.02, 0.25, '#f8fafc', rx + x, -0.06, ry); d.castShadow = false; g.add(d); }
+    for (let x = -rw / 2 + 2; x < rw / 2 - 1; x += 5) { const d = box(2.4, 0.02, 0.25, '#f8fafc', rx + x, -0.06, ry); d.castShadow = false; g.add(d); }
     for (let i = 0; i < 6; i++) { const f = box(0.6, 0.02, 8, '#f8fafc', pa.cx - 3 + i * 1.2, -0.06, ry); f.castShadow = false; g.add(f); }
     for (let x = bb.x0; x <= bb.x1; x += 12) g.add(this.lamp(x, ry - 5.3));
     const cars = ['#ef4444', '#3b82f6', '#f8fafc', '#facc15', '#10b981'];
-    [bb.x0 - 12, bb.x0 + 6, pa.cx + 14, bb.x1 - 8, bb.x1 + 14].forEach((x, i) => g.add(this.car(x, ry + (i % 2 ? 2.2 : -2.2), cars[i], i % 2 ? Math.PI : 0)));
+    [land.x0 + 4, bb.x0 + 10, pa.cx + 14, bb.x1 - 12, land.x1 - 4].forEach((x, i) => g.add(this.car(x, ry + (i % 2 ? 2.2 : -2.2), cars[i], i % 2 ? Math.PI : 0)));
     // trees away from buildings, sidewalks, the courtyard and the street
     const distSeg = (x, z, [a, b]) => {
       const dx = b.x - a.x, dz = b.z - a.z, l2 = dx * dx + dz * dz || 1;
       const t = Math.max(0, Math.min(1, ((x - a.x) * dx + (z - a.z) * dz) / l2));
       return Math.hypot(x - (a.x + t * dx), z - (a.z + t * dz));
     };
-    const vacant = (x, z) => !this.buildings.some((b) => x > b.x0 - 3 && x < b.x1 + 3 && z > b.z0 - 3 && z < b.z1 + 3)
+    const vacant = (x, z) => inside(x, z) && !this.buildings.some((b) => x > b.x0 - 3 && x < b.x1 + 3 && z > b.z0 - 3 && z < b.z1 + 3)
       && !(Math.abs(x - pa.cx) < half + 2 && Math.abs(z - pa.cz) < half + 2)
       && !(z > ry - 7.5 && z < ry + 7.5)
       && segs.every((sg) => distSeg(x, z, sg) > 3.5);
+    const inside = (x, z) => x > land.x0 + 2 && x < land.x1 - 2 && z > land.z0 + 2 && z < land.z1 - 2;
     const cx = (bb.x0 + bb.x1) / 2, cz = (bb.z0 + bb.z1) / 2, R = Math.max(bb.x1 - bb.x0, bb.z1 - bb.z0) / 2;
     for (let i = 0; i < 44; i++) {
       const ang = (i / 44) * Math.PI * 2 + 0.3, r = R + 8 + (hash('t' + i) % 14);
       const x = cx + Math.cos(ang) * r, z = cz + Math.sin(ang) * r;
       if (vacant(x, z)) g.add(this.tree(x, z, 0.8 + (hash('s' + i) % 5) / 6));
     }
-    for (let x = bb.x0; x <= bb.x1; x += 7) for (let z = bb.z0; z <= bb.z1; z += 7) {
+    for (let x = land.x0 + 4; x <= land.x1; x += 7) for (let z = land.z0 + 4; z <= land.z1; z += 7) {
       if (hash(`a${x | 0}:${z | 0}`) % 3 === 0 && vacant(x, z)) g.add(this.tree(x, z, 0.7 + (hash(`b${x | 0}`) % 4) / 6));
     }
     this.world.add(g);
@@ -1116,6 +1123,14 @@ export class Office implements SceneView {
   }
 
   /** Centers the camera on a floor (or the whole building, with null). */
+  /** Zoom buttons (W41): multiplies the camera zoom within the limits; returns the zoom (1 = 100%). */
+  zoomBy(factor: number) {
+    this.camera.zoom = Math.min(this.controls.maxZoom, Math.max(this.controls.minZoom, this.camera.zoom * factor));
+    this.camera.updateProjectionMatrix();
+    this.lastInteraction = performance.now();
+    return this.camera.zoom;
+  }
+
   focusFloor(key) {
     if (this.fp.on) return key == null ? undefined : this.enterFirstPerson(key);
     const f = key != null ? this.floors?.find((x) => x.key === key) : null;
@@ -1133,7 +1148,10 @@ export class Office implements SceneView {
     let target, zoom;
     if (!b) { target = this.home.target.clone(); zoom = 1; } else {
       target = V(b.cx, y ?? (b.floors.length * FH) / 2 + 1, b.cz);
-      zoom = (taskMode === 'andar' ? 1.35 : 0.95) * (this.span / this.towerSpan);
+      // beside a panel the area is narrow: resize() already zooms out for the campus, a floor needs less of that
+      const el = this.renderer.domElement.parentElement;
+      const narrow = Math.max(1, 1.62 / ((el?.clientWidth || innerWidth) / (el?.clientHeight || innerHeight)));
+      zoom = (taskMode === 'andar' ? 1.35 : 0.95) * (this.span / this.towerSpan) * (narrow > 1.2 ? narrow ** 0.25 : 1);
     }
     const delta = target.sub(this.controls.target);
     this.panTo = { delta, t: 0, start: this.controls.target.clone(), cam: this.camera.position.clone(), zoom: [this.camera.zoom, zoom] };
@@ -1146,8 +1164,8 @@ export class Office implements SceneView {
 
   tree(x, z, s) {
     const g = new THREE.Group();
-    g.add(box(0.4, 1.4, 0.4, '#78350f', 0, 0.7, 0));
-    const top = new THREE.Mesh(new THREE.ConeGeometry(1.4, 2.8, 6), mat('#15803d'));
+    g.add(box(0.4, 1.4, 0.4, '#8a5a34', 0, 0.7, 0));
+    const top = new THREE.Mesh(new THREE.ConeGeometry(1.4, 2.8, 6), mat('#2f7d4f'));
     top.position.y = 2.6;
     top.castShadow = true;
     g.add(top);
@@ -1188,7 +1206,7 @@ export class Office implements SceneView {
     ring.rotation.x = -Math.PI / 2;
     ring.position.y = 0.03;
     g.add(ring);
-    const lbl = label(`<span class="dot"></span><span class="rk">${RANK_ICON[a.rank] ?? ''}</span><b class="nm">${escape(a.name)}</b><span class="st"></span>`, 'agent-label');
+    const lbl = label(`<span class="dot"></span><b class="nm">${escape(a.name)}</b><span class="st"></span>`, 'agent-label');
     lbl.position.y = 2.35;
     g.add(lbl);
     const bubble = label('', 'bubble');
@@ -1202,7 +1220,7 @@ export class Office implements SceneView {
     this.scene.add(g);
     return {
       id: a.id, group: g, body, legs, arms, head, mouth, shirt, ring, speaking: false, pulse: 0, status: a.status, queue: [], walking: 0,
-      labelObj: lbl, labelEl: lbl.element, nameEl: lbl.element.querySelector('.nm'), rankEl: lbl.element.querySelector('.rk'), bubble, bubbleTimer: null,
+      labelObj: lbl, labelEl: lbl.element, nameEl: lbl.element.querySelector('.nm'), bubble, bubbleTimer: null,
       idleTimer: 8 + Math.random() * 25, phase: Math.random() * 10,
     };
   }
@@ -1241,6 +1259,8 @@ export class Office implements SceneView {
     const b = this.buildingOf(p);
     const fl = b && this.floors?.find((f) => f.b === b.id && Math.abs(f.y - p.y) < 1);
     if (fl) this.setCut(fl.key);
+    const el = this.renderer.domElement.parentElement;
+    if (fl && el && el.clientWidth < el.clientHeight * 1.3) return this.panToBuilding(b, fl.y + 1.5, 'andar'); // beside a panel: the whole floor (W05)
     const zoom = Math.max(this.camera.zoom, (1.35 * this.span) / (this.towerSpan ?? this.span));
     const delta = a.group.position.clone().sub(this.controls.target);
     this.panTo = { delta, t: 0, start: this.controls.target.clone(), cam: this.camera.position.clone(), zoom: [this.camera.zoom, zoom] };
@@ -1293,10 +1313,12 @@ export class Office implements SceneView {
   /** Whole building: everything shows. Chosen floor: only it, without the front facade (and, in first person, the slab above as ceiling). */
   applyVisibility() {
     const fy = this.floorY, bid = this.currentBuilding;
+    this.ground.visible = this.fp.on; // the horizon, only when walking
     const all = !this.fp.on && fy == null && bid == null;
     for (const child of this.world.children) {
       const u = child.userData, y = u.floorY ?? child.position.y, cb = u.buildingId ?? null;
-      if (all || u.allFloors) child.visible = true;
+      if (all) child.visible = true;
+      else if (u.allFloors) child.visible = this.fp.on; // a building or a floor shows alone (W42, W34)
       else if (this.fp.on) {
         // first person: the level you are on, in every building, plus the slab above as ceiling
         const f = fy ?? 0;
@@ -1434,8 +1456,8 @@ export class Office implements SceneView {
     // size of the scene area (in the new layout it doesn't fill the whole window)
     const area = this.renderer.domElement.parentElement;
     const w = area?.clientWidth || innerWidth, h = area?.clientHeight || innerHeight;
-    const size = (this.span ?? 40) * 0.42;
     const aspect = w / h;
+    const size = (this.span ?? 40) * 0.42 * Math.max(1, 1.62 / aspect); // a narrow area (Home open) still shows the whole campus
     Object.assign(this.camera, { left: -size * aspect, right: size * aspect, top: size, bottom: -size });
     this.camera.updateProjectionMatrix();
     this.fp.cam.aspect = aspect;

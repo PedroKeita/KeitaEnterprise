@@ -132,3 +132,17 @@ registerPage('settings', {
   // what is typed stays: the page only redraws when nothing in it has the focus
   refresh(el) { if (!el.contains(document.activeElement)) el.innerHTML = body(); },
 });
+
+// the section being read is highlighted in the side list (W27)
+function markSection() {
+  const page = document.querySelector<HTMLElement>('#page')!;
+  const links = [...page.querySelectorAll<HTMLElement>('.settings-nav [data-section]')];
+  if (!links.length) return;
+  const top = page.getBoundingClientRect().top + 80;
+  const atEnd = page.scrollTop > 0 && page.scrollTop + page.clientHeight >= page.scrollHeight - 4;
+  const passed = links.filter((a) => (page.querySelector(`#set-${a.dataset.section}`)?.getBoundingClientRect().top ?? Infinity) <= top);
+  const current = atEnd ? links.at(-1) : passed.at(-1) ?? links[0];
+  for (const a of links) if (a === current) a.setAttribute('aria-current', 'true'); else a.removeAttribute('aria-current');
+}
+document.querySelector('#page')!.addEventListener('scroll', markSection, { passive: true });
+new MutationObserver(markSection).observe(document.querySelector('#page')!, { childList: true });

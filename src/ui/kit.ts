@@ -1,8 +1,12 @@
 // Small pieces shared by the pages (V2 page 12): state pills, initials, AI chips, relative times.
 import { escape, STATUS } from './util.ts';
+import { brandSvg } from './brands.ts';
 
-export const initials = (name = '') => name.split(/\s+/).map((w) => w[0]).slice(0, 2).join('').toUpperCase() || '?';
-export const avatar = (name = '', cls = '') => `<span class="avatar ${cls}" aria-hidden="true">${escape(initials(name))}</span>`;
+/** "Ana" → AN, "Ana Lima" → AL (UI / Avatar). */
+export const initials = (name = '') => { const w = name.trim().split(/\s+/); return (w.length > 1 ? w[0][0] + w[1][0] : w[0].slice(0, 2)).toUpperCase() || '?'; };
+/** Each person keeps one of the avatar colors of the design system. */
+const tone = (name: string) => [...name].reduce((n, c) => (n * 31 + c.charCodeAt(0)) >>> 0, 0) % 4;
+export const avatar = (name = '', cls = '') => `<span class="avatar tone-${tone(name)} ${cls}" aria-hidden="true">${escape(initials(name))}</span>`;
 
 /** The state as the person sees it: a done task waiting for review is "Ready for review". */
 export function stateOf(t: any): { key: string; label: string } {
@@ -14,6 +18,17 @@ export function stateOf(t: any): { key: string; label: string } {
 }
 /** Lucide 0.468 outlines (ISC), the icon set of the design system (page 12.6). */
 const PATHS: Record<string, string> = {
+  clip: '<path d="m16 6-8.414 8.586a2 2 0 0 0 2.829 2.829l8.414-8.586a4 4 0 1 0-5.657-5.657l-8.379 8.551a6 6 0 1 0 8.485 8.485l8.379-8.551"/>',
+  mic: '<path d="M12 19v3"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><rect x="9" y="2" width="6" height="13" rx="3"/>',
+  circleDot: '<circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="1"/>',
+  circleCheck: '<circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/>',
+  circleDashed: '<circle cx="12" cy="12" r="10" stroke-dasharray="4 4"/>',
+  plus: '<path d="M5 12h14"/><path d="M12 5v14"/>',
+  play: '<path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z"/>',
+  listChecks: '<path d="M13 5h8"/><path d="M13 12h8"/><path d="M13 19h8"/><path d="m3 17 2 2 4-4"/><path d="m3 7 2 2 4-4"/>',
+  alert: '<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/>',
+  close: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
+  chevronRight: '<path d="m9 18 6-6-6-6"/>',
   check: '<path d="M20 6 9 17l-5-5"/>',
   x: '<path d="M18 6 6 18M6 6l12 12"/>',
   circle: '<circle cx="12" cy="12" r="9"/>',
@@ -55,7 +70,8 @@ export function aiChip(label = '', withModel = false) {
   const short = /local|ollama/i.test(name) ? 'Local AI' : name;
   const MARKS = { claude: 'C', gemini: 'G', copilot: 'CO', openrouter: 'OR', antigravity: 'A', openai: 'O', simulation: 'SI' };
   const mark = /local|ollama/i.test(name) ? '▭' : /^auto/i.test(name) ? '✱' : MARKS[provider.split(' ')[0].toLowerCase()] ?? short.slice(0, 1).toUpperCase();
-  return `<span class="ai-chip"><span class="ai-mark" aria-hidden="true">${escape(mark)}</span>${escape(short)}</span>`;
+  const logo = /^auto/i.test(name) ? null : brandSvg(provider);
+  return `<span class="ai-chip">${logo ? `<span class="ai-mark logo">${logo}</span>` : `<span class="ai-mark" aria-hidden="true">${escape(mark)}</span>`}${escape(short)}</span>`;
 }
 
 const DAY = 86400000;

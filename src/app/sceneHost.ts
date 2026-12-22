@@ -79,6 +79,7 @@ export class SceneHost {
   endMeeting() { this.view.endMeeting(); }
   focusFloor(key: string | null) { this.view.focusFloor(key); }
   focusBuilding(id: string) { this.view.focusBuilding(id); }
+  zoomBy(factor: number) { return this.view.zoomBy?.(factor) ?? 1; }
   setLowPower(on: boolean) { this.prefs.lowPower = on; this.view.setLowPower(on); }
   setReduceMotion(on: boolean) { this.prefs.reduceMotion = on; this.view.setReduceMotion(on); }
   get floors() { return this.view.floors ?? []; }

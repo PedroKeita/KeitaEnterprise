@@ -2,6 +2,7 @@
 // buttons name the action; the safe button ("Keep …") has the focus. Esc, the ✕ and a click outside keep things as
 // they are. It sits above any open window, so a form can ask before deleting without losing what was typed.
 import { escape } from './util.ts';
+import { ic } from './kit.ts';
 
 export interface ConfirmOptions {
   title: string;
@@ -21,7 +22,7 @@ export function confirmDialog({ title, text = '', confirm, cancel = 'Cancel' }: 
   const root = document.createElement('div');
   root.id = 'confirm-root';
   root.innerHTML = `<div class="modal-back confirm-back"><div class="modal confirm" role="alertdialog" aria-modal="true" aria-labelledby="confirm-title" aria-describedby="confirm-text">
-    <div class="modal-head"><h2 id="confirm-title">${escape(title)}</h2><button type="button" class="ghost" data-keep aria-label="Close">✕</button></div>
+    <div class="modal-head"><h2 id="confirm-title">${escape(title)}</h2><button type="button" class="ghost" data-keep aria-label="Close">${ic('x')}</button></div>
     ${text ? `<div class="modal-body"><p id="confirm-text" class="sub">${escape(text)}</p></div>` : ''}
     <div class="modal-foot"><button type="button" data-keep data-cancel>${escape(cancel)}</button><button type="button" class="primary" data-ok>${escape(confirm)}</button></div>
   </div></div>`;

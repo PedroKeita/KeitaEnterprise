@@ -37,6 +37,8 @@ export interface SceneView extends SceneEvents {
   endMeeting(): void;
   focusFloor(key: string | null): void;
   focusBuilding(id: string): void;
+  /** Zoom buttons; 1 = 100%. Views without a camera zoom leave it out. */
+  zoomBy?(factor: number): number;
   setLowPower(on: boolean): void;
   setReduceMotion(on: boolean): void;
   /** Agents seated on a floor (3D only). */

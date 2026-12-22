@@ -13,11 +13,11 @@ export async function deliverablesModal(open?) {
         <div class="md viewer"><div class="sub">Pick a document.</div></div>
       </div>
       <p class="sub">The files are in the project's <code>data/entregas</code> folder.</p>`
-      : emptyState({ icon: '📄', title: 'No deliverables yet.', text: 'When an agent saves a document, it shows up here, grouped by department.', action: 'New task', act: 'new-task' }),
+      : emptyState({ title: 'No deliverables yet.', text: 'When an agent saves a document, it shows up here, grouped by department.', action: 'New task', act: 'new-task' }),
     onOpen: (form) => {
       const show = async (p) => {
         form.querySelectorAll<HTMLElement>('[data-f]').forEach((b) => b.classList.toggle('on', b.dataset.f === p));
-        $('.viewer', form).innerHTML = '<div class="sub">Carregando…</div>';
+        $('.viewer', form).innerHTML = '<div class="sub">Loading…</div>';
         try { $('.viewer', form).innerHTML = md(await api(`/entregas/arquivo?path=${encodeURIComponent(p)}`)); } catch (err) {
           $('.viewer', form).innerHTML = `<div class="sub">Could not load (${escape(err.message)}). <button type="button" data-f="${escape(p)}">Try again</button></div>`;
         }

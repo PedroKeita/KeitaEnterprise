@@ -6,6 +6,7 @@ import { registerPage } from '../app/pages.ts';
 import { go } from '../app/router.ts';
 import { confirmDialog } from '../ui/confirm.ts';
 import { aiChip, clock, shortDate, ic } from '../ui/kit.ts';
+import { brandSvg } from '../ui/brands.ts';
 import { runTest, openTerminal } from '../ui/connections.ts';
 import { loadModels } from '../app/data.ts';
 import { updateMeters } from '../app/shell.ts';
@@ -33,7 +34,7 @@ function quotasTab() {
     const budget = c.janelas.filter((j) => j.limite).map((j) => `${j.limite} requests per ${j.nome.toLowerCase()}`).join(' · ') || 'No limit';
     return `<div class="ktable-row" style="cursor:default;min-height:72px">
       <span>${aiChip(c.nome)}</span>
-      <span class="quota-bars">${c.janelas.map((j) => `<span class="quota-bar"><span class="sub">${escape(j.nome)}</span><span class="text-mono sub">${j.pct == null ? '—' : `${j.pct}%`}</span><span class="pop-meter ${level(j.pct ?? 0)}"><span style="width:${Math.max(2, j.pct ?? 0)}%"></span></span></span>`).join('') || '<span class="sub">No quota to track</span>'}</span>
+      <span class="quota-bars">${c.janelas.map((j) => `<span class="quota-bar"><span class="sub">${escape(j.nome)}</span><span class="text-mono sub">${j.pct == null ? '—' : `${j.pct}%`}</span><span class="pop-meter ${level(j.pct ?? 0)}"><span style="width:${j.pct == null ? 0 : Math.max(2, j.pct)}%"></span></span></span>`).join('') || '<span class="sub">No quota to track</span>'}</span>
       <span class="cell-main"><b class="${tone === 'warn' ? 'text-warn' : tone === 'error' ? 'text-error' : ''}">${escape(pace)}</b>${back ? `<span class="sub">Resets ${escape(resets(back))}</span>` : ''}</span>
       <span class="cell-main"><span class="sub">Your budget</span><b>${escape(budget)}</b></span>
       <span>${c.janelas.some((j) => !String(j.fonte ?? '').startsWith('informado')) ? `<button type="button" class="link-btn" data-budget="${escape(c.id)}">Edit</button>` : ''}</span></div>`;
@@ -54,9 +55,9 @@ function connectionsTab() {
   ];
   return `<h2 class="section-label">Subscriptions and local</h2>
     <div class="ktable" style="--cols: 150px minmax(0,1fr) 200px 220px">${subRows.map((r) => `<div class="ktable-row" style="cursor:default">
-      <span>${r.chip ? aiChip(r.name) : `<b>${escape(r.name)}</b>`}</span><span class="sub">${escape(r.what)}</span><span>${r.state}</span><span class="row-actions">${r.actions}</span></div>`).join('')}</div>
+      <span>${r.chip ? aiChip(r.name) : `<b class="who">${brandSvg(r.name) ?? ''}${escape(r.name)}</b>`}</span><span class="sub">${escape(r.what)}</span><span>${r.state}</span><span class="row-actions">${r.actions}</span></div>`).join('')}</div>
     <h2 class="section-label">APIs, pay per use</h2>
-    <div class="api-grid">${paid.map((a) => `<button type="button" class="api-tile" data-key="${escape(a.id)}" aria-label="${escape(a.nome)}${a.configurada ? ', connected' : ''}"><span>${escape(a.nome.split(' (')[0])}</span>${a.configurada ? (a.online ? ic('check', 'ok') : ic('x', 'bad')) : '<span aria-hidden="true">+</span>'}</button>`).join('')}</div>`;
+    <div class="api-grid">${paid.map((a) => `<button type="button" class="api-tile" data-key="${escape(a.id)}" aria-label="${escape(a.nome)}${a.configurada ? ', connected' : ''}"><span class="who">${brandSvg(a.id) ?? ''}${escape(a.nome.split(' (')[0])}</span>${a.configurada ? (a.online ? ic('check', 'ok') : ic('x', 'bad')) : '<span aria-hidden="true">+</span>'}</button>`).join('')}</div>`;
 }
 
 /** Connect an AI (W21c): pick the AI, paste the key (and the address for Azure or a custom API), test it, connect.

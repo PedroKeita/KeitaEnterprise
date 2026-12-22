@@ -1,6 +1,7 @@
 import { $, api, toast, escape, ago } from '../ui/util.ts';
 import { modal } from '../ui/modal.ts';
 import { popover, closePopover } from '../ui/popover.ts';
+import { ic, initials as initialsOf } from '../ui/kit.ts';
 import { quotasModal } from '../ui/quotas.ts';
 import { connectionsModal } from '../ui/connections.ts';
 import { ctx, dept, agent } from './ctx.ts';
@@ -34,8 +35,8 @@ import { connectorsModal } from '../screens/connectors.ts';
 import { paletteModal } from '../screens/palette.ts';
 import { maybeStartTour } from '../screens/simulation.ts';
 
-/** "AIs" meter at the top: one short bar per AI (the first window of each: Claude 5 h, Antigravity week,
- * Copilot month). The full numbers and each brain's state are in the tooltip; clicking opens the AIs screen. */
+/** "AIs" meter at the top (W01): one short bar per AI, green with quota left, amber or red near the end,
+ * gray when it ran out. The full numbers and each brain's state are in the tooltip; clicking opens the AIs screen. */
 let lastQuotas: any[] = [];
 export async function updateMeters() {
   try {
@@ -48,7 +49,7 @@ export async function updateMeters() {
       const pct = c.estado === 'sem_cota' ? 100 : j.pct;
       const age = j.atualizado ? Math.round((Date.now() - j.atualizado) / 60000) : null;
       lines.push(`${c.nome}: ${c.janelas.map((x) => `${x.nome} ${x.pct ?? '—'}%`).join(' · ')}${age != null ? ` · updated ${age} min ago` : ''}`);
-      return `<span class="meter-bar ${level(pct ?? 0)}" aria-hidden="true"><span style="height:${Math.max(12, pct ?? 0)}%"></span></span>`;
+      return `<span class="meter-bar ${c.estado === 'sem_cota' || (pct ?? 0) >= 100 ? 'out' : level(pct ?? 0)}" aria-hidden="true"></span>`;
     });
     const el = $('#meters');
     $('.meters-bars', el).innerHTML = bars.join('');
@@ -81,9 +82,9 @@ const queuedOf = () => ctx.state.tasks.filter((t) => ['pendente', 'pausada'].inc
 const queueItem = (t) => `<button type="button" class="queue-item st-${t.status}" data-abrir-tarefa="${escape(t.id)}"><span class="bolinha" aria-hidden="true"></span>${escape(agent(t.agentId)?.name ?? '?')} · ${escape(t.title)}</button>`;
 export function renderQueue() {
   const running = runningOf().slice(0, 6), queued = queuedOf();
-  $('#queue').innerHTML = `<span class="queue-label">Running now</span>${running.length || queued.length
+  $('#queue').innerHTML = `<span class="queue-label">${ic('play')}Running now</span>${running.length || queued.length
     ? running.map(queueItem).join('') + (queued[0] ? queueItem(queued[0]) : '')
-    : '<span class="sub">no tasks running</span>'}${queued.length ? `<button type="button" class="queue-more" data-queue aria-haspopup="dialog" aria-expanded="false">${queued.length} in queue</button>` : ''}`;
+    : '<span class="sub">no tasks running</span>'}${queued.length ? `<button type="button" class="queue-more" data-queue aria-haspopup="dialog" aria-expanded="false">${queued.length} in queue${ic('listChecks')}</button>` : ''}`;
 }
 $('#queue').addEventListener('click', (e) => {
   const t = e.target as HTMLElement;
@@ -109,16 +110,17 @@ export function applyCompanyName() {
   const name = ctx.state.settings?.companyName || 'Keita Enterprise';
   if ($('#brand-name').textContent !== name) $('#brand-name').textContent = name;
   if (document.title.replace(/^\(\d+\) /, '') !== name) document.title = name; // the bell may add "(2) "
-  // company logo in place of the Keita mark (D14); without it, the K
+  // company logo, or the first letter of its name (W01)
   const logo = ctx.state.settings?.companyLogo;
   const mark = $('.brand .logo');
   if (mark && mark.dataset.logo !== String(logo ?? '')) {
     mark.dataset.logo = String(logo ?? '');
-    mark.innerHTML = logo ? `<img src="/api/logo?v=${logo}" alt="">` : 'K';
+    mark.innerHTML = logo ? `<img src="/api/logo?v=${logo}" alt="">` : '';
     mark.classList.toggle('has-logo', !!logo);
   }
+  if (mark && !logo) mark.textContent = name.trim()[0]?.toUpperCase() ?? 'K';
   const owner = String(ctx.state.settings?.ownerName || '').trim();
-  const initials = owner ? owner.split(/\s+/).map((w) => w[0]).slice(0, 2).join('').toUpperCase() : 'ME';
+  const initials = owner ? initialsOf(owner) : 'ME';
   if ($('#owner-initials').textContent !== initials) $('#owner-initials').textContent = initials;
   const color = ctx.state.settings?.companyColor;
   document.documentElement.style.setProperty('--accent', color || '');
@@ -259,6 +261,7 @@ export function menuAction(e) {
   if (a) runAction(a);
 }
 document.querySelectorAll('.topbar, .rail, .scene-tools').forEach((el) => el.addEventListener('click', menuAction));
+document.querySelector('.scene-actions').addEventListener('click', (e) => { e.stopPropagation(); menuAction(e); }); // it can sit inside the toolbar
 
 /** Asks the routine's department head to run it. */
 export function runRoutine(key: string) {

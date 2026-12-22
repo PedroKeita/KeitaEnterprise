@@ -219,7 +219,7 @@ export class Layout {
     const P = L.P;
     const byId = new Map(state.departments.map((d) => [d.id, d]));
     const roomsOf = (d) => [
-      { key: `chefia:${d.id}`, name: d.id === 'dep_diretoria' ? d.name : `${d.name} · Chefia`, deptId: d.id, roomId: null },
+      { key: `chefia:${d.id}`, name: d.id === 'dep_diretoria' ? d.name : `${d.name} · Lead office`, deptId: d.id, roomId: null },
       ...(state.rooms ?? []).filter((r) => r.departmentId === d.id).map((r) => ({ key: r.id, name: r.name, deptId: d.id, roomId: r.id })),
     ];
     const cellsOf = (b, f) => {

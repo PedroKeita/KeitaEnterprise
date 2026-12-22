@@ -15,9 +15,9 @@ test('stage comes from the timeline and the status', () => {
   assert.equal(currentStage({ status: 'pausada', log: L('Ana started the task', 'Thinking with claude', 'Paused: progress is kept') }), 'executando');
 });
 
-test('five stages with done, now and to do', () => {
+test('four stages with done, now and to do', () => {
   const s = stages({ status: 'em_andamento', log: L('Ana started the task', 'Reflection 1: reviewing') });
-  assert.deepEqual(s.map((x) => x.state), ['done', 'done', 'now', 'todo', 'todo']);
+  assert.deepEqual(s.map((x) => x.state), ['done', 'done', 'now', 'todo']);
   assert.ok(stages({ status: 'concluida' }).every((x) => x.state === 'done'));
 });
 

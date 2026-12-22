@@ -6,6 +6,7 @@ import { registerPage } from '../app/pages.ts';
 import { go } from '../app/router.ts';
 import { confirmDialog } from '../ui/confirm.ts';
 import { ic } from '../ui/kit.ts';
+import { brandSvg } from '../ui/brands.ts';
 import { editConnector, signIn } from './connectors.ts';
 
 const CARDS: [string, string][] = [['lousia', 'Boards and diagrams your agents draw'], ['obsidian', 'Notes in your vault'], ['notion', 'Pages and databases'], ['figma', 'Files, components and comments'], ['github', 'Repositories, issues and pull requests'], ['gdrive', 'Docs, sheets and files']];
@@ -26,7 +27,7 @@ function listView() {
       const c = byPreset.get(id), p = data!.presets.find((x) => x.id === id);
       const name = c?.name ?? p?.name ?? id;
       return `<section class="conn-tile" aria-label="${escape(name)}">
-        <div class="who"><span class="conn-mark" aria-hidden="true">${escape(name.slice(0, id === 'gdrive' ? 2 : 1).toUpperCase().replace('GO', 'GD'))}</span><span class="cell-main"><b>${escape(name)}</b><span class="sub">${escape(what)}</span></span></div>
+        <div class="who"><span class="conn-mark" aria-hidden="true">${brandSvg(id, 22) ?? escape(name.slice(0, id === 'gdrive' ? 2 : 1).toUpperCase().replace('GO', 'GD'))}</span><span class="cell-main"><b>${escape(name)}</b><span class="sub">${escape(what)}</span></span></div>
         <div class="conn-tile-foot">${c ? `${stateDot(c)}${escape(c.status === 'ok' ? usedText(c) : c.status === 'auth' ? 'Sign-in needed' : c.status === 'erro' ? 'Did not start' : 'Off')}</span><button type="button" class="btn" data-manage="${escape(c.id)}">Manage</button>`
           : `<span></span><button type="button" class="btn primary" data-connect="${escape(id)}">Connect</button>`}</div>
       </section>`;
@@ -44,7 +45,7 @@ function detailView(id: string) {
   const tools = (c.tools ?? []).filter((t) => !only.size || only.has(t.name));
   const users = new Set(usersOf(c).map((d) => d.id));
   return `<nav class="crumbs"><button type="button" class="link-btn" data-back>${ic('back')} Connectors</button><span class="sub">/ ${escape(c.name)}</span></nav>
-    <div class="page-head"><div class="who"><span class="conn-mark lg" aria-hidden="true">${escape(c.name.slice(0, 1))}</span><span><h1 tabindex="-1">${escape(c.name)}</h1><p class="sub">${escape(c.status === 'ok' ? `Connected · ${c.tools?.length ?? 0} tools` : c.error ?? 'Not connected')}</p></span></div>
+    <div class="page-head"><div class="who"><span class="conn-mark lg" aria-hidden="true">${brandSvg(c.preset ?? c.name, 26) ?? escape(c.name.slice(0, 1))}</span><span><h1 tabindex="-1">${escape(c.name)}</h1><p class="sub">${escape(c.status === 'ok' ? `Connected · ${c.tools?.length ?? 0} tools` : c.error ?? 'Not connected')}</p></span></div>
       <div class="page-actions">${c.auth === 'oauth' && !c.signedIn ? `<button type="button" class="primary" data-signin="${escape(c.id)}">Sign in</button>` : ''}<button type="button" data-edit="${escape(c.id)}">Settings</button><button type="button" data-disconnect="${escape(c.id)}">Disconnect</button></div></div>
     <div class="conn-detail">
       <section><h2 class="h-small">Departments that use it</h2>
@@ -63,7 +64,7 @@ async function load(el: HTMLElement) {
   draw(el);
 }
 function draw(el: HTMLElement) {
-  if (!data) { el.innerHTML = '<p class="sub">Loading…</p>'; return; }
+  if (!data) { el.innerHTML = '<div class="page-head"><div><h1 tabindex="-1">Connectors</h1><p class="sub">Loading…</p></div></div>'; return; }
   if (el.dataset.page === 'connector') el.innerHTML = detailView(el.dataset.connector!);
   else if (el.dataset.page === 'connectors') el.innerHTML = listView();
 }
