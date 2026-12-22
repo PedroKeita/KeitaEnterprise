@@ -1,7 +1,7 @@
 import { $, api, toast, escape, ago } from '../ui/util.ts';
 import { modal } from '../ui/modal.ts';
 import { popover, closePopover } from '../ui/popover.ts';
-import { ic, initials as initialsOf } from '../ui/kit.ts';
+import { ic, aiChip, initials as initialsOf } from '../ui/kit.ts';
 import { quotasModal } from '../ui/quotas.ts';
 import { connectionsModal } from '../ui/connections.ts';
 import { ctx, dept, agent } from './ctx.ts';
@@ -15,7 +15,7 @@ import '../screens/helpPage.ts';
 import { teamView } from '../screens/teamPage.ts';
 import '../screens/employeePage.ts';
 import '../screens/routinesPage.ts';
-import '../screens/aisPage.ts';
+import { paceOf } from '../screens/aisPage.ts';
 import '../screens/connectorsPage.ts';
 import '../screens/place.ts';
 import { settingsAt } from '../screens/settingsPage.ts';
@@ -67,10 +67,10 @@ $('#meters').addEventListener('click', async (e) => {
   const rows = lastQuotas.filter((c) => c.instalado).map((c) => {
     const j = c.janelas?.[0] ?? {};
     const pct = c.estado === 'sem_cota' ? 100 : j.pct;
-    const note = c.estado === 'sem_cota' ? 'Out of quota' : pct == null ? 'No reading yet' : `${j.nome} · ${pct}%`;
-    return `<div class="pop-row"><span class="grow">${escape(c.nome)}</span><span class="pop-meter ${level(pct ?? 0)}" aria-hidden="true"><span style="width:${Math.max(4, pct ?? 0)}%"></span></span><span class="sub">${escape(note)}</span></div>`;
+    return `<div class="pop-ai"><div>${aiChip(c.nome)}<span class="text-mono sub">${pct == null ? '—' : `${pct}% · ${escape(j.nome)}`}</span></div>
+      <span class="pop-meter ${level(pct ?? 0)}" aria-hidden="true"><span style="width:${pct == null ? 0 : Math.max(2, pct)}%"></span></span><span class="sub">${escape(paceOf(c)[0])}</span></div>`;
   });
-  popover($('#meters'), `<h3>AIs</h3>${rows.join('') || '<p class="sub">No AI connected yet.</p>'}<div class="pop-foot"><button type="button" data-pop="ais">Open AIs</button></div>`, {
+  popover($('#meters'), `<h3>AI quotas</h3>${rows.join('') || '<p class="sub">No AI connected yet.</p>'}<div class="pop-foot"><button type="button" data-pop="ais">Open AIs</button></div>`, {
     label: 'AIs and quotas',
     onClick: (t) => { if (t.closest('[data-pop=ais]')) { closePopover(); go('/ais/quotas'); } },
   });

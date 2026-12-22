@@ -18,6 +18,8 @@ export function stateOf(t: any): { key: string; label: string } {
 }
 /** Lucide 0.468 outlines (ISC), the icon set of the design system (page 12.6). */
 const PATHS: Record<string, string> = {
+  plug: '<path d="M12 22v-5"/><path d="M15 8V2"/><path d="M17 8a1 1 0 0 1 1 1v4a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V9a1 1 0 0 1 1-1z"/><path d="M9 8V2"/>',
+  chat: '<path d="M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z"/>',
   clip: '<path d="m16 6-8.414 8.586a2 2 0 0 0 2.829 2.829l8.414-8.586a4 4 0 1 0-5.657-5.657l-8.379 8.551a6 6 0 1 0 8.485 8.485l8.379-8.551"/>',
   mic: '<path d="M12 19v3"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><rect x="9" y="2" width="6" height="13" rx="3"/>',
   circleDot: '<circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="1"/>',
@@ -64,14 +66,14 @@ export const statePill = (t: any) => { const s = stateOf(t); return `<span class
 
 /** The AI a label names ("Claude Pro · sonnet" → Claude), as a small chip with its initial. */
 export function aiChip(label = '', withModel = false) {
-  const clean = String(label || 'Automatic').replace(/^[\p{Extended_Pictographic}\uFE0F\s]+/u, '').replace(/\s*\(.*\)$/, '');
+  const clean = String(label || 'Automatic').replace(/^[\p{Extended_Pictographic}\uFE0F\s]+/u, '').replace(/\s*\([^)]*\)/g, ''); // Gemini (Google plan) · flash → Gemini · flash
   const [provider, model] = clean.split(' · ');
   const name = provider.replace(/ (Pro|Max|Team)$/, '') + (withModel && model ? ` ${model}` : '');
   const short = /local|ollama/i.test(name) ? 'Local AI' : name;
   const MARKS = { claude: 'C', gemini: 'G', copilot: 'CO', openrouter: 'OR', antigravity: 'A', openai: 'O', simulation: 'SI' };
   const mark = /local|ollama/i.test(name) ? '▭' : /^auto/i.test(name) ? '✱' : MARKS[provider.split(' ')[0].toLowerCase()] ?? short.slice(0, 1).toUpperCase();
   const logo = /^auto/i.test(name) ? null : brandSvg(provider);
-  return `<span class="ai-chip">${logo ? `<span class="ai-mark logo">${logo}</span>` : `<span class="ai-mark" aria-hidden="true">${escape(mark)}</span>`}${escape(short)}</span>`;
+  return `<span class="ai-chip" title="${escape(clean)}">${logo ? `<span class="ai-mark logo">${logo}</span>` : `<span class="ai-mark" aria-hidden="true">${escape(mark)}</span>`}<span class="ai-name">${escape(short)}</span></span>`;
 }
 
 const DAY = 86400000;

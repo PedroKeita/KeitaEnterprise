@@ -115,6 +115,9 @@ async def app(c: Checks, browser):
         # W40: the same confirmation for anything that deletes
         await pg.keyboard.press("Alt+4")
         await pg.wait_for_timeout(800)
+        over = await pg.evaluate("""() => { const chip = document.querySelector('#page .ktable-row .ai-chip'), name = chip.querySelector('.ai-name'), old = name.textContent;
+            name.textContent = 'A very long AI name that does not fit'; const out = chip.getBoundingClientRect().right - chip.parentElement.getBoundingClientRect().right; name.textContent = old; return out; }""")
+        c.check("A long AI name stays inside its column", over <= 1, f"{over:.0f}px over the next column")
         await pg.click(f"[data-delete='{task['id']}']")
         await pg.wait_for_timeout(300)
         title = await pg.text_content("#confirm-title") if await pg.is_visible("#confirm-root .modal") else ""
@@ -174,6 +177,15 @@ async def app(c: Checks, browser):
         await pg.keyboard.press("Escape")
         await pg.wait_for_timeout(200)
         c.check("Esc closes the popover first", not await pg.is_visible(".popover"))
+        await pg.click("#bell")
+        await pg.wait_for_timeout(300)
+        clash = await pg.evaluate("""() => [...document.querySelectorAll('#bell-list .bell-item')].filter((r) => { const p = [...r.children].map((x) => x.getBoundingClientRect());
+            return p.some((a, i) => p.some((b, j) => j > i && a.width && b.width && a.right > b.left + 1 && b.right > a.left + 1 && a.bottom > b.top + 1 && b.bottom > a.top + 1)); }).length""")
+        rows = await pg.locator("#bell-list .bell-item").count()
+        c.check("Notifications list what needs the owner, with nothing overlapping (W31)", rows > 0 and clash == 0, f"{rows} rows, {clash} overlapping")
+        await pg.screenshot(path=str(SCREENS / "notifications.png"))
+        await pg.keyboard.press("Escape")
+        await pg.wait_for_timeout(200)
         await pg.click("#place-btn")
         await pg.wait_for_timeout(300)
         c.check("The place name opens the place menu (W34b)", await pg.is_visible(".popover[aria-label='Choose a place']"))

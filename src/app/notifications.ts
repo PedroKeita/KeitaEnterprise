@@ -2,7 +2,8 @@
 // and Windows notifies you when an agent stops waiting for your decision, even with the app minimized.
 import { go } from './router.ts';
 import { shouldNotify, attentionTitle } from './notifyGate.ts';
-import { $, ago, escape, STATUS } from '../ui/util.ts';
+import { $, escape } from '../ui/util.ts';
+import { ic, when } from '../ui/kit.ts';
 import { ctx, agent } from './ctx.ts';
 import { pendingDecisions, decisionsModal } from '../screens/decisions.ts';
 import { taskModal } from '../screens/tasks.ts';
@@ -25,7 +26,7 @@ export function notificationItems() {
 
 export function renderBell() {
   const items = notificationItems();
-  const unread = items.some((i) => i.kind === 'decision' || i.kind === 'review' || i.at > seenAt());
+  const unread = items.some((i) => i.at > seenAt()); // the menu keeps counting what still waits
   const bell = $('#bell');
   bell.classList.toggle('unread', unread);
   bell.setAttribute('aria-label', unread ? 'Notifications (there is something new)' : 'Notifications');
@@ -36,26 +37,40 @@ export function renderBell() {
   if (document.title !== next) document.title = next;
 }
 
+/** One row (W31): what kind it is, the title, one line of context, when, and a dot while unread. */
+const LOOK = {
+  decision: { icon: 'chat', tone: 'blue' }, permission: { icon: 'plug', tone: 'amber' }, review: { icon: 'eye', tone: 'teal' },
+  concluida: { icon: 'check', tone: 'moss' }, erro: { icon: 'alert', tone: 'brick' },
+};
+function row({ kind, task, at }) {
+  const name = agent(task.agentId)?.name ?? 'Someone';
+  const permission = kind === 'decision' && !!task.decisao.mcp;
+  const { icon, tone } = LOOK[permission ? 'permission' : kind];
+  const title = kind === 'decision' ? task.decisao.pergunta : kind === 'erro' ? `${task.title} failed` : task.title;
+  const note = permission ? `Permission for ${name}` : kind === 'decision' ? `${name} needs you` : kind === 'review' ? `${name}, ready for review`
+    : kind === 'erro' ? String(task.erroResumo ?? '').slice(0, 90) || `${name} stopped. Nothing was lost.` : `${name}, done`;
+  const unread = at > seenAt();
+  return `<button type="button" class="bell-item${unread ? ' new' : ''}" data-kind="${kind}" data-task="${escape(task.id)}">
+    <span class="bell-ic tone-${tone}" aria-hidden="true">${ic(icon)}</span>
+    <span class="bell-text"><b>${escape(title)}</b><span class="sub">${escape(note)}</span></span>
+    <span class="bell-when">${escape(when(at).replace(' ago', ''))}</span><span class="bell-dot"${unread ? ' role="img" aria-label="Unread"' : ''}></span></button>`;
+}
 function fillList() {
   const items = notificationItems();
-  $('#bell-list').innerHTML = items.length ? items.map(({ kind, task, at }) => {
-    const name = escape(agent(task.agentId)?.name ?? 'Someone');
-    const text = kind === 'decision' ? `${name} needs you: ${escape(task.decisao.pergunta)}` : kind === 'review' ? `${name} delivered: ${escape(task.title)}` : `${name}: ${escape(task.title)}`;
-    return `<button type="button" class="bell-item ${kind}" data-kind="${kind}" data-task="${escape(task.id)}">
-      <span class="bell-state">${kind === 'decision' ? 'Decide' : kind === 'review' ? 'Review' : escape(STATUS[kind] ?? kind)}</span>
-      <span class="bell-text">${text}</span><span class="sub">${escape(ago(at))}</span></button>`;
-  }).join('') : '<p class="sub bell-empty">Nothing new here.</p>';
+  $('#bell-list').innerHTML = `<div class="bell-head"><h3>Notifications</h3>${items.some((i) => i.at > seenAt()) ? '<button type="button" class="link-btn" data-read-all>Mark all as read</button>' : ''}</div>
+    ${items.length ? items.map(row).join('') : '<p class="sub bell-empty">Nothing new here.</p>'}<p class="bell-foot">Also sent as system notifications</p>`;
 }
 
 function toggleList(open = $('#bell-list').hidden) {
   const list = $('#bell-list');
   list.hidden = !open;
   $('#bell').setAttribute('aria-expanded', String(open));
-  if (open) { fillList(); markSeen(); renderBell(); }
+  if (open) fillList();
 }
 
 $('#bell').addEventListener('click', (e) => { e.stopPropagation(); toggleList(); });
 $('#bell-list').addEventListener('click', (e) => {
+  if ((e.target as HTMLElement).closest('[data-read-all]')) { e.stopPropagation(); markSeen(); return renderBell(); }
   const b = (e.target as HTMLElement).closest<HTMLElement>('[data-task]');
   if (!b) return;
   toggleList(false);

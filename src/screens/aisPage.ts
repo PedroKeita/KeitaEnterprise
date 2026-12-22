@@ -15,7 +15,7 @@ let quotas: { cotas: any[]; orcamentos: Record<string, number> } | null = null;
 let conns: any = null;
 
 const resets = (ms: number) => { const d = new Date(ms); const today = new Date(); return d.toDateString() === today.toDateString() ? `at ${clock(ms)}` : shortDate(ms); };
-function paceOf(c) {
+export function paceOf(c) {
   if (c.estado === 'sem_cota') { const back = c.janelas.find((j) => j.volta)?.volta; return [`Out of quota${back ? ` until ${resets(back)}` : ''}`, 'error']; }
   const runOut = c.janelas.find((j) => j.acabaEm);
   if (runOut) return [`At the current pace, runs out ${resets(runOut.acabaEm)}`, 'warn'];

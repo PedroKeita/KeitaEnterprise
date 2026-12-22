@@ -91,6 +91,8 @@ Every rule the app must keep. The last column says what protects it:
 | The campus is a block of land, and a building or floor shows alone. 3D labels have no emoji. | ui, review |
 | The board has one card per department, plus New department. | ui |
 | AI and connector brands show their icon. | ui |
+| Notifications show an icon, the title, one line and the time, with nothing overlapping. | ui |
+| A long AI name is cut inside its column, never over the next one. | ui |
 | The 2D view stays in the code, but its option is hidden. | ui |
 | A LousIA board opens in its own window. | review |
 | No script errors on any screen. | ui |
