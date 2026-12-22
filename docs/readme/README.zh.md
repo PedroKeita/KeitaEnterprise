@@ -4,7 +4,7 @@
 
 你的个人 3D AI 智能体公司。生活中的每个领域（大学、工作、项目、学习）都是一个**部门**，**员工都是 AI 智能体**。你可以和他们聊天、分配任务，他们会互相分工、保存文档并把结果交给你。你可以看着办公室里走来走去的角色，了解一切进展。
 
-![Keita Enterprise 运行画面（虚构数据）](../media/demo.gif)
+[![Keita Enterprise 运行画面（虚构数据）](../media/demo.gif)](../media/keita-enterprise.mp4)
 
 **[⬇️ 下载 Windows 版](https://github.com/PedroKeita/KeitaEnterprise/releases/latest)**
 

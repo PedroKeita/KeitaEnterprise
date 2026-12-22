@@ -4,7 +4,7 @@
 
 AIエージェントで動く、あなた専用の3D会社です。生活の各分野（大学、仕事、プロジェクト、勉強）が**部署**になり、**社員はAIエージェント**です。社員と会話したりタスクを任せたりすると、社員同士で仕事を分担し、ドキュメントを保存して結果を届けてくれます。その様子は、オフィスを歩き回るキャラクターで見られます。
 
-![Keita Enterprise の動作（架空のデータ）](../media/demo.gif)
+[![Keita Enterprise の動作（架空のデータ）](../media/demo.gif)](../media/keita-enterprise.mp4)
 
 **[⬇️ Windows版をダウンロード](https://github.com/PedroKeita/KeitaEnterprise/releases/latest)**
 
